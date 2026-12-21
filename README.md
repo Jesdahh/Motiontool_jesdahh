@@ -11,7 +11,7 @@ Two browser tools in one page. Switch between them with **PSD Poster / Logo 3D**
 2. Choose **Auto-animate for me** (the tool guesses layer roles, picks a style and starts playing) or **I'll choose myself** (start from the still poster and follow a 5-step checklist). The **Auto / Manual** switch in the header works at any time.
 3. Preview live, then **Export video** to get a 10-second loop as MP4 (H.264), or WebM where MP4 encoding isn't available.
 
-It is a static site: `index.html`, `logo3d.js`, `ledscene.js`, `yuv709.js`, `setup_blender.py` and pinned libraries in `/vendor`. It needs no backend, no build step and no environment variables.
+It is a static site: `index.html`, `logo3d.js`, `ledscene.js`, `yuv709.js`, `setup_blender.py` and pinned libraries, all side by side in one folder (no subfolders, so you can upload everything to GitHub in one drag). It needs no backend, no build step and no environment variables.
 
 ## Features
 
@@ -74,7 +74,7 @@ It is a static site: `index.html`, `logo3d.js`, `ledscene.js`, `yuv709.js`, `set
 
 The scene uses three.js (WebGL), with image-based studio lighting, bloom, depth of field and tone mapping. It works on phones and tablets; the preview lowers its resolution on slow devices, and the export is unaffected.
 
-**Adding fonts to the list:** put the `.woff2` file in `vendor/fonts/`, add a line to the `FONTS` list near the top of the fonts section in `logo3d.js` (id, name, group, file), and add its license to `vendor/fonts/licenses/` and `vendor/LICENSES.md`. Only use fonts whose license allows this, such as SIL OFL or Apache 2.0.
+**Adding fonts to the list:** put the `.woff2` file next to `index.html`, add a line to the `FONTS` list near the top of the fonts section in `logo3d.js` (id, name, group, file), and add its license to `FONT-LICENSES.txt` and `LICENSES.md`. Only use fonts whose license allows this, such as SIL OFL or Apache 2.0.
 
 ## Run locally
 
@@ -93,7 +93,7 @@ Opening `index.html` directly as a file mostly works: PSD import falls back to t
 
 ## Deploy to Cloudflare Pages
 
-1. Push this folder to a GitHub repository, with `index.html` in the repository root.
+1. Put all the files in a GitHub repository, with `index.html` in the repository root. Every file sits at the top level, so on github.com you can use **Add file → Upload files**, select all the files (Cmd + A / Ctrl + A) and drag them in at once.
 2. In Cloudflare, go to **Workers & Pages → Create → Pages → Connect to Git** and pick the repository.
 3. Build settings:
    - Framework preset: **None**
@@ -113,12 +113,13 @@ No special headers are needed. The tool does not use `SharedArrayBuffer`, so it 
 | `yuv709.js` | Converts export frames to yuv420p, BT.709 limited range |
 | `setup_blender.py` | The Blender setup script; Logo 3D fills in your settings and puts it in the Blender zip |
 | `favicon.svg` | Icon |
-| `vendor/ag-psd-34.2.3.js` | PSD reader (MIT) |
-| `vendor/mp4-muxer-5.2.2.js` | MP4 muxer for WebCodecs output (MIT) |
-| `vendor/webm-muxer-5.1.4.js` | WebM muxer for WebCodecs VP9 output (MIT) |
-| `vendor/three-0.187.0/` | three.js and the add-ons Logo 3D uses (MIT) |
-| `vendor/fonts/` | Fonts for Type text (SIL OFL 1.1, one Apache 2.0) with their licenses |
-| `vendor/LICENSES.md` | Versions, sources and license texts of the vendored libraries |
+| `ag-psd-34.2.3.js` | PSD reader (MIT) |
+| `mp4-muxer-5.2.2.js` | MP4 muxer for WebCodecs output (MIT) |
+| `webm-muxer-5.1.4.js` | WebM muxer for WebCodecs VP9 output (MIT) |
+| `three.module.js`, `three.core.js` | three.js 0.187.0 (MIT, `three-LICENSE.txt`) |
+| `EffectComposer.js`, `RenderPass.js`, `ShaderPass.js`, `MaskPass.js`, `Pass.js`, `UnrealBloomPass.js`, `OutputPass.js`, `BokehPass.js`, `CopyShader.js`, `LuminosityHighPassShader.js`, `OutputShader.js`, `BokehShader.js`, `Reflector.js`, `BufferGeometryUtils.js`, `GLTFExporter.js` | three.js add-ons Logo 3D uses (MIT) |
+| `*.woff2` | Fonts for Type text (SIL OFL 1.1, one Apache 2.0); licenses in `FONT-LICENSES.txt` |
+| `LICENSES.md` | Versions, sources and license texts of the third-party libraries |
 
 ## Browser support
 

@@ -10,7 +10,7 @@ import {
 	WebGLRenderTarget
 } from 'three';
 import { Pass, FullScreenQuad } from './Pass.js';
-import { BokehShader } from '../shaders/BokehShader.js';
+import { BokehShader } from './BokehShader.js';
 
 /**
  * Pass for creating depth of field (DOF) effect.

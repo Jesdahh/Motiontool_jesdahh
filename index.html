@@ -13,7 +13,7 @@
 <meta name="twitter:card" content="summary">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
-<script type="importmap">{"imports":{"three":"./vendor/three-0.187.0/build/three.module.js","three/addons/":"./vendor/three-0.187.0/examples/jsm/"}}</script>
+<script type="importmap">{"imports":{"three":"./three.module.js","three/addons/":"./"}}</script>
 <link rel="apple-touch-icon" href="favicon.svg">
 <style>
 :root{color-scheme:dark;--bg:#0f1013;--p1:#16171b;--p2:#1e1f25;--p3:#292a33;--line:#2e2f39;--ink:#efeef3;--mute:#a3a2ae;--acc:#ff5d4a;--acc2:#ffb3a8;--ok:#4fd8a0;--warn:#ffbe55;--r:12px}
@@ -426,9 +426,9 @@ main{grid-template-rows:minmax(0,1fr) auto}
   addEventListener('hashchange',()=>switchTool(location.hash==='#3d'?'3d':'poster',false));
 })();
 </script>
-<script src="vendor/ag-psd-34.2.3.js"></script>
-<script src="vendor/mp4-muxer-5.2.2.js"></script>
-<script src="vendor/webm-muxer-5.1.4.js"></script>
+<script src="ag-psd-34.2.3.js"></script>
+<script src="mp4-muxer-5.2.2.js"></script>
+<script src="webm-muxer-5.1.4.js"></script>
 <script src="yuv709.js"></script>
 <script>
 {
@@ -441,7 +441,7 @@ const TAU=Math.PI*2, clamp=(x,a=0,b=1)=>x<a?a:x>b?b:x, lerp=(a,b,t)=>a+(b-a)*t;
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const clone=o=>JSON.parse(JSON.stringify(o));
-const LIB_PSD=new URL('vendor/ag-psd-34.2.3.js',location.href).href;
+const LIB_PSD=new URL('ag-psd-34.2.3.js',location.href).href;
 
 /* Translation: every label is looked up by its English text. To add Khmer later,
    fill L10N.km with {"English text":"Khmer text"} and set LANG='km'. */
@@ -1546,7 +1546,7 @@ function parseInWorker(buf,onMsg){
   });
 }
 async function parseMain(buf,onMsg){
-  if(!window.agPsd)throw Object.assign(new Error('The PSD reader (vendor/ag-psd) could not be loaded. Make sure the vendor folder sits next to index.html.'),{fatal:true});
+  if(!window.agPsd)throw Object.assign(new Error('The PSD reader (ag-psd-34.2.3.js) could not be loaded. Make sure it sits next to index.html.'),{fatal:true});
   await sleep(60);const out={layers:[]};
   extractPsd(window.agPsd,buf,m=>{if(m.type==='head'){out.W=m.W;out.H=m.H}else if(m.type==='layer'){out.layers.push(m.rec);onMsg&&onMsg(m)}else if(m.type==='comp')out.comp=m.comp});
   return out;
@@ -2494,7 +2494,7 @@ const ro=new ResizeObserver(()=>sizeFrame());ro.observe($('#view'));
 applyI18n();updPlay();updUndo();detectCaps();
 requestAnimationFrame(frame);
 loadDemo().catch(e=>{console.error(e);toast('Could not draw the demo poster.')});
-if(!window.agPsd)setTimeout(()=>{if(!window.agPsd)toast(T('The PSD reader did not load. Check that the vendor folder was uploaded with index.html.'),5000)},4000);
+if(!window.agPsd)setTimeout(()=>{if(!window.agPsd)toast(T('The PSD reader did not load. Check that ag-psd-34.2.3.js was uploaded next to index.html.'),5000)},4000);
 bindDock();
 window.__mp={dockSelect,renderDock,winEnv,get DSEL(){return DSEL},people:()=>people(S),shotAt,planOf,STYLES,STYLE_IDS,motionSpeed,frameIdx,get S(){return S},get LAYERS(){return LAYERS},render,timing,runAuto,setMode,doExport,loopCheck,EXP,importFiles,get PW(){return PW},get PH(){return PH},analysePoster,rankStyles,outSize};
 }

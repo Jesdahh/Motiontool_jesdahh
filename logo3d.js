@@ -1,17 +1,17 @@
 /* Logo 3D: turns a logo PNG into a real extruded 3D object, animates it and exports video.
    Part of the Motion Poster web tool. index.html loads this module only when the user opens
    the Logo 3D tool, so the PSD tool stays light. Static files only: no backend, no build step.
-   Libraries: three.js r187 from /vendor (see vendor/LICENSES.md). */
+   Libraries: three.js r187, next to this file (see LICENSES.md). */
 import * as THREE from 'three';
-import {EffectComposer} from 'three/addons/postprocessing/EffectComposer.js';
-import {RenderPass} from 'three/addons/postprocessing/RenderPass.js';
-import {ShaderPass} from 'three/addons/postprocessing/ShaderPass.js';
-import {UnrealBloomPass} from 'three/addons/postprocessing/UnrealBloomPass.js';
-import {OutputPass} from 'three/addons/postprocessing/OutputPass.js';
-import {BokehPass} from 'three/addons/postprocessing/BokehPass.js';
-import {Pass, FullScreenQuad} from 'three/addons/postprocessing/Pass.js';
-import {Reflector} from 'three/addons/objects/Reflector.js';
-import {toCreasedNormals, mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js';
+import {EffectComposer} from 'three/addons/EffectComposer.js';
+import {RenderPass} from 'three/addons/RenderPass.js';
+import {ShaderPass} from 'three/addons/ShaderPass.js';
+import {UnrealBloomPass} from 'three/addons/UnrealBloomPass.js';
+import {OutputPass} from 'three/addons/OutputPass.js';
+import {BokehPass} from 'three/addons/BokehPass.js';
+import {Pass, FullScreenQuad} from 'three/addons/Pass.js';
+import {Reflector} from 'three/addons/Reflector.js';
+import {toCreasedNormals, mergeGeometries} from 'three/addons/BufferGeometryUtils.js';
 import {LED_THEMES, LED_COLS, LED_LIGHT, buildLed} from './ledscene.js';
 
 /* ---------------------------------------------------------------- utilities */
@@ -2033,7 +2033,7 @@ function renderFrame(t, sub = 1, fps = 30) {
 function present(tex) { PRES.material.uniforms.t.value = tex; R.setRenderTarget(null); PRES.render(R); }
 
 /* ================================================================ type text -> 3D */
-/* To add a font: put the .woff2 file in /vendor/fonts and add one line here:
+/* To add a font: put the .woff2 file next to index.html and add one line here:
    [id, label, style group, file(s), weight]. Khmer fonts list a Khmer file too.
    People can also add their own .ttf/.otf/.woff/.woff2 with "Add your own font". */
 const FONTS = [
@@ -2069,7 +2069,7 @@ async function ensureFont(f) {
   if (FONT_LOADED[f[0]]) return FONT_LOADED[f[0]];
   const files = [].concat(f[3] || []);
   FONT_LOADED[f[0]] = Promise.all(files.map(file => {
-    const kh = /khmer/.test(file), u = new URL('./vendor/fonts/' + file, import.meta.url).href;
+    const kh = /khmer/.test(file), u = new URL('./' + file, import.meta.url).href;
     const ff = new FontFace(fam(f[0]), `url(${u}) format("woff2")`, {weight: String(f[4] || 400), unicodeRange: kh ? 'U+1780-17FF,U+19E0-19FF,U+200C-200D,U+25CC' : 'U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+2000-206F,U+20AC,U+2122,U+2212'});
     return ff.load().then(x => { document.fonts.add(x); }).catch(() => {});
   }));
@@ -2887,7 +2887,7 @@ async function exportBlender() {
   try {
     const sr = await fetch(BLENDER_SCRIPT, {cache: 'no-cache'}); if (!sr.ok) throw new Error(T('setup_blender.py is missing from the site.'));
     const script = await sr.text(); if (!script.includes('__LOGO3D_CONFIG__')) throw new Error(T('setup_blender.py is not the Logo 3D script.'));
-    const {GLTFExporter} = await import('three/addons/exporters/GLTFExporter.js');
+    const {GLTFExporter} = await import('three/addons/GLTFExporter.js');
     applyTime(0); PIVOT.updateMatrixWorld(true);
     const cl = blenderClone(); temp = cl.temp;
     if (!cl.roots.length) throw new Error(T('Nothing to export.'));
