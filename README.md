@@ -1,0 +1,150 @@
+# PSD to Motion Poster + Logo 3D
+
+Two browser tools in one page. Switch between them with **PSD Poster / Logo 3D** in the header.
+
+- **PSD Poster** turns a layered Photoshop poster (event, wedding, DJ or party flyer) into a seamless looping motion video.
+- **Logo 3D** turns a logo image or typed text into a 3D object with real depth and bevels, and exports a looping video or a still. Open it directly with `index.html#3d`.
+
+## PSD Poster
+
+1. Drop in a `.psd`. The layers are read and separated in your browser; nothing is uploaded.
+2. Choose **Auto-animate for me** (the tool guesses layer roles, picks a style and starts playing) or **I'll choose myself** (start from the still poster and follow a 5-step checklist). The **Auto / Manual** switch in the header works at any time.
+3. Preview live, then **Export video** to get a 10-second loop as MP4 (H.264), or WebM where MP4 encoding isn't available.
+
+It is a static site: `index.html`, `logo3d.js`, `ledscene.js`, `yuv709.js`, `setup_blender.py` and pinned libraries in `/vendor`. It needs no backend, no build step and no environment variables.
+
+## Features
+
+- **PSD import:** layers, groups, opacity, blend modes (normal, screen, overlay, lighten, multiply and more), layer masks, clipping layers (merged into their base), hidden layers, and text layers (as their rasterized pixels). Big files are read in a Web Worker, so the page doesn't freeze.
+- **Fixes for Photoshop effects:** Color Overlay and Gradient Overlay are rebuilt. For other effects (stroke, glow, shadow…) each layer shows a warning and offers **Replace with PNG**, **Force white** and **Force black**. **Reference** compares your own flattened export with the rebuild.
+- **Roles:** Background, Subject/Person, Title, Small text, Logo, Shape/Block, Light overlay and Static. These are guessed from size, position, name, blend mode and pixel shape, and can be changed per layer.
+- **Styles (17):** one click each, with a strength slider, in both Auto and Manual. Auto picks one from the poster's content (colours, layer names, chrome title, number of people) and says why. Hover a style card to see its preview move.
+  - *Calm Float, Club Pop, Glitch Reveal, Winter Snow, Neon Night, Minimal*
+  - **Reel:** snow and dust, lens streaks, lightning arcs, shock ring, zoom-punch cuts with motion blur and RGB split, tilt-whip, lands on a clean loop frame.
+  - **Slice Cut:** opens on a big crop of the date with a stair-step pixel glitch, whips to the full poster, floats, leaves through diagonal slices. Blue electric tone.
+  - **Heat Wipe:** giant cropped title, motion-blurred bar wipe, pixel-block dissolve, warm gold streaks, the person slides in after the wipe.
+  - **Liquid Chrome:** ripple on the title, moving shine, subtle breathing.
+  - **Spotlight Reveal:** starts dark; moving beams reveal each person and the title; haze.
+  - **Parallax Depth:** fake 3D, each layer moves a different amount on a slow camera drift, with soft shadows.
+  - **Collage Cut:** layers pop in slightly rotated, 12 fps stepped motion, paper-cut shadows.
+  - **Retro VHS:** scanlines, tracking jitter, tape wobble, glow, timestamp.
+  - **Dreamy Bloom:** soft bloom, petals, fireflies and bokeh. For weddings.
+  - **Lineup:** the whole group, then each person in turn with a soft blur dissolve, then back to the group.
+  - **Celebration:** soft fireworks, confetti and ribbon bursts on the beat.
+  
+  You can also randomize, save your own styles, and export or import them as JSON.
+- **Motion:** spring pop, zoom-from-giant, slide, wipe, spin, fade, blur-in, 3D flip and circle-reveal entrances with staggering (offset and delay). Floating, breathing, sway and glow idle motion. Beat pops, shake bursts, off-beat bounces and flicker. Pop, slide, zoom, back-to-giant and fade exits. Camera push-in, sway and zoom punches.
+- **Camera shots:** a list of shots (whole poster, title, date, face, person 1–5, logo), each arriving with a cut, whip, tilt whip, zoom blur, smooth move, blur dissolve, diagonal slices or bar wipe. Add shots at the playhead in the Motion tab; green marks on the timeline show the transitions.
+- **Effects** (each one on/off with its own amount): light sweep, glints (click the preview to place them), two particle layers (sparks, bokeh, snow with depth, confetti, hearts, dust, embers, petals, fireflies), beat sparks, mist, light leaks, lightning, lightning arcs, shock ring, directional / radial / zoom motion blur, diagonal slice transition, horizontal bar wipe, pixel-stair dissolve, scanlines/VHS, ripple/liquid displacement, parallax depth, spotlight beams, halftone dots, film burn, kinetic text (letters staggering in), anamorphic lens streaks, bloom, fireworks and ribbons, paper collage, glitch transition, chromatic pulse, white flash, vignette, grain and post looks (Clean, Cinematic, Neon, Warm, Electric blue, Gold, Dreamy pastel). Defaults are kept restrained; turn the strength up if you want more.
+- **Timeline editor** (under the preview, open by default in Manual mode): a track timeline in the style of After Effects, Premiere or CapCut.
+  - Tracks: a camera track (CAM), one per layer (V, with thumbnail filmstrips), light overlays (O) and one per effect (FX).
+  - Drag clips to move them and drag their ends to trim them. An effect trimmed to part of the loop fades in and out.
+  - Striped boxes are transitions and entrances; drag their edge to change their length.
+  - Click any clip to edit it in the inspector. **+ Add** puts a camera shot, glitch hit or effect at the playhead.
+  - Snap to beats and cuts with the magnet (Shift for free moves). Eye and lock per track, a zoom slider and a resizable height.
+  - Everything goes through undo/redo.
+- **Seamless loops:** every repeating motion completes a whole number of cycles per loop, and every camera transition finishes before the loop point, so the first frame is clean. **Loop check** compares the last frame with the first.
+- **Motion blur:** on fast moves the export blends 4 sub-frames per frame (the preview uses up to 3 and fewer on slow devices). Switch it off in the Export tab.
+- **Export:** 1080×1080, 1080×1350, 1080×1920, 1920×1080 or the poster's own shape (the default). Frames are rendered one by one (not recorded in real time), so the file matches the preview. Videos are written as **yuv420p with BT.709 limited range** (Y 16–235) and tagged that way, so they play back with the right colours in editors, players and on social apps.
+- **Loop safety rules:** Glitch Reveal's last glitch ends at least 0.5 s before the loop point, so the first frame is clean. Slice Cut, bar wipe and blur transitions into the first shot finish a moment before the loop, so the last frame matches the first. The Warm look is only used on bright or warm posters; on dark posters styles fall back to Clean.
+- **Saved state:** settings are saved in `localStorage`, with undo/redo and a Reset button. The interface works on laptops, tablets and phones. Every label goes through one `T()` lookup, so a Khmer translation can be added in `L10N.km`.
+
+## Logo 3D
+
+1. **Image:** choose a PNG, JPG or WebP. A plain background (white, black or any flat colour) is removed automatically; set how much with **Sensitivity**, or switch **Remove background** off for PNGs that are already transparent. The outline is traced and extruded with a rounded bevel. The front keeps the image's own colours and the sides and bevel take colours from the logo, so it looks like the original. The chip under the preview shows shapes, holes and points.
+   **Type text:** type up to 5 lines and pick one of 24 fonts (street, fun, script, block, classic, retro and Khmer: Koulen and Moul). Fill (gradient or solid), outline, thickness, spacing, line height and slant. **Add your own font** loads a TTF, OTF, WOFF or WOFF2 file; it is kept in your browser.
+   From PSD Poster, **Send this layer to Logo 3D** in a layer's panel opens that layer here.
+2. **Tabs:**
+   - **Object:** colour mode, **Shape** (**Flat + bevel**, or **Round**: inflated like chrome or a foil balloon), depth or puffiness, bevel smoothness, detail relief (keeps the logo's inner lines as relief, also on Round), size and tilt.
+   - **Parts:** the logo is read for separate elements: text, objects (an icon, a mascot) and thin lines (chains, rings, wires). Each part gets its own 3D shape (Logo, Flat, Round, Tube, Chain links, Beads) and its own looping motion (float, swing, spin, orbit, pulse, letters one by one and more), with amount, speed, timing, thickness and material. Tap a part on the stage or in the list to edit it. If the split is wrong, **Fix parts by hand** opens a brush to paint parts yourself; your painting is kept in the browser.
+   - **LED Visual:** puts the logo inside a themed 3D set made for LED screens and stage walls: **Party Room** (pastel LED room, cakes, gifts, balloons, party hats, stars), **Dreamland** (pink sky, clouds, fuzzy hill, flowers), **Spooky Night** (starry sky, moon, iron fence, glowing pumpkins, bats), **Trophy Night** (neon strokes, a gold cup, footballs flying round the logo), **Garden Party** (grass, bunting, lanterns, plants) and **LED Stage** (a curved LED screen with a turning sunburst and floating balloons). Sliders for props, prop motion, LED dots and screen brightness, two theme colours, **Make balloon letters** / **Chrome letters**, and LED screen sizes (16:9, 32:9 LED wall, 21:9, 3:1 strip, 4K). The letters reflect the set they stand in. Every prop and wall animation loops perfectly. Green-screen export leaves the set out.
+   - **Background:** transparent, colour, gradient or image, a floor shadow and a mirror floor with reflection.
+   - **Material:** Original, chrome, liquid chrome, black chrome, red, purple and blue chrome, balloon foil, gold, glass, plastic, matte and more, with roughness, metal and shine.
+   - **Texture:** 12 patterns (noise, dots, stripes, wood, marble, brick, planks, brushed, carbon, grid, hexagon, fabric).
+   - **Animation:** object moves (sway, spin, flip, bounce, pulse and more), camera moves, or **Make Your Own** keyframes.
+   - **Effect:** one-click looks, coils (snake, chain, barbed wire, rings, halo), particles, flying objects, lighting (including **Chrome Studio**, a black room with thin light strips for real chrome reflections, and pastel and spooky sets for LED scenes), colour grading, camera effects, bloom, **shine sweep** (a light band that runs across the logo), vignette, fog and grain.
+   - **Export:** settings for the output.
+3. **Presets:** True Colours, Chrome Spin, Liquid Chrome, Red Glow, Purple Glow, Blue Ice, Glass Float, Gold Beat, Neon Orbit, Snow Globe, Liquid Drip and six LED looks (LED Party, LED Dreamland, LED Spooky, LED Trophy, LED Garden, LED Stage; these switch a square or tall video to 16:9), plus **Randomize** and saving and loading your own style.
+4. **Export:** MP4 (H.264, yuv420p, BT.709 limited range), a **transparent WebM** (VP9 with alpha, for video editors; rendered first, then recorded at real speed), a **green screen** MP4 or a **PNG still**. Sizes 1:1, 4:5, 9:16, 16:9, LED sizes (32:9, 21:9, 3:1, 4K) or custom; 2–30 seconds; 24, 30 or 60 fps. Frames are rendered one by one, so the file matches the preview. **Render quality** High and Ultra render larger and blend more sub-frames for smoother edges and motion blur; they are slower. Every motion completes whole cycles, so the video loops without a jump.
+5. **Blender:** **Export for Blender (.glb + script)** in the Export tab downloads a zip with:
+   - `logo.glb`: every logo part (and each letter, when letters move on their own) as its own object, with its materials and textures, the camera, and the animation baked frame by frame, so it loops exactly like the web version. In LED Visual scenes the set comes too: props as real objects, the LED walls as glowing pictures.
+   - `studio.hdr`: the studio light the reflections use here, as an HDR for Blender's world.
+   - `setup_blender.py`: in Blender, open it in the Scripting tab and press **Run Script** (or run `blender --python setup_blender.py`; add `-b` and `-- --render` to render without opening Blender). It builds the scene: key, rim and spot lights, the studio world, the background colour or gradient, a floor that catches the shadow and the logo's reflection (Cycles), bloom glow, motion blur, depth of field, the Khronos PBR Neutral view (the same tone mapping as the web tool), the size, frame rate and frame range, and MP4 or PNG output. It saves `logo3d.blend` next to it. Engine, samples, GPU and output can be changed at the top of the script.
+   Tested with Blender 4.2 LTS and 5.0. Particles, flying objects, fog, the shine sweep, the vignette, the colour grade and the LED wall motion stay in the web tool. Texture relief (bump) is not part of glTF, so very fine relief is flatter in Blender.
+
+The scene uses three.js (WebGL), with image-based studio lighting, bloom, depth of field and tone mapping. It works on phones and tablets; the preview lowers its resolution on slow devices, and the export is unaffected.
+
+**Adding fonts to the list:** put the `.woff2` file in `vendor/fonts/`, add a line to the `FONTS` list near the top of the fonts section in `logo3d.js` (id, name, group, file), and add its license to `vendor/fonts/licenses/` and `vendor/LICENSES.md`. Only use fonts whose license allows this, such as SIL OFL or Apache 2.0.
+
+## Run locally
+
+Video export uses WebCodecs, which only works on `https://` or `http://localhost`. Serve the folder with any static server:
+
+```sh
+# Python 3
+python3 -m http.server 8000
+# or Node
+npx serve .
+```
+
+Then open http://localhost:8000.
+
+Opening `index.html` directly as a file mostly works: PSD import falls back to the main thread. Use a local server for the full experience.
+
+## Deploy to Cloudflare Pages
+
+1. Push this folder to a GitHub repository, with `index.html` in the repository root.
+2. In Cloudflare, go to **Workers & Pages → Create → Pages → Connect to Git** and pick the repository.
+3. Build settings:
+   - Framework preset: **None**
+   - Build command: *(leave empty)*
+   - Build output directory: **/** (the repository root)
+4. Deploy. Every push to the main branch redeploys.
+
+No special headers are needed. The tool does not use `SharedArrayBuffer`, so it needs no COOP/COEP headers. You can also deploy without Git: **Create → Pages → Upload assets** and drop the folder in.
+
+## Files
+
+| Path | What it is |
+|---|---|
+| `index.html` | The app shell and PSD Poster (HTML, CSS, JS) |
+| `logo3d.js` | Logo 3D (loaded when you open it) |
+| `ledscene.js` | The LED Visual sets for Logo 3D |
+| `yuv709.js` | Converts export frames to yuv420p, BT.709 limited range |
+| `setup_blender.py` | The Blender setup script; Logo 3D fills in your settings and puts it in the Blender zip |
+| `favicon.svg` | Icon |
+| `vendor/ag-psd-34.2.3.js` | PSD reader (MIT) |
+| `vendor/mp4-muxer-5.2.2.js` | MP4 muxer for WebCodecs output (MIT) |
+| `vendor/webm-muxer-5.1.4.js` | WebM muxer for WebCodecs VP9 output (MIT) |
+| `vendor/three-0.187.0/` | three.js and the add-ons Logo 3D uses (MIT) |
+| `vendor/fonts/` | Fonts for Type text (SIL OFL 1.1, one Apache 2.0) with their licenses |
+| `vendor/LICENSES.md` | Versions, sources and license texts of the vendored libraries |
+
+## Browser support
+
+| Browser | Export |
+|---|---|
+| Chrome / Edge 94+ (desktop and Android) | MP4 (H.264) via WebCodecs, fast |
+| Safari 16.4+ (macOS, iPadOS, iOS) | MP4 via WebCodecs |
+| Firefox 130+ | WebCodecs; MP4 where the system has an H.264 encoder, otherwise WebM (VP9) |
+| Older browsers | WebM via MediaRecorder: rendered first, then recorded at real speed |
+
+Logo 3D needs WebGL 2 (all current browsers). Its transparent WebM is recorded with MediaRecorder, which keeps alpha in Chrome and Edge. Safari can't make transparent WebM, so use the PNG still or the green screen MP4 there.
+
+The yuv420p / BT.709 limited-range format applies to every WebCodecs export (MP4 and WebM). The transparent WebM and the MediaRecorder fallback are encoded by the browser itself, which picks their pixel format.
+
+The Export tab says which path your browser will use. If none is available, the Export button is disabled and a message explains why.
+
+## Not supported yet
+
+- Adjustment layers, layer styles other than Color/Gradient Overlay (stroke, glows, shadows, bevel), vector masks, smart filters, 16/32-bit colour accuracy.
+- Editing text and Khmer text shaping: text is used as the pixels saved in the PSD.
+- Audio. Pixels from **Replace with PNG** are not kept after a reload (Force white/black are).
+- Layer drag-and-drop reordering on touch screens; use **Move up / Move down** in the layer panel instead.
+
+## Ideas for next versions
+
+- An audio track with beat detection to set the BPM and sync punches.
+- A Khmer interface and Khmer text editing.
+- Batch export for several sizes at once, GIF export, and reusable templates.
+- A WebGL renderer for very large canvases and faster previews on low-end phones (the heavier styles can preview below 30 fps on older phones; the export is unaffected).
