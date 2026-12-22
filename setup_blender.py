@@ -66,6 +66,23 @@ def srgb(hex_color):
     return out
 
 
+def seen_color(hex_color):
+    """A background colour that still looks like the picked colour after the Khronos PBR Neutral view and the exposure."""
+    c = srgb(hex_color)
+    try:
+        bpy.context.scene.view_settings.view_transform = 'Khronos PBR Neutral'
+    except TypeError:
+        return c
+    peak = max(c)
+    if peak > 0.76:
+        k = (0.0576 / (1 - min(peak, 0.9)) + 0.52) / peak
+        c = [v * k for v in c]
+    low = min(c)
+    off = 0.4 * math.sqrt(low) - low if low < 0.04 else 0.04
+    ex = max(0.05, float(CONFIG['effects'].get('exposure', 1.0)))
+    return [(v + off) / ex for v in c]
+
+
 def b_vec(p):
     """three.js is Y-up, Blender is Z-up (the same turn the glTF importer makes)."""
     return Vector((p[0], -p[2], p[1]))
@@ -175,8 +192,8 @@ def setup_world(sc, folder, transparent):
         tc.location = (-1100, -150)
         ramp = N.new('ShaderNodeValToRGB')
         ramp.location = (-450, -150)
-        ramp.color_ramp.elements[0].color = (*srgb(bg['g1']), 1)
-        ramp.color_ramp.elements[1].color = (*srgb(bg['g2']), 1)
+        ramp.color_ramp.elements[0].color = (*seen_color(bg['g1']), 1)
+        ramp.color_ramp.elements[1].color = (*seen_color(bg['g2']), 1)
         if bg.get('gradient') == 'radial':
             sub = N.new('ShaderNodeVectorMath')
             sub.operation = 'SUBTRACT'
@@ -205,7 +222,7 @@ def setup_world(sc, folder, transparent):
             L.new(inv.outputs[0], ramp.inputs['Fac'])
         L.new(ramp.outputs['Color'], seen.inputs['Color'])
     else:
-        seen.inputs['Color'].default_value = (*srgb(bg.get('color') or '#15161b'), 1)
+        seen.inputs['Color'].default_value = (*seen_color(bg.get('color') or '#15161b'), 1)
     path = N.new('ShaderNodeLightPath')
     path.location = (-100, 450)
     mix = N.new('ShaderNodeMixShader')

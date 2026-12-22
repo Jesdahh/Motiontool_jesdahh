@@ -103,7 +103,11 @@ SOFTWARE.
 
 | Folder | Package | Version | License | Source |
 |---|---|---|---|---|
-| three.module.js, three.core.js and the add-ons listed in README.md | three (build/three.module.js, build/three.core.js and a few files from examples/jsm: postprocessing, shaders, objects/Reflector.js, utils/BufferGeometryUtils.js, exporters/GLTFExporter.js); license in three-LICENSE.txt | 0.187.0 | MIT | https://github.com/mrdoob/three.js |
+| three.module.js, three.core.js and the add-ons listed in README.md | three (build/three.module.js, build/three.core.js and a few files from examples/jsm: postprocessing, shaders, objects/Reflector.js, utils/BufferGeometryUtils.js, utils/SkeletonUtils.js, exporters/GLTFExporter.js, loaders/GLTFLoader.js, loaders/OBJLoader.js, loaders/STLLoader.js, loaders/DRACOLoader.js, controls/TransformControls.js); license in three-LICENSE.txt | 0.187.0 | MIT | https://github.com/mrdoob/three.js |
+| draco_wasm_wrapper.js, draco_decoder.wasm | Draco glTF decoder, as shipped in three (examples/jsm/libs/draco/gltf), unchanged | three 0.187.0 | Apache-2.0 (full text in FONT-LICENSES.txt, under Permanent Marker) | https://github.com/google/draco |
+| meshopt_decoder.module.js | meshoptimizer decoder, as shipped in three (examples/jsm/libs/meshopt_decoder.module.js), unchanged | three 0.187.0 | MIT, Copyright (C) 2016-2026 Arseny Kapoulkine | https://github.com/zeux/meshoptimizer |
+
+The three.js add-ons sit in the same folder as everything else, so their `../utils/` and `../shaders/` imports were changed to `./`. Nothing else in them was changed.
 | *.woff2 | @fontsource font packages (woff2 files, unchanged) | see below | SIL OFL 1.1 / Apache 2.0 | https://fontsource.org |
 
 ## three.js

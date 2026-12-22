@@ -12,6 +12,7 @@ import {BokehPass} from 'three/addons/BokehPass.js';
 import {Pass, FullScreenQuad} from 'three/addons/Pass.js';
 import {Reflector} from 'three/addons/Reflector.js';
 import {toCreasedNormals, mergeGeometries} from 'three/addons/BufferGeometryUtils.js';
+import {TransformControls} from 'three/addons/TransformControls.js';
 import {LED_THEMES, LED_COLS, LED_LIGHT, buildLed} from './ledscene.js';
 
 /* ---------------------------------------------------------------- utilities */
@@ -68,8 +69,9 @@ const SIZES = [['1080x1080', '1:1 Square'], ['1080x1350', '4:5 Post'], ['1080x19
 const LED_SIZES = [['1920x1080', '16:9 Full HD'], ['3840x1080', '32:9 LED wall'], ['2560x1080', '21:9 Ultra-wide'], ['1920x640', '3:1 LED strip'], ['3840x2160', '16:9 4K']];
 const DEF = {
   v: 1,
-  obj: {colorMode: 'original', color: '#4aa0e6', shape: 'flat', depth: .16, smooth: .65, detail: .25, zoom: 1, rot: 0, removeBg: true, sens: 35},
+  obj: {colorMode: 'original', color: '#4aa0e6', shape: 'flat', depth: .16, smooth: .65, detail: .25, zoom: 1, rot: 0, two: false, side: '#ff2a2a', glow: .6, removeBg: true, sens: 35, edge: 'auto'},
   parts: {on: true, split: .5, items: {}},
+  models: {},
   led: {id: 'none', c1: '', c2: '', props: .8, motion: 1, dots: .7, glow: 1},
   view: {az: 0, el: 0},
   bg: {type: 'gradient', color: '#15161b', g1: '#34353f', g2: '#09090c', gType: 'radial', shadow: true, shadowAmt: .6, reflect: false, reflectAmt: .45, reflectBlur: .3},
@@ -111,6 +113,13 @@ const CSS = `
 #l3d .l3frame canvas{display:block;width:100%;height:100%}
 #l3d .l3frame.drag{cursor:grabbing}
 #l3d .l3chip{position:absolute;left:12px;bottom:12px;max-width:calc(100% - 24px);padding:6px 12px;border-radius:999px;font-size:12.5px;background:rgba(20,20,24,.55);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);border:1px solid rgba(255,255,255,.1);color:#ddd;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;pointer-events:none}
+#l3d .l3giz{position:absolute;left:12px;top:12px;display:flex;gap:4px;padding:4px;border-radius:999px;background:rgba(20,20,24,.62);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);border:1px solid rgba(255,255,255,.1)}
+#l3d .l3giz[hidden]{display:none}
+#l3d .l3giz:not([hidden]) ~ .l3reset{top:58px}
+@media (max-width:520px){#l3d .l3giz button{padding:6px 9px;font-size:12px}}
+#l3d .l3giz button{min-height:34px;padding:6px 12px;border-radius:999px;border:0;background:transparent;color:#ddd;font-weight:650;font-size:13px;cursor:pointer}
+#l3d .l3giz button.on{background:#ff7461;color:#fff}
+#l3d .l3cube{width:64px;height:64px;border-radius:10px;background:linear-gradient(135deg,#4a4b57,#2a2b33)}
 #l3d .l3reset{position:absolute;right:12px;top:12px;background:rgba(20,20,24,.55);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px)}
 #l3d .l3drop{position:absolute;inset:0;display:none;align-items:center;justify-content:center;background:rgba(255,93,74,.18);border:3px dashed #ff7461;border-radius:24px;font-weight:800;font-size:18px}
 #l3d .l3frame.over .l3drop{display:flex}
@@ -125,6 +134,8 @@ const CSS = `
 #l3d .l3file{display:flex;gap:12px;align-items:center;padding:12px;border-radius:22px;background:linear-gradient(180deg,#25262d,#1c1d23);border:1px solid rgba(255,255,255,.07)}
 #l3d .l3file img{width:84px;height:56px;object-fit:contain;border-radius:12px;background:conic-gradient(#2b2b31 25%,#222227 0 50%,#2b2b31 0 75%,#222227 0) 0 0/12px 12px}
 #l3d .l3file .nm{font-size:12.5px;color:var(--mute,#a3a2ae);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#l3d .l3file .l3hint{font-size:11px;color:var(--mute,#a3a2ae);opacity:.75;margin-top:3px;line-height:1.35}
+#l3d .l3vec{display:inline-block;font-size:10px;font-weight:700;letter-spacing:.04em;padding:1px 6px;border-radius:6px;background:rgba(120,200,255,.16);color:#9fd8ff;vertical-align:1px}
 #l3d .l3presets{display:flex;gap:8px;overflow-x:auto;padding:12px 0 4px;scrollbar-width:none}
 #l3d .l3presets::-webkit-scrollbar{display:none}
 #l3d .l3presets .l3btn{flex:0 0 auto}
@@ -220,7 +231,8 @@ const CSS = `
 `;
 
 /* ================================================================ logo image -> cut-out -> outline -> 3D */
-const LOGO = {name: '', src: null, hasAlpha: true, tex: null, mask: null, edge: '#888888', w: 1, h: 1, thumb: '', fromBlob: null};
+const LOGO = {name: '', src: null, hasAlpha: true, tex: null, mask: null, edge: '#888888', w: 1, h: 1, thumb: '', fromBlob: null, amax: 1, soft: false, vector: false};
+const SVG_PX = 2400;   // SVG logos are drawn this big (longest side) before tracing
 let TRACE = null;   // {shapes, holes, outers, points, wd, hd, halfStroke}
 
 /* draw any image source into a canvas, longest side at most `max` */
@@ -300,10 +312,10 @@ function removeBackground(c, sens) {
 }
 
 /* Trim to the visible pixels (plus a small margin), so the logo is centred and sized well. */
-function trimCanvas(c) {
+function trimCanvas(c, thr = 24) {
   const w = c.width, h = c.height, d = c.getContext('2d', {willReadFrequently: true}).getImageData(0, 0, w, h).data;
   let x0 = w, y0 = h, x1 = -1, y1 = -1;
-  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if (d[(y * w + x) * 4 + 3] > 24) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if (d[(y * w + x) * 4 + 3] > thr) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
   if (x1 < 0) return null;
   const m = Math.round(Math.max(x1 - x0, y1 - y0) * .02) + 2;
   x0 = Math.max(0, x0 - m); y0 = Math.max(0, y0 - m); x1 = Math.min(w - 1, x1 + m); y1 = Math.min(h - 1, y1 + m);
@@ -347,15 +359,41 @@ function imageHasAlpha(c) {
   return t / (d.length / 4) > .01;
 }
 
+/* How the logo's transparency is made. amax: its most opaque level (a logo saved at 45 % opacity
+   still traces). soft: a wide band of half-transparent pixels around a solid body, much wider than
+   anti-aliasing: a glow, a drop shadow or a blurred halo. Then the 3D shape follows the solid body
+   only; otherwise the halo merges the letters into one blob and thin bits of it look like wires. */
+function alphaInfo(c) {
+  const s = Math.min(1, 400 / Math.max(c.width, c.height)), w = Math.max(4, Math.round(c.width * s)), h = Math.max(4, Math.round(c.height * s));
+  const k = canvas(w, h), x = k.getContext('2d', {willReadFrequently: true}); x.drawImage(c, 0, 0, w, h);
+  const d = x.getImageData(0, 0, w, h).data, a = new Float32Array(w * h); let amax = 0;
+  for (let i = 0; i < a.length; i++) { a[i] = d[i * 4 + 3] / 255; if (a[i] > amax) amax = a[i]; }
+  if (amax < .03) return {amax: 1, soft: false};
+  const core = amax * .9; let O = 0, Sm = 0, E = 0;
+  for (let y = 1; y < h - 1; y++) for (let xx = 1; xx < w - 1; xx++) {
+    const i = y * w + xx, v = a[i];
+    if (v >= core) { O++; if (a[i - 1] < core || a[i + 1] < core || a[i - w] < core || a[i + w] < core) E++; }
+    else if (v > amax * .06) Sm++;
+  }
+  return {amax, soft: O > 40 && Sm > E * 3 + 40};
+}
+/* alpha level where the outline is traced (0..1 of full opacity) */
+function edgeLevel() {
+  const soft = S.obj.edge === 'solid' || (S.obj.edge === 'auto' && LOGO.soft);
+  return LOGO.amax * (soft ? .8 : .5);
+}
+
 /* Prepare the logo from the original image according to the cut-out settings. */
 function prepareLogo() {
   if (!LOGO.src) return false;
-  let c = toCanvas(LOGO.src, 1400);
+  LOGO.vector = !!LOGO.src.l3vector;
+  let c = toCanvas(LOGO.src, LOGO.vector ? SVG_PX : 1400);
   LOGO.hasAlpha = imageHasAlpha(c);
   if (!LOGO.hasAlpha && S.obj.removeBg) c = removeBackground(c, S.obj.sens);
-  const t = trimCanvas(c);
+  const ai = alphaInfo(c); LOGO.amax = ai.amax; LOGO.soft = ai.soft;
+  const el = edgeLevel(), t = trimCanvas(c, Math.max(1, Math.round(255 * (el > LOGO.amax * .6 ? el * .6 : Math.min(.094, LOGO.amax * .2)))));
   if (!t) throw new Error(T('Nothing is left after removing the background. Lower the Sensitivity or switch off background removal.'));
-  c = toCanvas(t, 1024);
+  c = toCanvas(t, LOGO.vector ? 2048 : 1024);
   LOGO.cut = c; LOGO.w = c.width; LOGO.h = c.height;
   LOGO.edge = averageColor(c);
   LOGO.tex = bleedTexture(c);
@@ -370,16 +408,18 @@ function blurField(v, gw, gh) {
   return o;
 }
 function maskField() {
-  const c = LOGO.cut, maxT = 560, s = Math.min(1, maxT / Math.max(c.width, c.height));
+  const c = LOGO.cut, maxT = LOGO.vector ? 1100 : 560, s = Math.min(1, maxT / Math.max(c.width, c.height));
   const W = Math.max(8, Math.round(c.width * s)), H = Math.max(8, Math.round(c.height * s)), P = 3;
   const gw = W + P * 2, gh = H + P * 2;
   const m = canvas(gw, gh), mx = m.getContext('2d', {willReadFrequently: true});
   mx.imageSmoothingQuality = 'high'; mx.drawImage(c, P, P, W, H);
   const d = mx.getImageData(0, 0, gw, gh).data;
   let v = new Float32Array(gw * gh);
-  for (let i = 0; i < v.length; i++) v[i] = d[i * 4 + 3] / 255;
-  /* two light box blurs: smooth outline instead of pixel stairs */
-  for (let pass = 0; pass < 2; pass++) v = blurField(v, gw, gh);
+  /* traced at 0.5 of this field: move the chosen alpha level there (see edgeLevel) */
+  const lv = edgeLevel(), span = Math.max(.08, Math.min(lv, LOGO.amax - lv) * 2);
+  for (let i = 0; i < v.length; i++) v[i] = clamp(.5 + (d[i * 4 + 3] / 255 - lv) / span, 0, 1);
+  /* light box blurs: smooth outline instead of pixel stairs (vector art is already smooth) */
+  for (let pass = 0; pass < (LOGO.vector ? 1 : 2); pass++) v = blurField(v, gw, gh);
   /* small colour copy at the same scale, for part colours and thumbnails */
   const col = canvas(W, H), cx = col.getContext('2d', {willReadFrequently: true}); cx.imageSmoothingQuality = 'high'; cx.drawImage(c, 0, 0, W, H);
   return {v, W, H, P, gw, gh, sc: 2 / Math.max(W, H), rgba: cx.getImageData(0, 0, W, H).data};
@@ -453,8 +493,11 @@ function traceField(F, v, gw, gh, ox, oy, budget) {
     return pts.filter((_, k) => keep[k]);
   };
   const simp = (l, eps) => { let far = 0, fd = -1; for (let k = 1; k < l.length; k++) { const dd2 = (l[k][0] - l[0][0]) ** 2 + (l[k][1] - l[0][1]) ** 2; if (dd2 > fd) { fd = dd2; far = k; } } const a = rdp(l.slice(0, far + 1), eps), b = rdp(l.slice(far).concat([l[0]]), eps); return a.slice(0, -1).concat(b.slice(0, -1)); };
-  let eps = .3, total = 0, SL;
-  for (let it = 0; it < 8; it++) { SL = L.map(o => simp(o.p, eps)); total = SL.reduce((s, l) => s + l.length, 0); if (total <= budget) break; eps *= 1.6; }
+  /* never simplify by more than ~2 px: coarser outlines cross themselves and the 3D faces break into
+     spikes. If a busy logo (grunge, glitter) is still over budget, the smallest specks are left out. */
+  let eps = LOGO.vector ? .2 : .3, total = 0, SL;
+  for (let it = 0; it < 8; it++) { SL = L.map(o => simp(o.p, eps)); total = SL.reduce((s, l) => s + l.length, 0); if (total <= budget || eps >= 2) break; eps = Math.min(2, eps * 1.6); }
+  if (total > budget) { let k = L.length; while (k > 1 && total > budget) total -= SL[--k].length; L = L.slice(0, k); SL = SL.slice(0, k); }
   /* round off the facets left by simplifying, but keep real corners (star tips, letter corners) sharp */
   const chaikin = l => {
     const n = l.length; if (n < 4) return l; const out = [];
@@ -462,7 +505,7 @@ function traceField(F, v, gw, gh, ox, oy, budget) {
       const a = l[(i - 1 + n) % n], b = l[i], c = l[(i + 1) % n];
       const ux = b[0] - a[0], uy = b[1] - a[1], vx = c[0] - b[0], vy = c[1] - b[1], lu = Math.hypot(ux, uy) || 1, lv = Math.hypot(vx, vy) || 1;
       const turn = Math.acos(clamp((ux * vx + uy * vy) / (lu * lv), -1, 1));
-      if (turn > 1.0 || lu < 1.2 || lv < 1.2) out.push(b);
+      if (turn > (LOGO.vector ? .6 : 1.0) || lu < 1.2 || lv < 1.2) out.push(b);
       else out.push([b[0] - ux * .25, b[1] - uy * .25], [b[0] + vx * .25, b[1] + vy * .25]);
     }
     return out;
@@ -483,8 +526,10 @@ function traceField(F, v, gw, gh, ox, oy, budget) {
   const halfStroke = Math.max(.5, totalA / Math.max(1, totalP)) * sc;
   return {shapes, holes, outers, points: L.reduce((s, o) => s + o.s.length, 0), halfStroke, area: totalA};
 }
+/* outline points for the whole logo: vector logos get more, so curves stay round and corners sharp */
+function traceBudget() { return LOGO.vector ? 9000 : 5000; }
 function traceLogo() {
-  const F = maskField(), r = traceField(F, F.v, F.gw, F.gh, 0, 0, 5000);
+  const F = maskField(), r = traceField(F, F.v, F.gw, F.gh, 0, 0, traceBudget());
   if (!r.shapes.length) throw new Error(T('No shape was found in this image. Use a PNG with a transparent background, or switch on background removal.'));
   TRACE = {...r, wd: F.W * F.sc, hd: F.H * F.sc, F};
   try { detectParts(); } catch (e) { console.error(e); SEG.parts = []; SEG.plab = null; }
@@ -580,6 +625,7 @@ function detectParts() {
   for (let y = 1; y < H - 1; y++) for (let x = 1; x < W - 1; x++) { const i = y * W + x, v = dt[i]; if (v >= 1 && v >= dt[i - 1] && v >= dt[i + 1] && v >= dt[i - W] && v >= dt[i + W]) ridge.push(v); }
   ridge.sort((a, b) => a - b);
   const rw = ridge.length ? ridge[Math.floor(ridge.length * .82)] : 2;
+  TRACE.thin = (ridge.length ? Math.max(1, ridge[Math.floor(ridge.length * .12)]) : 2) * F.sc;
   const r = Math.max(1.5, rw * (.3 + .6 * S.parts.split));
   SEG.dbg = {rw, r};
   const notSeed = new Uint8Array(N); for (let i = 0; i < N; i++) notSeed[i] = dt[i] >= r ? 0 : 1;
@@ -624,8 +670,32 @@ function detectParts() {
   const gpart = gl.map((g, k) => parts.find(p => p.comps === g));
   const gsize = g => Math.max(Math.max(...g.map(c => c.x1)) - Math.min(...g.map(c => c.x0)), Math.max(...g.map(c => c.y1)) - Math.min(...g.map(c => c.y0)));
   const lines = [], maybe = [];
+  /* a thin piece that lies inside the text's area is part of the lettering (a thin stroke, an outline
+     around the letters, a joining swash, leftovers of a glow), never a separate wire */
+  const gbox = gl.map(g => [Math.min(...g.map(c => c.x0)), Math.min(...g.map(c => c.y0)), Math.max(...g.map(c => c.x1)), Math.max(...g.map(c => c.y1))]);
+  const inside = (c, k) => {
+    const b = gbox[k], m = Math.round((b[3] - b[1]) * .12);
+    const ix = Math.min(c.x1, b[2] + m) - Math.max(c.x0, b[0] - m) + 1, iy = Math.min(c.y1, b[3] + m) - Math.max(c.y0, b[1] - m) + 1;
+    return ix > 0 && iy > 0 && ix * iy >= .7 * (c.x1 - c.x0 + 1) * (c.y1 - c.y0 + 1);
+  };
+  /* ...and it hugs the letters: nearly all of it runs close along their edges (a chain or wire crosses the gaps) */
+  const notTk = new Uint8Array(N); for (let i = 0; i < N; i++) notTk[i] = thick[i] ? 0 : 1;
+  const dTk = chamfer(notTk, W, H, false);
+  const hugs = c => {
+    const lim = Math.max(3, c.md * 4 + 2); let near = 0;
+    for (let y = c.y0; y <= c.y1; y++) for (let x = c.x0; x <= c.x1; x++) { const i = y * W + x; if (c.lab[i] === c.id && dTk[i] <= lim) near++; }
+    return near >= c.n * .8;
+  };
   for (const c of tn) {
     const t = [...c.touch];
+    const inText = gl.findIndex((g, k) => gpart[k].kind === 'text' && inside(c, k) && hugs(c));
+    if (inText >= 0) { gpart[inText].comps.push(c); gpart[inText].n += c.n; continue; }
+    /* too thick for a wire or chain (a round letter of bubble text, a band of glow): stays with what it touches */
+    if (c.md > maxDim * .008 && c.md > rw * .18) {
+      if (t.length) { const g = t.reduce((a, b) => gl[b].reduce((s2, x) => s2 + x.n, 0) > gl[a].reduce((s2, x) => s2 + x.n, 0) ? b : a); gpart[g].comps.push(c); gpart[g].n += c.n; }
+      else parts.push({kind: 'object', comps: [c], n: c.n});
+      continue;
+    }
     if (t.length === 1 && gpart[t[0]].kind === 'object' && c.len < gsize(gl[t[0]]) * .9) { gpart[t[0]].comps.push(c); gpart[t[0]].n += c.n; continue; }
     if (t.length === 1 && c.len < gsize(gl[t[0]]) * .22) { maybe.push([c, t[0]]); continue; }
     if (c.len < maxDim * .12 && c.n < mA * .004) continue;
@@ -714,8 +784,10 @@ function partThumb(k) {
   x.putImageData(id, 0, 0);
   return toCanvas(c, 96).toDataURL('image/png');
 }
+/* where a part or model sits: offset from its rest place, rotation in degrees, size and stretch */
+const PLACE0 = {x: 0, y: 0, z: 0, rx: 0, ry: 0, rz: 0, s: 1, sx: 1, sy: 1, sz: 1};
 function segDefaults(kind) {
-  const b = {style: 'logo', anim: 'none', amt: 1, speed: 1, offset: 0, depth: 1, z: 0, mat: '', hide: false, letters: false, stagger: .08};
+  const b = {style: 'logo', anim: 'none', amt: 1, speed: 1, offset: 0, depth: 1, mat: '', hide: false, letters: false, stagger: .08, ...PLACE0};
   if (kind === 'object') Object.assign(b, {anim: 'float', amt: .7, offset: .25});
   if (kind === 'line' || kind === 'ring') Object.assign(b, {style: 'tube', anim: 'flow'});
   return b;
@@ -838,7 +910,7 @@ function projUV(g) {
   g.setAttribute('uv', new THREE.BufferAttribute(uv, 2)); if (!g.attributes.uv1) g.setAttribute('uv1', new THREE.BufferAttribute(uv1, 2));
   return g;
 }
-function extrudeShapes(shapes, depth, bs, bt, segs) {
+function extrudeShapes(shapes, depth, bs, bt, segs, crease = 48, split = false) {
   const wd = TRACE.wd, hd = TRACE.hd;
   const UVG = {
     generateTopUV(g, v, a, b, c) { return [a, b, c].map(i => new THREE.Vector2(v[i * 3] / wd + .5, v[i * 3 + 1] / hd + .5)); },
@@ -846,21 +918,46 @@ function extrudeShapes(shapes, depth, bs, bt, segs) {
   };
   const geo = new THREE.ExtrudeGeometry(shapes, {depth, steps: 1, curveSegments: 1, bevelEnabled: bs > .0005 && bt > .0005, bevelThickness: bt, bevelSize: bs, bevelOffset: -bs, bevelSegments: segs, UVGenerator: UVG});
   geo.translate(0, 0, -depth / 2);
-  const g = toCreasedNormals(geo, THREE.MathUtils.degToRad(48)); if (g !== geo) geo.dispose();
+  const g = toCreasedNormals(geo, THREE.MathUtils.degToRad(crease)); if (g !== geo) geo.dispose();
   /* keep the front and back faces perfectly flat (no shading streaks on big cap triangles) */
-  const nrm = g.attributes.normal, cap = g.groups.find(x => x.materialIndex === 0);
-  if (cap) { const pos = g.attributes.position; for (let i = cap.start; i < cap.start + cap.count; i++) nrm.setXYZ(i, 0, 0, pos.getZ(i) > 0 ? 1 : -1); nrm.needsUpdate = true; }
+  const nrm = g.attributes.normal, caps = g.groups.filter(x => x.materialIndex === 0);   /* one per letter or shape */
+  if (caps.length) {
+    /* chiselled metal: the face is very slightly domed for the light only, so a reflection glides across it instead of switching on and off */
+    const pos = g.attributes.position, k = split ? .3 : 0;
+    for (const cap of caps) for (let i = cap.start; i < cap.start + cap.count; i++) { const sg = pos.getZ(i) > 0 ? 1 : -1, x = k * pos.getX(i), y = k * 1.3 * pos.getY(i), l = 1 / Math.hypot(x, y, 1); nrm.setXYZ(i, x * l, y * l, sg * l); }
+    nrm.needsUpdate = true;
+  }
   /* second UV set for patterns: flat on the caps, wrapped along the walls */
   const pos = g.attributes.position, uv1 = new Float32Array(pos.count * 2), side = g.groups.filter(x => x.materialIndex === 1);
   for (let i = 0; i < pos.count; i++) { uv1[i * 2] = pos.getX(i) * .5; uv1[i * 2 + 1] = pos.getY(i) * .5; }
   for (const gr of side) for (let i = gr.start; i < gr.start + gr.count; i++) { uv1[i * 2] = (pos.getX(i) + pos.getY(i)) * .5; uv1[i * 2 + 1] = pos.getZ(i) * .5; }
   g.setAttribute('uv1', new THREE.BufferAttribute(uv1, 2));
+  if (split) splitBevel(g, depth);
   return g;
 }
-function flatGeo(shapes, hs, depthMul) {
+/* face (0), walls (1) and bevels (2) as separate groups, so each can be its own metal */
+function splitBevel(g, depth) {
+  const pos = g.attributes.position, uv1 = g.attributes.uv1, isCap = new Uint8Array(pos.count / 3), C = [], W = [], B = [], lim = depth / 2 + 1e-4;
+  for (const x of g.groups) if (x.materialIndex === 0) isCap.fill(1, x.start / 3, (x.start + x.count) / 3);
+  for (let i = 0; i < pos.count; i += 3) {
+    if (isCap[i / 3]) { C.push(i); continue; }
+    const wall = Math.max(Math.abs(pos.getZ(i)), Math.abs(pos.getZ(i + 1)), Math.abs(pos.getZ(i + 2))) <= lim; (wall ? W : B).push(i);
+    if (wall) for (let j = i; j < i + 3; j++) uv1.setXY(j, (pos.getX(j) + pos.getY(j)) * .5, pos.getZ(j) / depth + .5);
+  }
+  const ord = [...C, ...W, ...B];
+  for (const a of Object.values(g.attributes)) { const n = a.itemSize * 3, src = a.array.slice(); ord.forEach((t, k) => { for (let j = 0; j < n; j++) a.array[k * n + j] = src[t * a.itemSize + j]; }); a.needsUpdate = true; }
+  g.clearGroups(); let at = 0; [C, W, B].forEach((L, m) => { if (L.length) g.addGroup(at, L.length * 3, m); at += L.length * 3; });
+}
+function flatGeo(shapes, hs, depthMul, chisel = false) {
+  /* the bevel must fit inside the thinnest strokes too, or their faces fold over */
+  if (TRACE && TRACE.thin) hs = Math.min(hs, Math.max(TRACE.thin * 1.1, hs * .4));
   const depth = Math.max(.01, S.obj.depth * depthMul), sm = S.obj.smooth;
   const bs = sm * Math.min(.06, hs * .55), bt = sm * Math.min(depth * .45, .08, bs * 1.3 + .005);
-  return extrudeShapes(shapes, depth, bs, bt, Math.round(3 + sm * 6));
+  if (chisel) {
+    /* one straight, wide cut with crisp corners, like a cast metal badge */
+    const c = Math.min(.05, hs * .62) * (.45 + .55 * sm); return extrudeShapes(shapes, depth, c, c * .8, 1, 26, true);
+  }
+  return extrudeShapes(shapes, depth, bs, bt, Math.round(3 + sm * 6), 48, S.obj.two);
 }
 /* Round (inflated) body: inside the outline h solves a Poisson equation (h = 0 on the edge), and the
    surface height is sqrt(2h): across any stroke that is a circle, so letters become round tubes and
@@ -878,17 +975,37 @@ function inflateField(fd, depthMul) {
   for (let it = 0; it < iters; it++) for (let k = 0; k < idx.length; k++) { const i = idx[k]; h[i] += om * ((h[i - 1] + h[i + 1] + h[i - sw] + h[i + sw] + 1) / 4 - h[i]); }
   const tf = Math.max(.1, S.obj.depth / .16 * depthMul), Zc = .075 * tf, cell = s * sc;
   /* real relief from the artwork: light lines of the logo rise, dark lines sink (front only, fading out at the rim) */
-  const L = lumField(), emb = S.obj.detail * .05 * tf;
-  const lumAt = i => { const x = clamp(Math.round((i % sw) * s - P + fd.ox), 0, F.W - 1), y = clamp(Math.round(((i / sw) | 0) * s - P + fd.oy), 0, F.H - 1); return L[y * F.W + x]; };
-  const zOf = (i, bk) => { const z0 = Math.sqrt(Math.max(0, 2 * h[i])) * cell * tf, z = Zc * Math.tanh(z0 / Zc); return bk || !emb ? z : z + emb * (lumAt(i) - .45) * Math.min(1, z / (Zc * .5)); };
+  const RL = relief(), emb = S.obj.detail * .055 * tf;
+  const relAt = (gx, gy) => RL.r[clamp(Math.round((gy * s - P + fd.oy) / F.H * RL.h), 0, RL.h - 1) * RL.w + clamp(Math.round((gx * s - P + fd.ox) / F.W * RL.w), 0, RL.w - 1)];
+  const zOf = (i, bk) => { const z0 = Math.sqrt(Math.max(0, 2 * h[i])) * cell * tf, z = Zc * Math.tanh(z0 / Zc); return bk || !emb ? z : z + emb * relAt(i % sw, (i / sw) | 0) * Math.min(1, z / (Zc * .5)); };
+  /* Smooth normals straight from the height function (not from the triangles), so polished metal reflects in clean
+     curves: n = (-dz/dx, -dz/dy, 1) scaled by sqrt(2h), which is exactly sideways at the rim. */
+  let gX = new Float32Array(N), gY = new Float32Array(N), gW = new Float32Array(N); const nor = [];
+  for (const i of idx) { gX[i] = (h[i + 1] - h[i - 1]) / 2; gY[i] = (h[i + sw] - h[i - sw]) / 2; gW[i] = 1; }
+  for (let k = 0; k < 3; k++) {
+    const X = new Float32Array(N), Y = new Float32Array(N), M = new Float32Array(N);
+    for (let y = 1; y < sh - 1; y++) for (let x = 1; x < sw - 1; x++) {
+      const i = y * sw + x; let a = 0, b = 0, m = 0;
+      for (let v = -1; v < 2; v++) for (let u = -1; u < 2; u++) { const j = i + v * sw + u; if (!gW[j]) continue; const q = (2 - Math.abs(u)) * (2 - Math.abs(v)); a += gX[j] * q; b += gY[j] * q; m += q; }
+      if (m) { X[i] = a / m; Y[i] = b / m; M[i] = 1; }
+    }
+    gX = X; gY = Y; gW = M;
+  }
+  const pushN = (i, bk) => {
+    const rt = Math.sqrt(Math.max(0, 2 * h[i])), th = Math.tanh(rt * cell * tf / Zc), q = tf * (1 - th * th); let x = -q * gX[i], y = q * gY[i];
+    if (!bk && emb) { const gx = i % sw, gy = (i / sw) | 0, w = Math.min(1, th * 2) * rt * emb / cell / 2; x -= w * (relAt(gx + 1, gy) - relAt(gx - 1, gy)); y += w * (relAt(gx, gy + 1) - relAt(gx, gy - 1)); }
+    const l = Math.hypot(x, y, rt) || 1; nor.push(x / l, y / l, (bk ? -rt : rt) / l);
+  };
   const pos = [], index = [], front = new Int32Array(N).fill(-1), back = new Int32Array(N).fill(-1), edges = new Map();
   const wx = gx => (gx * s - P + fd.ox - F.W / 2) * sc, wy = gy => (F.H / 2 - (gy * s - P + fd.oy)) * sc;
-  const corner = (i, bk) => { const m = bk ? back : front; if (m[i] < 0) { const x = i % sw, y = (i / sw) | 0; m[i] = pos.length / 3; pos.push(wx(x), wy(y), bk ? -zOf(i, true) : zOf(i, false)); } return m[i]; };
+  const corner = (i, bk) => { const m = bk ? back : front; if (m[i] < 0) { const x = i % sw, y = (i / sw) | 0; m[i] = pos.length / 3; pos.push(wx(x), wy(y), bk ? -zOf(i, true) : zOf(i, false)); pushN(i, bk); } return m[i]; };
   const edge = (i, j) => {
     const key = i < j ? i * 2 + (Math.abs(i - j) === 1 ? 0 : 1) : j * 2 + (Math.abs(i - j) === 1 ? 0 : 1);
     let e = edges.get(key); if (e !== undefined) return e;
     const t = clamp((.5 - val[i]) / ((val[j] - val[i]) || 1e-6), 0, 1), xi = i % sw, yi = (i / sw) | 0, xj = j % sw, yj = (j / sw) | 0;
-    e = pos.length / 3; pos.push(wx(xi + (xj - xi) * t), wy(yi + (yj - yi) * t), 0); edges.set(key, e); return e;
+    e = pos.length / 3; pos.push(wx(xi + (xj - xi) * t), wy(yi + (yj - yi) * t), 0); edges.set(key, e);
+    const nx = -lerp(gX[i], gX[j], t), ny = lerp(gY[i], gY[j], t), l = Math.hypot(nx, ny); if (l > 1e-9) nor.push(nx / l, ny / l, 0); else nor.push(0, 0, 1);
+    return e;
   };
   const fan = (poly, bk) => { for (let k = 1; k < poly.length - 1; k++) if (bk) index.push(poly[0][1], poly[k][1], poly[k + 1][1]); else index.push(poly[0][0], poly[k + 1][0], poly[k][0]); };
   for (let y = 0; y < sh - 1; y++) for (let x = 0; x < sw - 1; x++) {
@@ -906,7 +1023,7 @@ function inflateField(fd, depthMul) {
   }
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setIndex(index);
-  g.computeVertexNormals(); projUV(g);
+  g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3)); projUV(g);
   return g;
 }
 let SWEEP_MAT = null;
@@ -925,13 +1042,27 @@ function animateSweep(p) {
   SWEEP_MAT.uniforms.uAmt.value = a; SWEEP_MAT.uniforms.uPos.value = u < .45 ? lerp(-1.7, 1.7, easeIO(u / .45)) : 9;
   for (const s of SEGS) if (s.sw) s.sw.visible = a > 0;
 }
-/* blurred brightness of the artwork at mask scale (cached per trace) */
-function lumField() {
-  const F = TRACE.F; if (F.lum) return F.lum;
-  const W = F.W, H = F.H, d = F.rgba; let L = new Float32Array(W * H);
-  for (let i = 0; i < W * H; i++) L[i] = (d[i * 4] * .3 + d[i * 4 + 1] * .55 + d[i * 4 + 2] * .15) / 255;
-  for (let k = 0; k < 2; k++) L = blurField(L, W, H);
-  return F.lum = L;
+/* The artwork's brightness as relief. Flat areas and smooth gradients stay flat (an 8-bit gradient is a
+   staircase, and polished metal would show every step as a streak); only real lines and shapes stand out. */
+function boxBlur(a, w, h, r) {
+  const t = new Float32Array(w * h), o = new Float32Array(w * h), n = 2 * r + 1;
+  for (let y = 0; y < h; y++) { const q = y * w; let m = a[q] * r; for (let i = 0; i < r; i++) m += a[q + Math.min(w - 1, i)]; for (let x = 0; x < w; x++) { m += a[q + Math.min(w - 1, x + r)]; t[q + x] = m / n; m -= a[q + Math.max(0, x - r)]; } }
+  for (let x = 0; x < w; x++) { let m = t[x] * r; for (let i = 0; i < r; i++) m += t[Math.min(h - 1, i) * w + x]; for (let y = 0; y < h; y++) { m += t[Math.min(h - 1, y + r) * w + x]; o[y * w + x] = m / n; m -= t[Math.max(0, y - r) * w + x]; } }
+  return o;
+}
+const REL = {src: null};
+function relief() {
+  if (REL.src === LOGO.tex && REL.tr === TRACE) return REL;
+  const w = 1024, h = Math.max(8, Math.round(1024 * LOGO.h / LOGO.w)), c = canvas(w, h), x = c.getContext('2d', {willReadFrequently: true}); x.imageSmoothingQuality = 'high'; x.drawImage(LOGO.tex, 0, 0, w, h);
+  const d = x.getImageData(0, 0, w, h).data, raw = new Float32Array(w * h);
+  for (let i = 0; i < w * h; i++) raw[i] = (d[i * 4] * .3 + d[i * 4 + 1] * .55 + d[i * 4 + 2] * .15) / 255;
+  const L = boxBlur(boxBlur(raw, w, h, 1), w, h, 2), wide = boxBlur(boxBlur(L, w, h, 22), w, h, 22), r = new Float32Array(w * h), hist = new Uint32Array(256);
+  for (let i = 0; i < w * h; i++) { const v = L[i] - wide[i], a = Math.abs(v) - .05; r[i] = a > 0 ? Math.sign(v) * a : 0; }
+  /* light and dark ends of the artwork, measured inside the logo only */
+  const F = TRACE && TRACE.F; let tot = 0;
+  for (let y = 0; y < h; y += 2) for (let x = 0; x < w; x += 2) if (!F || F.v[clamp(Math.round(y / h * F.H) + F.P, 0, F.gh - 1) * F.gw + clamp(Math.round(x / w * F.W) + F.P, 0, F.gw - 1)] >= .5) { hist[Math.min(255, L[y * w + x] * 255 | 0)]++; tot++; }
+  const pct = f => { let n = 0; for (let i = 0; i < 256; i++) { n += hist[i]; if (n >= f * tot) return i / 255; } return 1; };
+  return Object.assign(REL, {src: LOGO.tex, tr: TRACE, w, h, L, r: boxBlur(boxBlur(r, w, h, 2), w, h, 2), lo: pct(.06), hi: pct(.94)});
 }
 const PULSE = {tex: null};
 function pulseTex() {
@@ -966,7 +1097,7 @@ const RAY = new THREE.Raycaster();
 const SEG_WHOLE = {anim: 'none', amt: 0, speed: 1, offset: 0, depth: 1, z: 0, mat: '', hide: false};
 function clearSegs() {
   for (const s of SEGS) {
-    s.group.removeFromParent();
+    s.base.removeFromParent();
     s.inner.traverse(o => { if (o.geometry) o.geometry.dispose(); });
     s.own.forEach(m => disposeMat(m)); if (s.ovTex) s.ovTex.dispose();
   }
@@ -979,7 +1110,7 @@ function buildSegs() {
   else SEG.parts.forEach((pt, k) => { const it = S.parts.items[pt.key]; if (pt.kind === 'text' && it.letters && pt.letters.length > 1) pt.letters.forEach((c, li) => units.push({k, letter: c, li})); else units.push({k}); });
   const total = SEG.parts.reduce((s, p) => s + p.n, 0) || 1;
   for (const u of units) {
-    try { const s = buildUnit(u, u.k < 0 ? 5000 : Math.max(400, Math.round(5000 * SEG.parts[u.k].n / total / (u.letter ? SEG.parts[u.k].letters.length : 1)))); if (s) SEGS.push(s); }
+    try { const B = traceBudget(), s = buildUnit(u, u.k < 0 ? B : Math.max(400, Math.round(B * SEG.parts[u.k].n / total / (u.letter ? SEG.parts[u.k].letters.length : 1)))); if (s) SEGS.push(s); }
     catch (e) { console.error(e); }
   }
   const bb = new THREE.Box3(); for (const s of SEGS) bb.union(s.box);
@@ -990,8 +1121,8 @@ function buildUnit(u, budget) {
   const whole = u.k < 0, pt = whole ? null : SEG.parts[u.k], it = whole ? SEG_WHOLE : S.parts.items[pt.key];
   let style = whole || it.style === 'logo' ? S.obj.shape : it.style;
   const fd = whole ? {v: TRACE.F.v, gw: TRACE.F.gw, gh: TRACE.F.gh, ox: 0, oy: 0} : partField(u.k, u.letter);
-  const group = new THREE.Group(), inner = new THREE.Group(); group.add(inner);
-  const s = {u, pt, it, style, group, inner, own: [], ov: null, ovTex: null, inst: null, box: new THREE.Box3(), c: new THREE.Vector3(), top: new THREE.Vector3(), matKind: 'two'};
+  const base = new THREE.Group(), group = new THREE.Group(), inner = new THREE.Group(); base.add(group); group.add(inner);
+  const s = {u, pt, it, style, base, group, inner, own: [], ov: null, ovTex: null, inst: null, box: new THREE.Box3(), c: new THREE.Vector3(), top: new THREE.Vector3(), matKind: 'two'};
   const add = (mesh, kind) => {
     mesh.userData.seg = s; inner.add(mesh); s.mesh = mesh; s.matKind = kind;
     /* the shine sweep: a bright band that glides across the surface, drawn on top of the same geometry */
@@ -1021,13 +1152,13 @@ function buildUnit(u, budget) {
   } else {
     const tr = whole ? TRACE : traceField(TRACE.F, fd.v, fd.gw, fd.gh, fd.ox, fd.oy, budget);
     if (!tr.shapes.length) return null;
-    add(new THREE.Mesh(flatGeo(tr.shapes, tr.halfStroke, it.depth), [FACE_MAT, SIDE_MAT]), 'two');
+    add(new THREE.Mesh(flatGeo(tr.shapes, tr.halfStroke, it.depth, style === 'chisel'), [FACE_MAT, SIDE_MAT, BEVEL_MAT]), 'two');
   }
   s.style = style;
   s.box.setFromObject(inner, true);
   if (s.box.isEmpty()) return null;
   s.box.getCenter(s.c); s.top.set(s.c.x, s.box.max.y, 0);
-  LOGO_MESH.add(group);
+  LOGO_MESH.add(base);
   return s;
 }
 const _m4 = new THREE.Matrix4(), _p = new THREE.Vector3(), _t = new THREE.Vector3(), _y = new THREE.Vector3(), _z = new THREE.Vector3(), _zero = new THREE.Matrix4().makeScale(0, 0, 0);
@@ -1051,13 +1182,13 @@ function placeLinks(s, shift01) {
 function segMat(s, kind) {
   /* a part can use its own material; otherwise it shares the logo's */
   const id = s.it.mat;
-  if (!id) return kind === 'face' ? FACE_MAT : SIDE_MAT;
+  if (!id) return kind === 'face' ? FACE_MAT : kind === 'bevel' ? BEVEL_MAT : SIDE_MAT;
   const m = makeMaterial(kind, {id, ...matDef(id).p}); s.own.push(m); return m;
 }
 function assignSegMaterials() {
   for (const s of SEGS) {
     s.own = s.own.filter(m => { if (s.ov && m === s.ov.material) return true; disposeMat(m); return false; });
-    if (s.matKind === 'two' && s.mesh) s.mesh.material = [segMat(s, 'face'), segMat(s, 'side')];
+    if (s.matKind === 'two' && s.mesh) s.mesh.material = [segMat(s, 'face'), segMat(s, 'side'), segMat(s, 'bevel')];
     else if (s.matKind === 'one' && s.mesh) s.mesh.material = segMat(s, 'face');
     else if (s.matKind === 'chain') {
       /* chain links and beads are real metal: the logo's metal if it has one, else the part's own colour */
@@ -1074,15 +1205,29 @@ const SEG_ANIMS = [['none', 'Stay', 'Moves together with the logo.'], ['float', 
   ['spin', 'Spin', 'Turns round like a coin.'], ['roll', 'Roll', 'Turns in place like a wheel. Good for rings and stars.'], ['swing', 'Swing', 'Hangs from its top and swings. Good for chains.'],
   ['wobble', 'Wobble', 'Tilts a little in 3D.'], ['orbit', 'Circle', 'Moves round in a small circle.'], ['pulse', 'Pulse', 'Pops on the beat.'], ['shake', 'Shake', 'Shakes on the beat.'],
   ['appear', 'Pop in', 'Grows in at the start and shrinks away at the end of the loop.'], ['flow', 'Flow', 'A glint, the chain links or the beads run along the line.']];
-const SEG_STYLES = [['logo', 'Same as logo'], ['flat', 'Flat'], ['round', 'Round'], ['tube', 'Tube'], ['chain', 'Chain links'], ['beads', 'Beads']];
+const SEG_STYLES = [['logo', 'Same as logo'], ['flat', 'Flat'], ['chisel', 'Chisel'], ['round', 'Round'], ['tube', 'Tube'], ['chain', 'Chain links'], ['beads', 'Beads']];
 const SEG_CYC = {float: 2, popout: 1, spin: 1, roll: 1, swing: 2, wobble: 2, orbit: 1, flow: 2};
 function segCycles(base, speed) { const c = base * S.ex.dur / 10 * speed; return S.ex.loop ? Math.max(1, Math.round(c)) : c; }
+function placeBase(s, it) {
+  const d = THREE.MathUtils.degToRad, k = it.s ?? 1, b = s.base;
+  b.position.set(s.c.x + (it.x || 0), s.c.y + (it.y || 0), it.z || 0);
+  b.rotation.set(d(it.rx || 0), d(it.ry || 0), d(it.rz || 0));
+  b.scale.set(k * (it.sx ?? 1), k * (it.sy ?? 1), k * (it.sz ?? 1));
+}
 function animateSegs(p) {
-  for (const s of SEGS) {
-    const it = s.it, g = s.group, a = it.amt, ph = (it.offset || 0) + (s.u.li || 0) * (it.letters ? it.stagger : 0);
+  for (const s of SEGS.concat(MSEGS)) {
+    const it = itemOf(s);
+    if (s.model) {
+      if (!it) { s.base.visible = false; continue; }
+      const want = it.follow === false ? FREE : LOGO_MESH; if (want && s.base.parent !== want) want.add(s.base);
+      s.base.visible = !it.hide;
+      if (s.mixer) animateModelClip(s, it, p);
+    }
+    const g = s.group, a = it.amt, ph = (it.offset || 0) + (s.u.li || 0) * (it.letters ? it.stagger : 0);
     const n = segCycles(SEG_CYC[it.anim] || 1, it.speed || 1), w = TAU * (n * p + ph), pv = it.anim === 'swing' ? s.top : s.c;
-    s.inner.position.set(-pv.x, -pv.y, 0); g.position.set(pv.x, pv.y, it.z || 0); g.rotation.set(0, 0, 0); g.scale.set(1, 1, 1);
-    g.visible = !it.hide;
+    placeBase(s, it);
+    s.inner.position.set(-pv.x, -pv.y, 0); g.position.set(pv.x - s.c.x, pv.y - s.c.y, 0); g.rotation.set(0, 0, 0); g.scale.set(1, 1, 1);
+    if (!s.model) g.visible = !it.hide;
     switch (it.anim) {
       case 'float': g.position.y += .1 * a * Math.sin(w); g.rotation.z += .05 * a * Math.sin(w + 1); break;
       case 'popout': { const e = .5 - .5 * Math.cos(w); g.position.z += .35 * a * e; g.scale.multiplyScalar(1 + .06 * a * e); break; }
@@ -1105,18 +1250,309 @@ function animateSegs(p) {
   }
   /* outline of the selected part, only while the Parts tab is open */
   if (SELBOX) {
-    const sel = !EXPORTING && TAB === 'parts' && segMode() ? SEGS.filter(s => s.u.k === SEG.sel && s.group.visible) : [];
+    const sel = !EXPORTING && TAB === 'parts' ? selectedUnits().filter(s => s.group.visible && s.base.visible) : [];
     SELBOX.visible = sel.length > 0;
-    if (sel.length) { SELBOX.box.makeEmpty(); PIVOT.updateMatrixWorld(true); for (const s of sel) SELBOX.box.expandByObject(s.group); SELBOX.box.expandByScalar(.02); }
+    if (sel.length) { SELBOX.box.makeEmpty(); SCENE.updateMatrixWorld(true); for (const s of sel) SELBOX.box.expandByObject(s.group); SELBOX.box.expandByScalar(.02); }
   }
 }
 function pickSeg(e) {
-  if (!segMode() || !SEGS.length) return false;
+  const units = (segMode() ? SEGS : []).concat(MSEGS.filter(u => S.models[u.id]));
+  if (!units.length) return false;
   const r = UI.cv.getBoundingClientRect(), m = new THREE.Vector2(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
-  PIVOT.updateMatrixWorld(true); RAY.setFromCamera(m, CAM);
-  const h = RAY.intersectObjects(SEGS.map(s => s.group), true).find(x => x.object.userData.seg && x.object.visible);
-  if (!h) return false;
-  SEG.sel = h.object.userData.seg.u.k; TAB = 'parts'; renderPane(); DIRTY = true; return true;
+  SCENE.updateMatrixWorld(true); RAY.setFromCamera(m, CAM);
+  const shown = o => { for (; o; o = o.parent) if (!o.visible) return false; return true; };
+  const h = RAY.intersectObjects(units.map(s => s.base), true).find(x => x.object.userData.seg && shown(x.object));
+  if (!h) {
+    /* a tap on empty space lets go of the selection (like clicking empty space in Blender) */
+    if (TAB === 'parts' && (MSEL || SEG.sel >= 0)) { MSEL = ''; SEG.sel = -1; renderPane(); DIRTY = true; }
+    return false;
+  }
+  const u = h.object.userData.seg;
+  if (u.model) { MSEL = u.id; SEG.sel = -1; } else { SEG.sel = u.u.k; MSEL = ''; }
+  TAB = 'parts'; renderPane(); DIRTY = true; return true;
+}
+function itemOf(s) { return s.model ? S.models[s.id] : s.it; }
+function itemPath(s) { return s.model ? 'models.' + s.id : s.u.k < 0 ? '' : 'parts.items.' + s.pt.key; }
+function selectedUnits() {
+  if (MSEL) { const m = MSEGS.find(x => x.id === MSEL); return m && S.models[m.id] ? [m] : []; }
+  if (segMode() && SEG.sel >= 0) return SEGS.filter(s => s.u.k === SEG.sel);
+  return [];
+}
+
+/* ---------------------------------------------------------------- added 3D models (GLB, glTF, OBJ, STL)
+   A model is a part like the logo's own parts: same motions, materials and hide switch, plus its own
+   built-in animation if it has one. Files stay in this browser (IndexedDB); nothing is uploaded. */
+const MSEGS = [];            // built models: {model: true, id, rec, base, group, inner, c, top, box0, own, mixer, clips, thumb, tris}
+let MODEL_RECS = [];         // the files of each model: {id, name, files: [{name, blob}]}
+let MSEL = '';               // id of the selected model
+let FREE = null;             // models that do not follow the logo's motion live here
+const MODEL_EXT = /\.(glb|gltf|obj|stl)$/i;
+const MODEL_MAX = 150 * 1048576;
+const isModelFile = f => !!f && MODEL_EXT.test(f.name || '');
+function modelError(e) {
+  const m = String(e && e.message || e);
+  if (/KTX2|BasisU/i.test(m)) return T('This model uses KTX2 textures, which cannot be read here. Export it again with PNG or JPG textures.');
+  if (/\.gltf needs|Failed to load buffer|Failed to load texture|fetch|404/i.test(m)) return T('This .gltf needs its other files (.bin and textures). Choose them together with the .gltf, or use a single .glb file.');
+  if (/no visible|no meshes/i.test(m)) return T('This model has no visible 3D shapes.');
+  return T('Could not read this 3D model. GLB works best; glTF, OBJ and STL work too.');
+}
+/* read the files into a three.js object; other files chosen together (.bin, textures) are found by name */
+async function parseModel(files) {
+  const main = files.find(f => /\.glb$/i.test(f.name)) || files.find(f => /\.gltf$/i.test(f.name)) || files.find(f => MODEL_EXT.test(f.name));
+  const ext = main.name.split('.').pop().toLowerCase(), urls = new Map();
+  for (const f of files) if (f !== main) urls.set(f.name.toLowerCase(), URL.createObjectURL(f.blob || f));
+  const mgr = new THREE.LoadingManager();
+  mgr.setURLModifier(u => { if (/^(data|blob):/.test(u)) return u; const n = decodeURIComponent(u.split(/[/\\]/).pop().split(/[?#]/)[0]).toLowerCase(); return urls.get(n) || u; });
+  const blob = main.blob || main;
+  try {
+    if (ext === 'glb' || ext === 'gltf') {
+      const [{GLTFLoader}, {DRACOLoader}, {MeshoptDecoder}] = await Promise.all([import('three/addons/GLTFLoader.js'), import('three/addons/DRACOLoader.js'), import('three/addons/meshopt_decoder.module.js')]);
+      const L = new GLTFLoader(mgr), draco = new DRACOLoader();
+      draco.setDecoderPath(new URL('./', import.meta.url).href); draco.setDecoderConfig({type: 'wasm'});
+      L.setDRACOLoader(draco); L.setMeshoptDecoder(MeshoptDecoder);
+      try {
+        const data = ext === 'glb' ? await blob.arrayBuffer() : await blob.text();
+        if (ext === 'gltf' && /"uri"\s*:\s*"(?!data:)[^"]+\.bin"/i.test(data) && ![...urls.keys()].some(n => n.endsWith('.bin'))) throw new Error('.gltf needs');
+        const g = await L.parseAsync(data, '');
+        return {root: g.scene || g.scenes[0], clips: g.animations || []};
+      } finally { draco.dispose(); }
+    }
+    if (ext === 'obj') { const {OBJLoader} = await import('three/addons/OBJLoader.js'); return {root: new OBJLoader(mgr).parse(await blob.text()), clips: []}; }
+    const {STLLoader} = await import('three/addons/STLLoader.js'), geo = new STLLoader().parse(await blob.arrayBuffer());
+    const mat = new THREE.MeshStandardMaterial({color: geo.hasColors ? '#ffffff' : '#b8bcc6', vertexColors: !!geo.hasColors, roughness: .45, metalness: .1});
+    const g = new THREE.Group(); g.add(new THREE.Mesh(geo, mat)); g.rotation.x = -Math.PI / 2;   /* STL files are usually Z-up */
+    const o = new THREE.Group(); o.add(g); return {root: o, clips: []};
+  } finally { setTimeout(() => urls.forEach(u => URL.revokeObjectURL(u)), 4000); }
+}
+/* a small picture of the model for the list: rendered off-screen, then made sRGB by hand */
+function modelThumb(u) {
+  const N = 128, rt = new THREE.WebGLRenderTarget(N, N, {samples: 4}), sc = new THREE.Scene(), cam = new THREE.PerspectiveCamera(30, 1, .05, 20);
+  sc.environment = SCENE.environment; sc.add(new THREE.HemisphereLight(0xffffff, 0x333340, 1.2)); const dl = new THREE.DirectionalLight(0xffffff, 2); dl.position.set(2, 3, 4); sc.add(dl);
+  const par = u.base.parent; sc.add(u.base); u.base.position.set(0, 0, 0); u.base.rotation.set(-.15, .5, 0); u.base.scale.setScalar(1);
+  cam.position.set(0, 0, 2.3); cam.lookAt(0, 0, 0);
+  const tm = R.toneMapping;
+  try {
+    R.toneMapping = THREE.NoToneMapping; R.setRenderTarget(rt); R.setClearColor(0, 0); R.clear(); R.render(sc, cam);
+    const px = new Uint8Array(N * N * 4); R.readRenderTargetPixels(rt, 0, 0, N, N, px);
+    const c = canvas(N, N), x = c.getContext('2d'), id = x.createImageData(N, N), lin = v => { v /= 255; v = v / (1 + v * .35); return 255 * (v <= .0031308 ? v * 12.92 : 1.055 * Math.pow(v, 1 / 2.4) - .055); };
+    for (let y = 0; y < N; y++) for (let xx = 0; xx < N; xx++) { const i = ((N - 1 - y) * N + xx) * 4, o = (y * N + xx) * 4; id.data[o] = lin(px[i]); id.data[o + 1] = lin(px[i + 1]); id.data[o + 2] = lin(px[i + 2]); id.data[o + 3] = px[i + 3]; }
+    x.putImageData(id, 0, 0); return c.toDataURL('image/png');
+  } catch (e) { return ''; } finally {
+    R.setRenderTarget(null); R.toneMapping = tm; R.setClearColor(0x000000, 0); rt.dispose(); sc.remove(u.base); if (par) par.add(u.base);
+  }
+}
+/* zero or broken normals (common in STL files) shade as NaN, and the glow then spreads it over the whole picture */
+function badNormals(n) {
+  const step = Math.max(1, Math.floor(n.count / 4000));   /* getX/Y/Z also decode compressed (quantized) normals */
+  for (let i = 0; i < n.count; i += step) { const x = n.getX(i), y = n.getY(i), z = n.getZ(i), l = x * x + y * y + z * z; if (!(l > .25 && l < 4)) return true; }
+  return false;
+}
+async function buildModel(rec) {
+  const {root, clips} = await parseModel(rec.files);
+  if (!root) throw new Error('no meshes');
+  const u = {model: true, id: rec.id, rec, own: [], c: new THREE.Vector3(), top: new THREE.Vector3(), u: {k: -9, li: 0}, clips, mixer: null, action: null, tris: 0};
+  root.traverse(o => {
+    if (!o.isMesh) return;
+    const g = o.geometry; if (!g.attributes.normal || badNormals(g.attributes.normal)) { g.deleteAttribute('normal'); g.computeVertexNormals(); }
+    o.userData.orig = o.material; o.userData.seg = u;
+    if (o.isSkinnedMesh || g.morphAttributes.position) o.frustumCulled = false;
+    u.tris += (g.index ? g.index.count : g.attributes.position.count) / 3;
+  });
+  root.updateMatrixWorld(true);
+  const box = new THREE.Box3().setFromObject(root);
+  if (box.isEmpty() || !u.tris) throw new Error('no visible meshes');
+  const size = box.getSize(new THREE.Vector3()), ctr = box.getCenter(new THREE.Vector3()), k = 1 / (Math.max(size.x, size.y, size.z) || 1);
+  /* base (your placement) > group (motion) > inner (turning point) > norm (centred, longest side 1) > the model */
+  const norm = new THREE.Group(); norm.add(root); norm.scale.setScalar(k); norm.position.copy(ctr).multiplyScalar(-k);
+  u.inner = new THREE.Group(); u.inner.add(norm); u.group = new THREE.Group(); u.group.add(u.inner); u.base = new THREE.Group(); u.base.add(u.group);
+  u.base.name = rec.name;
+  const half = size.clone().multiplyScalar(k / 2); u.box0 = new THREE.Box3(half.clone().negate(), half); u.top.set(0, half.y, 0);
+  if (clips.length) { u.mixer = new THREE.AnimationMixer(root); }
+  u.thumb = modelThumb(u);
+  return u;
+}
+function modelDefaults(u) {
+  const n = MSEGS.filter(m => S.models[m.id]).length, s = +clamp(LOGO_DIM.h * 1.15, .5, 1.3).toFixed(2), w = LOGO_DIM.w / 2 + s * .5 + .12, h = LOGO_DIM.h / 2 + s * .5 + .1;
+  const spot = [[w, 0, 0], [-w, 0, 0], [0, h, 0], [0, -h, 0], [w, h, 0], [-w, h, 0]][n % 6];
+  return {name: u.rec.name.replace(/\.[a-z0-9]+$/i, '').slice(0, 40), ...PLACE0, x: +spot[0].toFixed(2), y: +spot[1].toFixed(2), s, hx: +spot[0].toFixed(2), hy: +spot[1].toFixed(2), hs: s,
+    anim: 'none', amt: 1, speed: 1, offset: 0, mat: 'own', keep: true, hide: false, follow: true, play: true, clip: 0, aspeed: 1};
+}
+/* the model's own animation (a character dancing, a spinning record…): whole cycles per loop */
+function animateModelClip(u, it, p) {
+  const clip = u.clips[clamp(it.clip | 0, 0, u.clips.length - 1)], dur = Math.max(.01, clip.duration);
+  if (!u.action || u.action.getClip() !== clip) { if (u.action) u.action.stop(); u.action = u.mixer.clipAction(clip); u.action.play(); }
+  if (!it.play) { u.mixer.setTime(0); return; }
+  const c = S.ex.dur * (it.aspeed || 1) / dur, n = S.ex.loop ? Math.max(1, Math.round(c)) : c;
+  u.mixer.setTime(fract(n * p + (it.offset || 0)) * dur);
+}
+function disposeModelMats(u) { for (const m of u.own) m.dispose(); u.own = []; }
+/* Own look = the model's own materials. Same as logo / any material: that look, in the model's own
+   colours and textures (Keep colours) or in the material's colour. */
+function applyModelMaterial(u) {
+  const it = S.models[u.id]; if (!it) return;
+  disposeModelMats(u);
+  const id = it.mat === 'logo' ? (S.mat.id === 'original' ? 'own' : S.mat.id) : it.mat || 'own', cache = new Map();
+  const conv = m => {
+    if (cache.has(m)) return cache.get(m);
+    const md = matDef(id), P = physMaterial(it.mat === 'logo' ? {id, rough: S.mat.rough, metal: S.mat.metal, shine: S.mat.shine} : {id, ...md.p});
+    if (it.keep && m) { if (m.map) P.map = m.map; if (m.color) P.color.copy(m.color); if (m.vertexColors) P.vertexColors = true; if (m.normalMap) { P.normalMap = m.normalMap; P.normalScale = m.normalScale; } }
+    else P.color.set(it.mat === 'logo' && S.obj.colorMode === 'solid' ? S.obj.color : (md.base || '#ffffff'));
+    if (m) { P.side = m.side; if (m.alphaTest) { P.alphaTest = m.alphaTest; P.alphaMap = m.alphaMap || null; } }
+    P.name = ((m && m.name) || 'Model') + ' ' + md.n; cache.set(m, P); u.own.push(P); return P;
+  };
+  u.base.traverse(o => {
+    if (!o.isMesh) return; const orig = o.userData.orig;
+    o.material = id === 'own' ? orig : Array.isArray(orig) ? orig.map(conv) : conv(orig);
+  });
+  DIRTY = true;
+}
+function saveModelRecs() { IDB.set('models', MODEL_RECS.map(r => ({id: r.id, name: r.name, files: r.files}))); }
+async function addModelFiles(list) {
+  const files = [...list], main = files.find(isModelFile);
+  if (!main) { toast(T('Choose a 3D model: GLB (best), glTF, OBJ or STL.'), 4500); return; }
+  if (files.reduce((a, f) => a + f.size, 0) > MODEL_MAX) { toast(T('This model is over 150 MB. Please use a smaller file.'), 4500); return; }
+  busy(T('Loading 3D model…'));
+  try {
+    const id = 'm' + Date.now().toString(36) + Math.floor(Math.random() * 1296).toString(36);
+    const rec = {id, name: main.name, files: files.map(f => ({name: f.name, blob: f}))};
+    const u = await buildModel(rec);
+    S.models[id] = modelDefaults(u);
+    MSEGS.push(u); MODEL_RECS.push(rec); saveModelRecs();
+    (LOGO_MESH || FREE).add(u.base); applyModelMaterial(u);
+    MSEL = id; SEG.sel = -1; TAB = 'parts';
+    placeFloor(); renderPane(); snapLater(); saveLater(); DIRTY = true;
+    toast(u.tris > 1.5e6 ? T('Model added. It is very detailed, so the preview may be slow.') : u.clips.length ? T('Model added with its own animation.') : T('Model added. Drag the handles to place it.'), 4000);
+  } catch (e) { console.error(e); toast(modelError(e), 6500); }
+  busy('');
+}
+async function duplicateModel(id) {
+  const src = MSEGS.find(m => m.id === id), it = S.models[id]; if (!src || !it) return;
+  busy(T('Loading 3D model…'));
+  try {
+    const nid = 'm' + Date.now().toString(36) + Math.floor(Math.random() * 1296).toString(36), rec = {id: nid, name: src.rec.name, files: src.rec.files};
+    const u = await buildModel(rec);
+    S.models[nid] = {...deep(it), x: +((it.x || 0) + .35).toFixed(2), y: +((it.y || 0) - .2).toFixed(2), name: it.name + ' 2'};
+    MSEGS.push(u); MODEL_RECS.push(rec); saveModelRecs(); LOGO_MESH.add(u.base); applyModelMaterial(u);
+    MSEL = nid; placeFloor(); renderPane(); snapLater(); saveLater(); DIRTY = true;
+  } catch (e) { console.error(e); toast(modelError(e), 5000); }
+  busy('');
+}
+function removeModel(id) {
+  /* only the settings go, so Undo brings the model back; unused files are cleared at the next visit */
+  if (!S.models[id]) return; snap(); delete S.models[id]; if (MSEL === id) MSEL = '';
+  placeFloor(); renderPane(); saveLater(); DIRTY = true; toast(T('Model removed. Undo brings it back.'));
+}
+/* after undo, a preset or a loaded style: materials follow the settings again */
+function syncModels() {
+  for (const u of MSEGS) { const it = S.models[u.id]; if (it) { for (const [k, v] of Object.entries(PLACE0)) if (it[k] === undefined) it[k] = v; applyModelMaterial(u); } }
+  if (MSEL && !S.models[MSEL]) MSEL = '';
+  placeFloor();
+}
+async function restoreModels() {
+  const recs = (await IDB.get('models')) || [];
+  for (const rec of recs) {
+    if (!S.models[rec.id]) continue;
+    try { const u = await buildModel(rec); MSEGS.push(u); MODEL_RECS.push(rec); (S.models[rec.id].follow === false ? FREE : LOGO_MESH).add(u.base); applyModelMaterial(u); }
+    catch (e) { console.error(e); }
+  }
+  for (const id of Object.keys(S.models)) if (!MODEL_RECS.some(r => r.id === id)) delete S.models[id];
+  if (recs.length !== MODEL_RECS.length) saveModelRecs();
+  if (MSEGS.length) { placeFloor(); if (TAB === 'parts') renderPane(); DIRTY = true; }
+}
+
+/* what the camera frames and where the floor goes: the logo and every model, as placed */
+const FRAME = new THREE.Box3();
+function computeFrame() {
+  FRAME.makeEmpty();
+  const d = THREE.MathUtils.degToRad, m = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), b = new THREE.Box3(), v = new THREE.Vector3(), sc = new THREE.Vector3();
+  for (const u of SEGS.concat(MSEGS)) {
+    const it = itemOf(u); if (!it || it.hide || (u.model && it.follow === false)) continue;
+    if (u.model) b.copy(u.box0); else { if (u.box.isEmpty()) continue; b.copy(u.box).translate(v.set(-u.c.x, -u.c.y, 0)); }
+    const k = it.s ?? 1;
+    m.compose(v.set(u.c.x + (it.x || 0), u.c.y + (it.y || 0), it.z || 0), q.setFromEuler(e.set(d(it.rx || 0), d(it.ry || 0), d(it.rz || 0))), sc.set(k * (it.sx ?? 1), k * (it.sy ?? 1), k * (it.sz ?? 1)));
+    FRAME.union(b.applyMatrix4(m));
+  }
+  if (FRAME.isEmpty()) FRAME.set(new THREE.Vector3(-LOGO_DIM.w / 2, -LOGO_DIM.h / 2, -LOGO_DIM.d / 2), new THREE.Vector3(LOGO_DIM.w / 2, LOGO_DIM.h / 2, LOGO_DIM.d / 2));
+}
+
+/* ---------------------------------------------------------------- move, rotate, scale on the stage (like Blender) */
+const GIZ = {tc: null, scene: null, mode: 'translate', unit: null, bar: false};
+function initGizmo() {
+  GIZ.scene = new THREE.Scene();
+  const tc = GIZ.tc = new TransformControls(CAM, UI.cv);
+  tc.setSize(innerWidth < 700 ? 1.25 : 1); tc.enabled = false;
+  GIZ.scene.add(tc.getHelper());
+  tc.addEventListener('change', () => { DIRTY = true; });
+  tc.addEventListener('objectChange', () => { const u = GIZ.unit; if (u) writePlacement(u); });
+  tc.addEventListener('mouseUp', () => { placeFloor(); snapLater(); saveLater(); DIRTY = true; });
+}
+/* the handles changed the base: store it as the part's placement */
+function writePlacement(u) {
+  const it = itemOf(u); if (!it) return;
+  const b = u.base, r = THREE.MathUtils.radToDeg, k = it.s ?? 1, f = (v, n = 3) => +v.toFixed(n);
+  it.x = f(b.position.x - u.c.x); it.y = f(b.position.y - u.c.y); it.z = f(b.position.z);
+  it.rx = f(r(b.rotation.x), 1); it.ry = f(r(b.rotation.y), 1); it.rz = f(r(b.rotation.z), 1);
+  it.sx = f(Math.max(.02, b.scale.x / k)); it.sy = f(Math.max(.02, b.scale.y / k)); it.sz = f(Math.max(.02, b.scale.z / k));
+  refreshPlaceUI(u);
+}
+function refreshPlaceUI(u) {
+  const base = itemPath(u); if (!base || !UI.pane) return; const it = itemOf(u);
+  for (const k of ['x', 'y', 'z', 'rx', 'ry', 'rz', 's']) {
+    const el = UI.pane.querySelector(`input[data-set="${base}.${k}"]`); if (!el) continue;
+    el.value = it[k]; el.style.setProperty('--p', (it[k] - el.min) / (el.max - el.min) * 100 + '%');
+    const o = UI.pane.querySelector(`[data-o="${base}.${k}"]`); if (o) o.textContent = fmtV(it[k], el.dataset.f);
+  }
+}
+function setGizMode(m) {
+  GIZ.mode = m; if (GIZ.tc) GIZ.tc.setMode(m);
+  ROOT.querySelectorAll('[data-act="giz"]').forEach(b => b.classList.toggle('on', b.dataset.v === m)); DIRTY = true;
+}
+/* attach the handles to the selected part while the Parts tab is open */
+function syncGizmo() {
+  if (!GIZ.tc) return;
+  const u = !EXPORTING && TAB === 'parts' && !PAINT.on ? selectedUnits()[0] : null, it = u && itemOf(u), on = !!(u && it && !it.hide);
+  if (on && GIZ.tc.object !== u.base) { GIZ.tc.attach(u.base); GIZ.unit = u; GIZ.tc.setMode(GIZ.mode); }
+  else if (!on && GIZ.tc.object) { GIZ.tc.detach(); GIZ.unit = null; }
+  GIZ.tc.enabled = on;
+  if (GIZ.bar !== on) { GIZ.bar = on; const bar = ROOT.querySelector('#l3Giz'); if (bar) bar.hidden = !on; }
+}
+function snapGizmo(on) {
+  if (!GIZ.tc) return;
+  GIZ.tc.setTranslationSnap(on ? .1 : null); GIZ.tc.setRotationSnap(on ? THREE.MathUtils.degToRad(15) : null); GIZ.tc.setScaleSnap(on ? .1 : null);
+}
+function renderGizmo() {
+  if (!GIZ.tc || !GIZ.tc.object) return;
+  R.autoClear = false; R.setRenderTarget(null); R.clearDepth(); R.render(GIZ.scene, CAM); R.autoClear = true;
+}
+const placeUI = k => H.sub('Move, rotate, scale') +
+  `<div class="l3seg" role="group">${[['translate', 'Move', 'G'], ['rotate', 'Rotate', 'R'], ['scale', 'Scale', 'S']].map(([v, l, key]) => `<button type="button" data-act="giz" data-v="${v}" class="${GIZ.mode === v ? 'on' : ''}">${esc(T(l))}<small>${key}</small></button>`).join('')}</div>` +
+  H.note('Drag the coloured handles on the stage, like in Blender. Keys: G move, R rotate, S scale, Esc to finish. Hold Ctrl or ⌘ to snap.') +
+  H.sl(k + '.x', 'Left / right', -4, 4, .01) + H.sl(k + '.y', 'Down / up', -3, 3, .01) + H.sl(k + '.z', 'Back / forward', -3, 3, .01) +
+  H.sl(k + '.s', 'Size', .05, 4, .01, 'x') + H.sl(k + '.ry', 'Turn', -180, 180, 1, 'deg') + H.sl(k + '.rx', 'Tilt', -180, 180, 1, 'deg') + H.sl(k + '.rz', 'Roll', -180, 180, 1, 'deg') +
+  `<div class="l3row"><button type="button" class="l3btn sm ghost" data-act="resetPlace">${esc(T('Reset position'))}</button></div>`;
+const MODEL_MATS = () => [['own', 'Own look'], ['logo', 'Same as logo'], ...MATS.filter(m => m.id !== 'original').map(m => [m.id, m.n])];
+const modelSummary = it => `${T((SEG_ANIMS.find(a => a[0] === it.anim) || SEG_ANIMS[0])[1])} · ${T((MODEL_MATS().find(m => m[0] === it.mat) || ['', 'Own look'])[1])}`;
+function modelsPane() {
+  const list = MSEGS.filter(u => S.models[u.id]);
+  let h = H.card('3D models', H.note('Add a 3D model next to your logo: a GLB file works best (glTF, OBJ and STL work too). It gets the same motions and materials as the logo parts, and you can move, turn and size it on the stage.') +
+    (list.length ? `<div class="l3parts">${list.map(u => { const it = S.models[u.id]; return `<button type="button" data-model="${u.id}" class="${MSEL === u.id ? 'on' : ''}">${u.thumb ? `<img alt="" src="${u.thumb}">` : '<span class="l3cube"></span>'}<b>${esc(it.name)}</b><small>${esc(modelSummary(it))}</small></button>`; }).join('')}</div>` : '') +
+    `<div class="l3row"><label class="l3btn sm" for="l3Model">${esc(T('Add 3D model'))}</label></div>`);
+  const u = list.find(x => x.id === MSEL);
+  if (u) {
+    const it = S.models[u.id], k = 'models.' + u.id, an = SEG_ANIMS.find(a => a[0] === it.anim) || SEG_ANIMS[0];
+    h += H.card(`${T('Model')}: ${it.name}`,
+      placeUI(k) +
+      H.sub('Motion') + H.chips(k + '.anim', SEG_ANIMS.filter(a => a[0] !== 'flow').map(a => [a[0], a[1]])) + H.desc(an[1], an[2]) +
+      (it.anim !== 'none' ? (it.anim !== 'spin' && it.anim !== 'roll' ? H.sl(k + '.amt', 'Amount', 0, 2, .01, 'pct') : '') + H.sub('Speed') + H.seg(k + '.speed', [[.5, 'Slow'], [1, 'Normal'], [2, 'Fast'], [3, 'Faster']]) + H.sl(k + '.offset', 'Timing', 0, 1, .01, 'pct') : '') +
+      H.tg(k + '.follow', 'Moves with the logo\'s animation') +
+      (u.clips.length ? H.sub('Its own animation') + H.tg(k + '.play', 'Play the animation inside the model') +
+        (u.clips.length > 1 ? H.chips(k + '.clip', u.clips.map((c, i) => [i, c.name || `${T('Animation')} ${i + 1}`])).replace(/data-v="(\d+)"/g, 'data-v="$1" data-num="1"') : '') +
+        H.seg(k + '.aspeed', [[.5, 'Slow'], [1, 'Normal'], [2, 'Fast']]) + H.note('It plays a whole number of times in each loop, so the video still loops cleanly.') : '') +
+      H.sub('Material') + H.chips(k + '.mat', MODEL_MATS()) + (it.mat !== 'own' ? H.tg(k + '.keep', 'Keep the model\'s own colours and textures') : '') +
+      H.tg(k + '.hide', 'Hide this model') +
+      `<div class="l3row" style="margin-top:10px"><button type="button" class="l3btn sm" data-act="modelDup">${esc(T('Duplicate'))}</button><button type="button" class="l3btn sm ghost" data-act="modelDel">${esc(T('Remove'))}</button></div>`);
+  }
+  return h;
 }
 
 /* ---------------------------------------------------------------- fix parts by hand: a brush over the flat logo */
@@ -1272,7 +1708,7 @@ function makePattern(id) {
 /* ================================================================ renderer, scene, post */
 let R = null, SCENE, CAM, PIVOT, LOGO_GROUP, COILS, FLY_GROUP, PART_GROUP, SHADOW, REFL = null, KEY, RIM, FILL, SPOT, ENV_CACHE = {}, PMREM;
 let COMPOSER, RPASS, TAP, BOKEH, BLOOM, OUTP, FINAL, PRES, ACC = [], ACCQ, BG_TEX = null, BG_IMG = null;
-let FACE_MAT = null, SIDE_MAT = null, LOGO_TEX = null, SIDE_TEX = null, FACE_BUMP = null;
+let FACE_MAT = null, SIDE_MAT = null, BEVEL_MAT = null, LOGO_TEX = null, SIDE_TEX = null, FACE_NRM = null, FACE_TONE = null;
 const SIZE = {w: 2, h: 2, ss: 1};
 
 const VS = 'varying vec2 vUv;void main(){vUv=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}';
@@ -1338,6 +1774,7 @@ function initRenderer(cv) {
   LOGO_GROUP = new THREE.Group(); PIVOT.add(LOGO_GROUP);
   COILS = new THREE.Group(); PIVOT.add(COILS);
   SELBOX = new THREE.Box3Helper(new THREE.Box3(), 0xff7461); SELBOX.visible = false; SCENE.add(SELBOX);
+  FREE = new THREE.Group(); FREE.name = 'Models'; SCENE.add(FREE);
   FLY_GROUP = new THREE.Group(); SCENE.add(FLY_GROUP);
   PART_GROUP = new THREE.Group(); SCENE.add(PART_GROUP);
   KEY = new THREE.DirectionalLight(0xffffff, 2); KEY.position.set(3, 4, 5);
@@ -1359,6 +1796,10 @@ function initRenderer(cv) {
   TAP = new TapPass(); TAP.enabled = false;
   BOKEH = new BokehPass(SCENE, CAM, {focus: 5, aperture: .002, maxblur: .008}); BOKEH.enabled = false;
   BLOOM = new UnrealBloomPass(new THREE.Vector2(256, 256), .4, .45, .82);
+  /* Only light brighter than white glows, with a soft start, and each pixel's share is limited: a mirror-smooth
+     highlight can be hundreds of times brighter than white and would otherwise flood a detailed logo. */
+  BLOOM.materialHighPassFilter.fragmentShader = `uniform sampler2D tDiffuse;uniform float luminosityThreshold;varying vec2 vUv;
+void main(){vec3 c=max(texture2D(tDiffuse,vUv).rgb,0.);float v=max(c.r,max(c.g,c.b)),k=max(0.,v-luminosityThreshold);k=k/(1.+k*.62);gl_FragColor=vec4(c/max(v,1e-4)*k,1.);}`;
   OUTP = new OutputPass();
   FINAL = new ShaderPass(FinalShader);
   [RPASS, TAP, BOKEH, BLOOM, OUTP, FINAL].forEach(p => COMPOSER.addPass(p));
@@ -1386,32 +1827,33 @@ function setRenderSize(w, h, ss = 1) {
 const LIGHTS = [['chrome', 'Chrome Studio'], ['studio', 'Studio'], ['dramatic', 'Dramatic'], ['sunset', 'Sunset'], ['neon', 'Neon'], ['moon', 'Moonlight'], ['spot', 'Spotlight'], ['party', 'Pastel Party'], ['stage', 'LED Stage'], ['spooky', 'Spooky'], ['garden', 'Golden Hour']];
 /* Each light set is a small studio: a sky gradient with a bright horizon band (the classic chrome
    line) and softboxes [x, y, z, width, height, colour, intensity, kind] with soft falloff, so
-   chrome and glass show smooth gradients instead of flat white blocks. kind: 0 round, 1 strip. */
+   chrome and glass show smooth gradients instead of flat white blocks. kind: 0 round, 1 strip,
+   2 large front panel (bright above, dark below) that keeps metal faces readable from the front. */
 const LIGHT_DEF = {
   /* black room with thin bright strips: the high-contrast bands that make chrome look like real chrome */
   chrome: {sky: ['#0c0d10', '#020203', '#000000'], hz: ['#ffffff', 1.5], panels: [[0, 6.5, .5, 9, .9, '#ffffff', 3.3, 1], [-4.2, 1.4, 3.2, .7, 8, '#ffffff', 3.58, 1], [4.6, 1.6, 2.4, .6, 8, '#ffffff', 2.75, 1],
-    [0, -1.8, 5.5, 8, .5, '#ffffff', 1.93, 1], [-3.2, 2.5, -5, .8, 7, '#ffffff', 2.48, 1], [3.4, 3, -5, .8, 7, '#ffffff', 2.2, 1], [1.6, 3.2, 6, 1.8, 1.8, '#ffffff', 1.65, 0], [-6, 4, -1, 2.4, 2.4, '#dfe6ff', 1.21, 0]],
+    [0, -1.8, 5.5, 8, .5, '#ffffff', 1.93, 1], [-3.2, 2.5, -5, .8, 7, '#ffffff', 2.48, 1], [3.4, 3, -5, .8, 7, '#ffffff', 2.2, 1], [1.6, 3.2, 6, 1.8, 1.8, '#ffffff', 1.65, 0], [-6, 4, -1, 2.4, 2.4, '#dfe6ff', 1.21, 0], [0, .9, 8, 15, 9, '#f4f6ff', .85, 2]],
     key: ['#ffffff', 2.2], rim: ['#ffffff', 2.8], fill: ['#ffffff', '#000000', .04], spot: 0},
-  studio: {sky: ['#3b3e46', '#17181c', '#0b0b0d'], hz: ['#b9c0cc', .9], panels: [[0, 5, .5, 6, 3, '#ffffff', 2.6, 0], [-5, 1.2, 2, 1.4, 5, '#ffffff', 2.4, 1], [5, 1, 1, 1.4, 5, '#ffffff', 1.8, 1], [0, .6, 6, 6, 1.8, '#ffffff', .9, 0], [-2, 2, -6, 6, 2.5, '#cfd8ff', 1.1, 0]],
+  studio: {sky: ['#3b3e46', '#17181c', '#0b0b0d'], hz: ['#b9c0cc', .9], panels: [[0, 5, .5, 6, 3, '#ffffff', 2.6, 0], [-5, 1.2, 2, 1.4, 5, '#ffffff', 2.4, 1], [5, 1, 1, 1.4, 5, '#ffffff', 1.8, 1], [0, .6, 6, 6, 1.8, '#ffffff', .9, 0], [-2, 2, -6, 6, 2.5, '#cfd8ff', 1.1, 0], [0, 1.6, 8, 16, 13, '#ffffff', 1, 2]],
     key: ['#ffffff', 1.8], rim: ['#ffffff', 1.2], fill: ['#ffffff', '#202028', .3], spot: 0},
-  dramatic: {sky: ['#15161b', '#08080a', '#030304'], hz: ['#6d7484', .5], panels: [[-5, 2.5, 2, 1.8, 6, '#ffffff', 4.5, 1], [5, 2, -3, .7, 6, '#9fc0ff', 3, 1], [0, 6, 0, 2.5, 2.5, '#ffffff', 1.2, 0]],
+  dramatic: {sky: ['#15161b', '#08080a', '#030304'], hz: ['#6d7484', .5], panels: [[-5, 2.5, 2, 1.8, 6, '#ffffff', 4.5, 1], [5, 2, -3, .7, 6, '#9fc0ff', 3, 1], [0, 6, 0, 2.5, 2.5, '#ffffff', 1.2, 0], [0, .9, 8, 15, 9, '#fff4e6', .7, 2]],
     key: ['#ffffff', 2.6], rim: ['#a8c4ff', 2], fill: ['#ffffff', '#000000', .06], spot: 0},
   sunset: {sky: ['#ff9d5c', '#7a3158', '#1c1026'], hz: ['#ffd0a0', 1.1], panels: [[-4, 1, 4, 5, 2.4, '#ffb36b', 3.2, 0], [5, 3, -2, 3, 3, '#ff5fa2', 2.2, 0], [0, 6, 0, 6, 2.5, '#ffd9a8', 1, 0]],
     key: ['#ffb77a', 2.2], rim: ['#c35cff', 1.6], fill: ['#ffb38a', '#2a1838', .3], spot: 0},
-  neon: {sky: ['#160c28', '#07060d', '#030306'], hz: ['#7a3cff', .7], panels: [[-5, 1.5, 2, 1.2, 6, '#ff2bd6', 4.5, 1], [5, 1.5, 2, 1.2, 6, '#22e5ff', 4.5, 1], [0, 6, -2, 5, 1.2, '#7a3cff', 2, 1]],
+  neon: {sky: ['#160c28', '#07060d', '#030306'], hz: ['#7a3cff', .7], panels: [[-5, 1.5, 2, 1.2, 6, '#ff2bd6', 4.5, 1], [5, 1.5, 2, 1.2, 6, '#22e5ff', 4.5, 1], [0, 6, -2, 5, 1.2, '#7a3cff', 2, 1], [0, .9, 8, 15, 9, '#b99cff', .5, 2]],
     key: ['#ff4fe0', 1.6], rim: ['#2be7ff', 2.2], fill: ['#7a3cff', '#000000', .18], spot: 0},
-  moon: {sky: ['#2c3c60', '#101626', '#05070d'], hz: ['#8fa8d8', .6], panels: [[-3, 5, 3, 3, 3, '#cfe0ff', 3, 0], [4, 1, -4, 4, 2, '#4c6fb8', 1.2, 0]],
+  moon: {sky: ['#2c3c60', '#101626', '#05070d'], hz: ['#8fa8d8', .6], panels: [[-3, 5, 3, 3, 3, '#cfe0ff', 3, 0], [4, 1, -4, 4, 2, '#4c6fb8', 1.2, 0], [0, .9, 8, 15, 9, '#c4d6ff', .4, 2]],
     key: ['#bcd2ff', 1.3], rim: ['#6f8fd8', 1.1], fill: ['#7d95c8', '#05070c', .22], spot: 0},
   /* pastel sets for the LED Visual scenes */
   party: {sky: ['#f1dcff', '#a786ff', '#4a2f96'], hz: ['#ffffff', 1], panels: [[0, 5.5, 1, 7, 1.2, '#ffffff', 2.6, 1], [-4.5, 1.5, 3, 1.2, 6, '#ffc2ef', 2.6, 1], [4.5, 1.5, 3, 1.2, 6, '#b8d8ff', 2.6, 1], [0, .5, 6, 6, 2, '#ffffff', 1, 0]],
     key: ['#fff0fb', 2], rim: ['#a9c8ff', 2.2], fill: ['#ffd9f4', '#4b2d7a', .55], spot: 0},
   stage: {sky: ['#ffe3f5', '#c9b8ff', '#6d66d6'], hz: ['#ffffff', 1.1], panels: [[0, 6, 1, 8, 1, '#ffffff', 3, 1], [-5, 1.5, 2.5, 1, 6, '#ff9fe0', 2.8, 1], [5, 1.5, 2.5, 1, 6, '#8fe6ff', 2.8, 1], [0, 0, 6.5, 7, 1.6, '#ffffff', 1.1, 0]],
     key: ['#ffffff', 2], rim: ['#ffc6ef', 2.2], fill: ['#eadcff', '#5b4fae', .5], spot: 0},
-  spooky: {sky: ['#2b1656', '#120a26', '#04030a'], hz: ['#ff9a3c', .7], panels: [[0, 3.5, -6, 3, 3, '#ffa04a', 4, 0], [-5, 1.5, 2, .8, 6, '#9b6bff', 2.4, 1], [5, 1.5, 2, .8, 6, '#6b8bff', 2, 1], [0, 6, 2, 6, .8, '#ffffff', 1.2, 1]],
+  spooky: {sky: ['#2b1656', '#120a26', '#04030a'], hz: ['#ff9a3c', .7], panels: [[0, 3.5, -6, 3, 3, '#ffa04a', 4, 0], [-5, 1.5, 2, .8, 6, '#9b6bff', 2.4, 1], [5, 1.5, 2, .8, 6, '#6b8bff', 2, 1], [0, 6, 2, 6, .8, '#ffffff', 1.2, 1], [0, .9, 8, 15, 9, '#d8c4ff', .45, 2]],
     key: ['#ffb46b', 1.6], rim: ['#9b6bff', 2.4], fill: ['#6a4bb0', '#05030a', .28], spot: 0},
   garden: {sky: ['#bfe6ff', '#ffe6b5', '#3f6b2a'], hz: ['#fff1cf', 1.2], panels: [[-4, 4, 3, 3, 3, '#fff0c8', 4, 0], [5, 1.5, 1, 1, 6, '#ffd6a0', 2.2, 1], [0, 6, -2, 7, 1, '#ffffff', 1.6, 1]],
     key: ['#fff1d0', 2.4], rim: ['#cfe8ff', 1.6], fill: ['#dff3ff', '#3b5a2a', .45], spot: 0},
-  spot: {sky: ['#0b0b0e', '#050506', '#020203'], hz: ['#3a3a40', .3], panels: [[0, 7, 1, 1.8, 1.8, '#ffffff', 7, 0], [0, -1, 6, 6, 1, '#ffffff', .3, 1]],
+  spot: {sky: ['#0b0b0e', '#050506', '#020203'], hz: ['#3a3a40', .3], panels: [[0, 7, 1, 1.8, 1.8, '#ffffff', 7, 0], [0, -1, 6, 6, 1, '#ffffff', .3, 1], [0, .9, 8, 15, 9, '#ffffff', .35, 2]],
     key: ['#ffffff', .4], rim: ['#ffffff', .7], fill: ['#ffffff', '#000000', .04], spot: 70},
 };
 const SOFT = [];
@@ -1419,13 +1861,15 @@ function softboxTex(kind) {
   if (SOFT[kind]) return SOFT[kind];
   const c = canvas(128, 128), x = c.getContext('2d');
   if (kind === 0) { const g = x.createRadialGradient(64, 64, 4, 64, 64, 64); g.addColorStop(0, '#fff'); g.addColorStop(.35, 'rgba(255,255,255,.85)'); g.addColorStop(.75, 'rgba(255,255,255,.25)'); g.addColorStop(1, 'rgba(255,255,255,0)'); x.fillStyle = g; x.fillRect(0, 0, 128, 128); }
+  else if (kind === 2) { const g = x.createLinearGradient(0, 0, 0, 128); [[0, 0], [.12, .75], [.3, 1], [.52, .62], [.56, .16], [.8, .07], [1, 0]].forEach(([o, a]) => g.addColorStop(o, `rgba(255,255,255,${a})`)); x.fillStyle = g; x.fillRect(0, 0, 128, 128);
+    x.globalCompositeOperation = 'destination-in'; const v = x.createLinearGradient(0, 0, 128, 0); v.addColorStop(0, 'rgba(0,0,0,0)'); v.addColorStop(.25, '#000'); v.addColorStop(.75, '#000'); v.addColorStop(1, 'rgba(0,0,0,0)'); x.fillStyle = v; x.fillRect(0, 0, 128, 128); }
   else { const g = x.createLinearGradient(0, 0, 128, 0); g.addColorStop(0, 'rgba(255,255,255,0)'); g.addColorStop(.3, 'rgba(255,255,255,.7)'); g.addColorStop(.5, '#fff'); g.addColorStop(.7, 'rgba(255,255,255,.7)'); g.addColorStop(1, 'rgba(255,255,255,0)'); x.fillStyle = g; x.fillRect(0, 0, 128, 128);
     x.globalCompositeOperation = 'destination-in'; const v = x.createLinearGradient(0, 0, 0, 128); v.addColorStop(0, 'rgba(0,0,0,0)'); v.addColorStop(.15, '#000'); v.addColorStop(.85, '#000'); v.addColorStop(1, 'rgba(0,0,0,0)'); x.fillStyle = v; x.fillRect(0, 0, 128, 128); }
   return SOFT[kind] = new THREE.CanvasTexture(c);
 }
 function envFor(id) {
   if (ENV_CACHE[id]) return ENV_CACHE[id];
-  const sc = envScene(id), t = PMREM.fromScene(sc, .02).texture;
+  const sc = envScene(id), t = PMREM.fromScene(sc, .008, .1, 100, {size: 512}).texture;
   disposeEnvScene(sc);
   return ENV_CACHE[id] = t;
 }
@@ -1450,8 +1894,8 @@ function ledEnvScene() {
   const sc = envScene(S.fx.light), g = LED.sc.group, hemi = new THREE.HemisphereLight('#ffffff', '#3a3550', 1.4);
   sc.add(g, hemi); LED.sc.update(0, S.led.motion);
   /* soft white studio strips between the logo and the camera: crisp highlights on foil and chrome */
-  for (const [x, y, z, w, h, k] of [[0, 1.3, 2.2, 3.2, .35, 2.6], [-1.7, .3, 1.8, .3, 2.4, 2], [1.8, .4, 1.6, .3, 2.4, 1.6], [0, -.9, 2.4, 2.6, .25, .9]]) {
-    const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({color: new THREE.Color(1, 1, 1).multiplyScalar(k), map: softboxTex(1), transparent: true, side: THREE.DoubleSide, depthWrite: false}));
+  for (const [x, y, z, w, h, k, kind] of [[0, 1.3, 2.2, 3.2, .35, 2.6], [-1.7, .3, 1.8, .3, 2.4, 2], [1.8, .4, 1.6, .3, 2.4, 1.6], [0, -.9, 2.4, 2.6, .25, .9], [0, 1.2, 6.5, 14, 11, .6, 2]]) {
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({color: new THREE.Color(1, 1, 1).multiplyScalar(k), map: softboxTex(kind ?? 1), transparent: true, side: THREE.DoubleSide, depthWrite: false}));
     m.position.set(x, y, z); m.lookAt(0, 0, 0); sc.add(m);
   }
   return {sc, done() { sc.remove(g, hemi); SCENE.add(g); disposeEnvScene(sc); }};
@@ -1461,14 +1905,15 @@ function ledEnv() {
   if (LED.env && LED.envKey === key) return LED.env;
   if (LED.env) LED.env.dispose();
   const e = ledEnvScene();
-  LED.env = PMREM.fromScene(e.sc, .025).texture; LED.envKey = key;
+  LED.env = PMREM.fromScene(e.sc, .012, .1, 100, {size: 512}).texture; LED.envKey = key;
   e.done();
   return LED.env;
 }
 function baseDistFor(aspect) {
-  const f = THREE.MathUtils.degToRad(32) / 2, hw = LOGO_DIM.w / 2 * 1.08 + .1, hh = LOGO_DIM.h / 2 * 1.08 + .1;
+  const F = FRAME.isEmpty() ? null : FRAME, ex = F ? Math.max(-F.min.x, F.max.x) : LOGO_DIM.w / 2, ey = F ? Math.max(-F.min.y, F.max.y) : LOGO_DIM.h / 2, ez = F ? Math.max(-F.min.z, F.max.z) : LOGO_DIM.d / 2;
+  const f = THREE.MathUtils.degToRad(32) / 2, hw = ex * 1.08 + .1, hh = ey * 1.08 + .1;
   /* inside an LED set the logo stands a little further back, so the set shows around it */
-  return Math.max(hh / Math.tan(f), hw / (Math.tan(f) * aspect)) * (S.led.id !== 'none' ? (aspect > 1.25 ? 1.38 : 1.2) : 1.14) + LOGO_DIM.d / 2;
+  return Math.max(hh / Math.tan(f), hw / (Math.tan(f) * aspect)) * (S.led.id !== 'none' ? (aspect > 1.25 ? 1.38 : 1.2) : 1.14) + ez;
 }
 function buildLedScene() {
   if (LED.sc) { SCENE.remove(LED.sc.group); LED.sc.dispose(); LED.sc = null; }
@@ -1499,17 +1944,33 @@ function patternTex(id, which, rep) {
   if (which === 'col') t.colorSpace = THREE.SRGBColorSpace;
   return t;
 }
-/* The front face bump map mixes the logo's own detail (from its brightness) with the pattern. */
-function faceBumpCanvas() {
+/* Fine surface detail of the front face as a normal map: the logo's own lines plus the chosen pattern.
+   (A normal map looks the same at every video size, in the preview and in Blender; a bump map did not.) */
+function faceNormalTex() {
   const det = S.obj.detail, tid = S.tex.id; if (!LOGO.tex || (det < .01 && tid === 'none')) return null;
-  const w = 1024, h = Math.max(8, Math.round(1024 * LOGO.h / LOGO.w)), c = canvas(w, h), x = c.getContext('2d');
-  x.fillStyle = '#808080'; x.fillRect(0, 0, w, h);
-  if (det > .01) { x.globalAlpha = Math.min(1, det * 1.2); x.filter = 'grayscale(1) blur(1px)'; x.drawImage(LOGO.tex, 0, 0, w, h); x.filter = 'none'; }
+  const RL = relief(), w = RL.w, h = RL.h, c0 = canvas(w, h), x0 = c0.getContext('2d'), im = x0.createImageData(w, h), d = im.data, r = RL.r, kd = det < .01 ? 0 : det * (S.obj.shape === 'round' ? 9 : 18); let pt = null, kp = 0;
   if (tid !== 'none') {
-    const p = makePattern(tid), pat = x.createPattern(p.hei, 'repeat'), rep = S.tex.scale * 1.5, sc = w / rep / p.hei.width;
-    pat.setTransform(new DOMMatrix([sc, 0, 0, sc, 0, 0])); x.globalAlpha = det > .01 ? .75 : 1; x.fillStyle = pat; x.fillRect(0, 0, w, h);
+    const c = canvas(w, h), x = c.getContext('2d', {willReadFrequently: true}), p = makePattern(tid), pat = x.createPattern(p.hei, 'repeat'), rep = S.tex.scale * 1.5, sc = w / rep / p.hei.width;
+    pat.setTransform(new DOMMatrix([sc, 0, 0, sc, 0, 0])); x.fillStyle = pat; x.fillRect(0, 0, w, h);
+    const q = x.getImageData(0, 0, w, h).data; pt = new Float32Array(w * h); for (let i = 0; i < w * h; i++) pt[i] = q[i * 4] / 255; pt = boxBlur(pt, w, h, 1); kp = S.tex.relief * 9;
   }
-  x.globalAlpha = 1; return c;
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const i = y * w + x, l = x ? i - 1 : i, R2 = x < w - 1 ? i + 1 : i, u = y ? i - w : i, b = y < h - 1 ? i + w : i;
+    let sx = kd * (r[R2] - r[l]) / 2, sy = kd * (r[b] - r[u]) / 2; const m = 1 / (1 + Math.hypot(sx, sy) * 1.5); sx *= m; sy *= m;
+    if (pt) { sx += kp * (pt[R2] - pt[l]) / 2; sy += kp * (pt[b] - pt[u]) / 2; }
+    const n = 1 / Math.sqrt(sx * sx + sy * sy + 1), o = i * 4;
+    d[o] = 127.5 - 127.5 * sx * n; d[o + 1] = 127.5 + 127.5 * sy * n; d[o + 2] = 127.5 + 127.5 * n; d[o + 3] = 255;
+  }
+  x0.putImageData(im, 0, 0); const t = new THREE.CanvasTexture(c0); t.anisotropy = 8; return t;
+}
+/* Metal in one colour keeps the artwork readable: light parts of the logo stay bright metal, dark parts become dark metal. */
+function faceToneTex() {
+  if (!LOGO.tex) return null; const RL = relief(), span = RL.hi - RL.lo, two = S.obj.two, k = Math.min(1, S.obj.detail * (two ? 4 : 1.9)); if (span < .24 || k < .04) return null;
+  /* with glowing sides, the darker parts of the artwork (borders, shadows, outlines) take the glow colour, so the lettering stands out in clean steel */
+  const tc = new THREE.Color(S.obj.side), hs = {}; tc.getHSL(hs); tc.setHSL(hs.h, hs.s, Math.min(hs.l, .5) * .62); const T3 = two ? [tc.r, tc.g, tc.b].map(v => Math.pow(v, 1 / 2.2)) : [.22, .22, .22];
+  const c = canvas(RL.w, RL.h), x = c.getContext('2d'), im = x.createImageData(RL.w, RL.h), d = im.data;
+  for (let i = 0; i < RL.L.length; i++) { const q = two ? sstep(RL.lo + span * .22, RL.lo + span * .6, RL.L[i]) : sstep(RL.lo, RL.hi, RL.L[i]); for (let j = 0; j < 3; j++) d[i * 4 + j] = 255 * lerp(1, T3[j] + (1 - T3[j]) * q, k); d[i * 4 + 3] = 255; }
+  x.putImageData(im, 0, 0); const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; return t;
 }
 function faceColorCanvas() {
   /* "Show pattern as colour": logo colours (or solid colour) multiplied with the pattern colours */
@@ -1519,7 +1980,8 @@ function faceColorCanvas() {
   pat.setTransform(new DOMMatrix([sc, 0, 0, sc, 0, 0])); x.globalCompositeOperation = 'multiply'; x.fillStyle = pat; x.fillRect(0, 0, w, h); x.globalCompositeOperation = 'source-over';
   return c;
 }
-function makeMaterial(kind, ms = S.mat) {
+/* the physical look of a material (roughness, metal, clearcoat, glass…) without any colour maps */
+function physMaterial(ms) {
   const m = matDef(ms.id), P = new THREE.MeshPhysicalMaterial();
   P.roughness = ms.rough; P.metalness = ms.metal;
   const sh = ms.shine;
@@ -1531,6 +1993,33 @@ function makeMaterial(kind, ms = S.mat) {
   P.clearcoat = m.p.metal > .5 ? sh * .5 : sh; P.clearcoatRoughness = .04 + (1 - sh) * .3;
   P.envMapIntensity = .75 + sh * .6;
   if (P.transmission > 0) { P.attenuationColor = new THREE.Color(m.base || '#ffffff'); }
+  return P;
+}
+/* light inside the coloured sides: strongest behind the front edge, with soft pockets that travel along the walls */
+let WALL_TEX = null;
+function wallTex() {
+  if (WALL_TEX) return WALL_TEX;
+  const w = 512, h = 64, c = canvas(w, h), x = c.getContext('2d'), im = x.createImageData(w, h), d = im.data, bump = (u, c0, r) => { let a = Math.abs(u - c0); a = Math.min(a, 1 - a); return Math.exp(-(a * a) / (r * r)); };
+  for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) {
+    const u = i / w, v = 1 - j / (h - 1), k = .1 + .9 * bump(u, .22, .07) + .55 * bump(u, .58, .11) + .75 * bump(u, .86, .04);
+    const a = 255 * clamp(k * (.25 + .75 * v * v) + .22 * sstep(.8, 1, v), 0, 1), o = (j * w + i) * 4; d[o] = d[o + 1] = d[o + 2] = a; d[o + 3] = 255;
+  }
+  x.putImageData(im, 0, 0); WALL_TEX = new THREE.CanvasTexture(c); WALL_TEX.wrapS = THREE.RepeatWrapping; WALL_TEX.channel = 1; WALL_TEX.anisotropy = 8; WALL_TEX.repeat.set(.9, 1);
+  return WALL_TEX;
+}
+function makeMaterial(kind, ms = S.mat) {
+  if (S.obj.two && kind === 'side') {
+    const c = new THREE.Color(S.obj.side), P = new THREE.MeshPhysicalMaterial({color: c, metalness: 1, roughness: .14, clearcoat: .6, clearcoatRoughness: .06, envMapIntensity: 1.1});
+    P.emissive.copy(c); P.emissiveMap = wallTex(); P.emissiveIntensity = S.obj.glow * 4.2; return P;
+  }
+  if (kind === 'bevel') {
+    const P = physMaterial(ms), m2 = matDef(ms.id);
+    if (S.obj.two || S.obj.colorMode === 'solid') { P.color.set(S.obj.colorMode === 'solid' ? S.obj.color : (m2.side && !m2.orig ? m2.base : '#e9ebf0')).lerp(new THREE.Color('#ffffff'), .35); P.metalness = Math.max(ms.metal, .9); P.roughness = Math.min(ms.rough, .12); P.envMapIntensity = 1.7; }
+    else { P.dispose(); return makeMaterial('side', ms); }
+    if (S.obj.two) { P.emissive.set(S.obj.side); P.emissiveIntensity = S.obj.glow * .07; }
+    return P;
+  }
+  const m = matDef(ms.id), P = physMaterial(ms), sh = ms.shine;
   const solid = S.obj.colorMode === 'solid', tid = S.tex.id, rep = S.tex.scale;
   if (kind === 'face') {
     if (S.tex.asColor && tid !== 'none') { const t = new THREE.CanvasTexture(faceColorCanvas()); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; P.map = t; P.color.set(solid ? S.obj.color : '#ffffff'); }
@@ -1541,7 +2030,8 @@ function makeMaterial(kind, ms = S.mat) {
       if (m.orig) { P.metalness = Math.min(P.metalness, .15); P.clearcoat = Math.max(P.clearcoat, .55); P.clearcoatRoughness = .06; }
     }
     else P.color.set(solid ? S.obj.color : (m.base || '#ffffff'));
-    if (FACE_BUMP) { P.bumpMap = FACE_BUMP; P.bumpScale = 1.2 + S.tex.relief * 5; }
+    if (FACE_TONE && !P.map && solid && ms.metal > .5) { P.map = FACE_TONE; P.emissiveMap = FACE_TONE; P.emissive.set(S.obj.color); P.emissiveIntensity = .24; }
+    if (FACE_NRM) P.normalMap = FACE_NRM;
   } else {
     if (solid) P.color.set(S.obj.color);
     else if (m.side && !m.orig) P.color.set(m.base);
@@ -1557,13 +2047,14 @@ function makeMaterial(kind, ms = S.mat) {
   }
   return P;
 }
-function disposeMat(M) { if (!M) return; for (const k of ['map', 'bumpMap', 'emissiveMap']) if (M[k] && M[k] !== LOGO_TEX && M[k] !== SIDE_TEX && M[k] !== FACE_BUMP) M[k].dispose(); M.dispose(); }
+function disposeMat(M) { if (!M) return; for (const k of ['map', 'bumpMap', 'emissiveMap']) if (M[k] && M[k] !== LOGO_TEX && M[k] !== SIDE_TEX && M[k] !== FACE_TONE && M[k] !== WALL_TEX) M[k].dispose(); M.dispose(); }
 function updateMaterials() {
-  if (FACE_BUMP) { FACE_BUMP.dispose(); FACE_BUMP = null; }
-  const fb = faceBumpCanvas(); if (fb) { FACE_BUMP = new THREE.CanvasTexture(fb); FACE_BUMP.anisotropy = 8; }
-  disposeMat(FACE_MAT); disposeMat(SIDE_MAT);
-  FACE_MAT = makeMaterial('face'); SIDE_MAT = makeMaterial('side');
+  if (FACE_NRM) FACE_NRM.dispose(); if (FACE_TONE) FACE_TONE.dispose();
+  FACE_NRM = faceNormalTex(); FACE_TONE = S.obj.colorMode === 'solid' ? faceToneTex() : null;
+  disposeMat(FACE_MAT); disposeMat(SIDE_MAT); disposeMat(BEVEL_MAT);
+  FACE_MAT = makeMaterial('face'); SIDE_MAT = makeMaterial('side'); BEVEL_MAT = makeMaterial('bevel');
   assignSegMaterials();
+  for (const u of MSEGS) { const it = S.models[u.id]; if (it && it.mat === 'logo') applyModelMaterial(u); }
   DIRTY = true;
 }
 function updateLogoTexture() {
@@ -1587,7 +2078,7 @@ function rebuildMesh() {
 
 /* ================================================================ background, floor, reflection */
 const FLOOR = {y: -1};
-function placeFloor() { FLOOR.y = -LOGO_DIM.h / 2 - .38; SHADOW.position.y = FLOOR.y + .002; if (REFL) REFL.position.y = FLOOR.y; }
+function placeFloor() { computeFrame(); FLOOR.y = Math.min(-LOGO_DIM.h / 2, FRAME.min.y) - .38; SHADOW.position.y = FLOOR.y + .002; if (REFL) REFL.position.y = FLOOR.y; }
 const ReflectShader = {
   name: 'FadeReflector',
   uniforms: {color: {value: null}, tDiffuse: {value: null}, textureMatrix: {value: null}, uAmt: {value: .4}, uBlur: {value: .3}},
@@ -1598,23 +2089,48 @@ c+=texture2D(tDiffuse,uv+vec2(r,0.))*.1;c+=texture2D(tDiffuse,uv-vec2(r,0.))*.1;
 c+=texture2D(tDiffuse,uv+vec2(r,r)*.7)*.1;c+=texture2D(tDiffuse,uv-vec2(r,r)*.7)*.1;c+=texture2D(tDiffuse,uv+vec2(r,-r)*.7)*.1;c+=texture2D(tDiffuse,uv+vec2(-r,r)*.7)*.1;
 float f=1.-smoothstep(.6,4.2,length(vW.xz));gl_FragColor=vec4(c.rgb,c.a*uAmt*f);}`,
 };
+/* The tone curve darkens deep colours and dims bright ones. This works out the scene colour that comes
+   out of the curve as the picked colour, so the background is exactly the colour you choose. */
+function unTone(c) {
+  const lo = Math.min(c.r, c.g, c.b), pk = Math.max(c.r, c.g, c.b);
+  if (pk > .76) { const np = Math.min(pk, .9), k = (.0576 / (1 - np) + .52) / pk; c.r *= k; c.g *= k; c.b *= k; }
+  const m = Math.min(c.r, c.g, c.b), off = m < .04 ? .4 * Math.sqrt(m) - m : .04;
+  c.r += off; c.g += off; c.b += off; return c;
+}
+function unToneCanvas(c) {
+  const x = c.getContext('2d', {willReadFrequently: true}), im = x.getImageData(0, 0, c.width, c.height), d = im.data;
+  const lin = new Float32Array(256), enc = new Uint8ClampedArray(4097);
+  for (let i = 0; i < 256; i++) { const v = i / 255; lin[i] = v <= .04045 ? v / 12.92 : Math.pow((v + .055) / 1.055, 2.4); }
+  for (let i = 0; i < 4097; i++) { const v = i / 4096; enc[i] = 255 * (v <= .0031308 ? v * 12.92 : 1.055 * Math.pow(v, 1 / 2.4) - .055); }
+  const c3 = {r: 0, g: 0, b: 0}, e = v => enc[Math.min(4096, Math.round(v * 4096))];
+  for (let i = 0; i < d.length; i += 4) { c3.r = lin[d[i]]; c3.g = lin[d[i + 1]]; c3.b = lin[d[i + 2]]; unTone(c3); d[i] = e(c3.r); d[i + 1] = e(c3.g); d[i + 2] = e(c3.b); }
+  x.putImageData(im, 0, 0); return c;
+}
+/* gradient between two picked colours, mixed as on screen; half-float, so dark gradients stay smooth */
+function gradientTex(b) {
+  const N = 256, d = new Uint16Array(N * N * 4), A = [1, 3, 5].map(i => parseInt(b.g1.slice(i, i + 2), 16) / 255), B = [1, 3, 5].map(i => parseInt(b.g2.slice(i, i + 2), 16) / 255), half = THREE.DataUtils.toHalfFloat, c = new THREE.Color();
+  for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+    const py = 1 - (y + .5) / N, px = (x + .5) / N, k = clamp(b.gType === 'radial' ? Math.hypot(px - .5, py - .44) / .74 : py, 0, 1), i = (y * N + x) * 4;
+    unTone(c.setRGB(lerp(A[0], B[0], k), lerp(A[1], B[1], k), lerp(A[2], B[2], k), THREE.SRGBColorSpace));
+    d[i] = half(c.r); d[i + 1] = half(c.g); d[i + 2] = half(c.b); d[i + 3] = half(1);
+  }
+  const t = new THREE.DataTexture(d, N, N, THREE.RGBAFormat, THREE.HalfFloatType); t.minFilter = t.magFilter = THREE.LinearFilter; t.needsUpdate = true;
+  return t;
+}
 function updateBackground() {
   const b = S.bg;
   if (BG_TEX && BG_TEX !== BG_IMG) { BG_TEX.dispose(); }
   BG_TEX = null; SCENE.background = null;
-  if (OVR.green) { SCENE.background = new THREE.Color('#00b140'); }
+  if (OVR.green) { SCENE.background = unTone(new THREE.Color('#00b140')); }
   else if (LED.sc && b.type !== 'transparent') SCENE.background = new THREE.Color(LED.sc.bg);
-  else if (b.type === 'color') SCENE.background = new THREE.Color(b.color);
+  else if (b.type === 'color') SCENE.background = unTone(new THREE.Color(b.color));
   else if (b.type === 'gradient') {
-    const c = canvas(512, 512), x = c.getContext('2d');
-    const g = b.gType === 'radial' ? x.createRadialGradient(256, 220, 10, 256, 256, 380) : x.createLinearGradient(0, 0, 0, 512);
-    g.addColorStop(0, b.g1); g.addColorStop(1, b.g2); x.fillStyle = g; x.fillRect(0, 0, 512, 512);
-    BG_TEX = new THREE.CanvasTexture(c); BG_TEX.colorSpace = THREE.SRGBColorSpace; SCENE.background = BG_TEX;
+    BG_TEX = gradientTex(b); SCENE.background = BG_TEX;
   } else if (b.type === 'image' && BG_IMG) { SCENE.background = BG_IMG; fitBgImage(); }
   /* fog follows the background colour */
   if (LED.sc) LED.sc.group.visible = !OVR.green;
   const fogCol = LED.sc ? LED.sc.bg : b.type === 'color' ? b.color : b.type === 'gradient' ? b.g2 : '#777780';
-  SCENE.fog = S.fx.fog > 0 && !OVR.green ? new THREE.FogExp2(fogCol, S.fx.fog * .09) : null;
+  SCENE.fog = S.fx.fog > 0 && !OVR.green ? new THREE.FogExp2(fogCol, S.fx.fog * .09) : null; if (SCENE.fog && !LED.sc) unTone(SCENE.fog.color);
   SHADOW.visible = b.shadow;
   if (b.reflect && !OVR.green) {
     if (!REFL) {
@@ -1687,16 +2203,18 @@ function buildCoils() {
   }
   if (c.rings > 0) {
     const g = new THREE.Group(), R0 = Math.max(W, H) * .5 + .3, cols = ['#56e8ff', '#ff4fd8', '#ffd25a'];
+    /* open neon tubes that circle the logo; tilted so the front of each one passes above or below the name, never across it */
     cols.forEach((col, i) => {
-      const m = new THREE.Mesh(new THREE.TorusGeometry(R0 * (1 + i * .08), .012 + c.rings * .012, 10, 160), new THREE.MeshStandardMaterial({color: col, emissive: col, emissiveIntensity: .7 + c.rings * 1.1, roughness: .3}));
-      const h = new THREE.Group(); h.rotation.set(Math.PI / 2 + (i - 1) * .55, 0, i * 1.1); h.add(m); g.add(h);
+      const r = R0 * (1 + i * .1), tilt = Math.asin(Math.min(.92, (H / 2 + .1 + i * .07) / r)) * (i === 1 ? -1 : 1);
+      const m = new THREE.Mesh(new THREE.TorusGeometry(r, .008 + c.rings * .008, 10, 160, TAU * .8), new THREE.MeshStandardMaterial({color: col, emissive: col, emissiveIntensity: 1 + c.rings * 1.2, roughness: .3}));
+      m.rotation.x = Math.PI / 2; const h = new THREE.Group(), o = new THREE.Group(); h.rotation.y = i * 2.1; h.add(m); o.rotation.x = tilt; o.add(h); g.add(o);
     });
     COILS.add(g); COIL.rings = g;
   }
   if (c.halo > 0) {
-    const g = new THREE.Group(), R0 = Math.min(W * .3, .55) + .1;
-    const m = new THREE.Mesh(new THREE.TorusGeometry(R0, .028 + c.halo * .02, 16, 120), new THREE.MeshStandardMaterial({color: '#ffe7a3', emissive: '#ffc85a', emissiveIntensity: 2 + c.halo * 3, roughness: .2, metalness: .3}));
-    m.rotation.x = Math.PI / 2 - .3; g.add(m); g.position.y = H / 2 + .28; COILS.add(g); COIL.halo = g;
+    const g = new THREE.Group(), R0 = Math.min(W * .16, H * .9, .4) + .06;
+    const m = new THREE.Mesh(new THREE.TorusGeometry(R0, .014 + c.halo * .014, 16, 120), new THREE.MeshStandardMaterial({color: '#ffe7a3', emissive: '#ffc85a', emissiveIntensity: 1.2 + c.halo * 1.4, roughness: .2, metalness: .3}));
+    m.rotation.x = Math.PI / 2 - .3; g.add(m); g.position.y = H / 2 + .2; COILS.add(g); COIL.halo = g;
   }
   DIRTY = true;
 }
@@ -1705,8 +2223,8 @@ function animateCoils(p) {
   if (COIL.snake) COIL.snake.rotation.x = TAU * n * p;
   if (COIL.chain) COIL.chain.children[0].rotation.y = TAU * n * p;
   if (COIL.barbed) COIL.barbed.rotation.y = -TAU * n * p;
-  if (COIL.rings) COIL.rings.children.forEach((h, i) => { h.rotation.z = i * 1.1 + TAU * n * p * (i % 2 ? -1 : 1); });
-  if (COIL.halo) { COIL.halo.position.y = LOGO_DIM.h / 2 + .28 + .04 * Math.sin(TAU * 2 * n * p); COIL.halo.rotation.y = TAU * n * p; }
+  if (COIL.rings) COIL.rings.children.forEach((o, i) => { o.children[0].rotation.y = i * 2.1 + TAU * n * p * (i % 2 ? -1 : 1); });
+  if (COIL.halo) { COIL.halo.position.y = LOGO_DIM.h / 2 + .2 + .04 * Math.sin(TAU * 2 * n * p); COIL.halo.rotation.y = TAU * n * p; }
 }
 
 /* ================================================================ particles (deterministic, loop-safe) */
@@ -1881,7 +2399,7 @@ function objPose(t, o) {
     case 'float': o.py += .12 * a * Math.sin(TAU * n * p); o.rx += .07 * a * Math.sin(TAU * n * p + 1); o.rz += .035 * a * Math.cos(TAU * n * p); break;
     case 'spinfloat': o.ry += TAU * n * p; o.py += .12 * a * Math.sin(TAU * 2 * n * p); o.rz += .03 * a * Math.sin(TAU * 2 * n * p + 1); break;
     case 'sway': o.ry += .45 * a * Math.sin(TAU * n * p); o.rz += .04 * a * Math.sin(TAU * 2 * n * p); break;
-    case 'swing': { const ang = .32 * a * Math.sin(TAU * n * p), L = LOGO_DIM.h / 2 + .8; o.rz += ang; o.px += L * Math.sin(ang); o.py += L * (1 - Math.cos(ang)); break; }
+    case 'swing': { const ang = .32 * clamp(1.7 * LOGO_DIM.h / LOGO_DIM.w, .42, 1) * a * Math.sin(TAU * n * p), L = LOGO_DIM.h / 2 + .45;   /* wide logos swing less, so they stay in the picture */ o.rz += ang; o.px += L * Math.sin(ang); o.py += L * (1 - Math.cos(ang)); break; }
     case 'wave': o.rx += .25 * a * Math.sin(TAU * n * p); o.ry += .3 * a * Math.cos(TAU * n * p); break;
     case 'bounce': { const h = 4 * u * (1 - u), c = Math.exp(-Math.pow(Math.min(u, 1 - u) / .05, 2)); o.py += (.45 * h - .1) * a; o.sy *= 1 - .2 * a * c; o.sx *= 1 + .12 * a * c; o.sz *= 1 + .12 * a * c; break; }
     case 'squash': { const s = Math.sin(TAU * n * p); o.sy *= 1 + .12 * a * s; o.sx *= 1 - .06 * a * s; o.sz *= 1 - .06 * a * s; break; }
@@ -1953,6 +2471,8 @@ function applyTime(t) {
   CAM.position.set(Math.sin(c.az) * Math.cos(el) * c.dist + c.ox, Math.sin(el) * c.dist + c.oy, Math.cos(c.az) * Math.cos(el) * c.dist);
   CAM.up.set(Math.sin(c.roll), Math.cos(c.roll), 0); CAM.lookAt(c.ox, c.oy, 0);
   if (LED.sc) LED.sc.update(p, S.led.motion);
+  if (WALL_TEX) WALL_TEX.offset.x = -fract(segCycles(1, 1) * p);
+  SCENE.environmentRotation.y = LED.sc ? 0 : .5 * Math.sin(TAU * segCycles(1, 1) * p);
   animateSegs(p); animateSweep(p); animateCoils(p); animateParticles(p); animateFlyers(p);
   /* contact shadow follows the footprint and height */
   PIVOT.updateMatrixWorld(true);
@@ -2009,7 +2529,7 @@ function updatePost(p, c) {
   if (fx.cam.flare > 0) { _flare.set(-2.5, 2.6, 2).applyAxisAngle(new THREE.Vector3(0, 1, 0), c.az * .5).project(CAM); U.uFlarePos.value.set(_flare.x * .5 + .5, _flare.y * .5 + .5); }
   R.toneMappingExposure = g.exposure;
   BLOOM.enabled = !green && fx.bloom + (L.bloom || 0) * k > .01;
-  const bl = fx.bloom + (L.bloom || 0) * k; BLOOM.strength = bl * .75; BLOOM.radius = .16 + Math.min(.28, bl * .2); BLOOM.threshold = .92 - Math.min(.2, bl * .12);
+  const bl = fx.bloom + (L.bloom || 0) * k; BLOOM.strength = bl * 1.05; BLOOM.radius = .3 + Math.min(.35, bl * .25); BLOOM.threshold = 1.35 - Math.min(.75, Math.max(0, bl - .35) * 1.1);
   BOKEH.enabled = fx.cam.dof > .01;
   if (BOKEH.enabled) { BOKEH.uniforms.focus.value = CAM.position.length(); BOKEH.uniforms.aperture.value = fx.cam.dof * .006; BOKEH.uniforms.maxblur.value = .004 + fx.cam.dof * .012; BOKEH.uniforms.aspect.value = CAM.aspect; }
   const transp = !green && !OVR.opaque && (S.bg.type === 'transparent');
@@ -2152,6 +2672,7 @@ function shell() {
     <div class="l3frame" id="l3Frame">
       <canvas id="l3Cv" aria-label="${esc(T('3D preview. Drag to turn the view, pinch or scroll to zoom.'))}"></canvas>
       <div class="l3chip" id="l3Chip"></div>
+      <div class="l3giz" id="l3Giz" hidden>${[['translate', 'Move', 'G'], ['rotate', 'Rotate', 'R'], ['scale', 'Scale', 'S']].map(([v, l, k]) => `<button type="button" data-act="giz" data-v="${v}" class="${v === 'translate' ? 'on' : ''}" title="${esc(T(l))} (${k})">${esc(T(l))}</button>`).join('')}<button type="button" data-act="gizDone" title="Esc">${esc(T('Done'))}</button></div>
       <button type="button" class="l3btn sm l3reset" id="l3Reset">${esc(T('Reset view'))}</button>
       <div class="l3drop">${esc(T('Drop your logo here'))}</div>
       <div class="l3busy" id="l3Busy"></div>
@@ -2169,9 +2690,10 @@ function shell() {
 <div class="l3toast" role="status" id="l3Toast"></div>
 <input type="file" id="l3File" accept="image/png,image/webp,image/jpeg,image/gif,image/svg+xml,.png,.jpg,.jpeg,.webp,.svg" hidden>
 <input type="file" id="l3BgFile" accept="image/*" hidden>
+<input type="file" id="l3Model" accept=".glb,.gltf,.obj,.stl,.bin,.png,.jpg,.jpeg,.webp,model/gltf-binary,model/gltf+json" multiple hidden>
 <input type="file" id="l3Style" accept="application/json,.json" hidden>
 <input type="file" id="l3Font" accept=".ttf,.otf,.woff,.woff2,font/*" hidden>`;
-  for (const id of ['Stage', 'Frame', 'Cv', 'Chip', 'Reset', 'Busy', 'Play', 'Scrub', 'Time', 'Scroll', 'Src', 'SrcBox', 'Presets', 'Tabs', 'Pane', 'Toast', 'File', 'BgFile', 'Style', 'Font', 'Undo', 'ExpTop']) UI[id[0].toLowerCase() + id.slice(1)] = ROOT.querySelector('#l3' + id);
+  for (const id of ['Stage', 'Frame', 'Cv', 'Chip', 'Reset', 'Busy', 'Play', 'Scrub', 'Time', 'Scroll', 'Src', 'SrcBox', 'Presets', 'Tabs', 'Pane', 'Toast', 'File', 'BgFile', 'Style', 'Font', 'Undo', 'ExpTop', 'Model']) UI[id[0].toLowerCase() + id.slice(1)] = ROOT.querySelector('#l3' + id);
 }
 
 /* ---------------------------------------------------------------- side panel */
@@ -2179,7 +2701,7 @@ function renderSrc() {
   const text = !!S.text.on;
   UI.src.querySelectorAll('button').forEach(b => b.classList.toggle('on', (b.dataset.src === 'text') === text));
   if (!text) {
-    UI.srcBox.innerHTML = `<div class="l3file"><img alt="" src="${LOGO.thumb || ''}"><div style="flex:1"><label class="l3btn wide" for="l3File">${esc(T('Choose File'))}</label><div class="nm">${esc(LOGO.name || T('Sample logo'))}</div></div></div>`;
+    UI.srcBox.innerHTML = `<div class="l3file"><img alt="" src="${LOGO.thumb || ''}"><div style="flex:1"><label class="l3btn wide" for="l3File">${esc(T('Choose File'))}</label><div class="nm">${esc(LOGO.name || T('Sample logo'))}${LOGO.vector && !S.text.on ? ' <span class="l3vec">SVG</span>' : ''}</div><div class="l3hint">${esc(T('PNG, JPG or SVG. An SVG logo gives the sharpest 3D edges.'))}</div></div></div>`;
     return;
   }
   const tx = S.text, groups = [...new Set(FONTS.map(f => f[2]))];
@@ -2205,6 +2727,9 @@ function renderPresets() {
     `<button type="button" class="l3btn sm" data-preset="random">${esc(T('Randomize'))}</button><button type="button" class="l3btn sm ghost" data-act="saveStyle">${esc(T('Save my style'))}</button><label class="l3btn sm ghost" for="l3Style">${esc(T('Load style'))}</label>${lsGet('l3d.myStyle') ? `<button type="button" class="l3btn sm ghost" data-act="myStyle">${esc(T('My style'))}</button>` : ''}<button type="button" class="l3btn sm ghost" data-act="resetAll">${esc(T('Reset'))}</button>`;
 }
 function renderTabs() { UI.tabs.querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.tab === TAB)); }
+function edgeNote() {
+  return H.note(S.obj.edge === 'auto' ? (LOGO.soft ? 'A glow or shadow was found around the logo. It is left out of the 3D shape so the letters stay apart.' : 'No glow or shadow found: the whole cut-out becomes 3D.') : S.obj.edge === 'solid' ? 'Only the solid part of the logo becomes 3D. Soft glow, shadows and faint edges are left out.' : 'Everything that is at least half visible becomes 3D, glow and shadow included.');
+}
 function renderPane() {
   renderTabs();
   const f = PANES[TAB]; UI.pane.innerHTML = f ? f() : '';
@@ -2229,19 +2754,23 @@ const PANES = {
         H.sub('Motion') + H.chips(k + '.anim', SEG_ANIMS.filter(a => a[0] !== 'flow' || line).map(a => [a[0], a[1]])) + H.desc(an[1], an[2]) +
         (it.anim !== 'none' ? (it.anim !== 'spin' && it.anim !== 'roll' && it.anim !== 'flow' ? H.sl(k + '.amt', 'Amount', 0, 2, .01, 'pct') : '') + H.sub('Speed') + H.seg(k + '.speed', [[.5, 'Slow'], [1, 'Normal'], [2, 'Fast'], [3, 'Faster']]) + H.sl(k + '.offset', 'Timing', 0, 1, .01, 'pct') : '') +
         (pt.letters.length > 1 && pt.kind === 'text' ? H.tg(k + '.letters', 'Letters move one by one') + (it.letters ? H.sl(k + '.stagger', 'Delay between letters', 0, .25, .01, 'pct') : '') : '') +
-        H.sub('Placement') + H.sl(k + '.depth', 'Thickness', .2, 3, .01, 'x') + H.sl(k + '.z', 'Forward / back', -.5, .5, .01) +
+        H.sub('Thickness') + H.sl(k + '.depth', 'Thickness', .2, 3, .01, 'x') + placeUI(k) +
         H.sub('Material') + H.chips(k + '.mat', [['', 'Same as logo'], ...MATS.filter(m => m.id !== 'original').map(m => [m.id, m.n])]) +
         H.tg(k + '.hide', 'Hide this part'));
     }
-    return h;
+    return h + modelsPane();
   },
   object() {
     const m = matDef(S.mat.id);
     return H.card('Colour', H.seg('obj.colorMode', [['original', 'Original Color'], ['solid', 'Solid Color']]) + `<div class="l3row">${H.col('obj.color')}</div>` +
       H.note(S.obj.colorMode === 'original' ? (m.side ? 'The front keeps your logo colours. The sides use the material colour.' : 'The front keeps your logo colours. The sides use the logo\'s main colour.') : 'The whole shape is filled with this colour. Detail relief keeps the logo\'s lines visible.')) +
-      H.card('Shape', H.seg('obj.shape', [['flat', 'Flat + bevel'], ['round', 'Round', 'inflated, like chrome or a balloon']]) + H.sl('obj.depth', S.obj.shape === 'round' ? 'Puffiness' : 'Depth', .02, .8, .01) + H.sl('obj.smooth', 'Smoothness', 0, 1, .01, 'pct') + H.sl('obj.detail', 'Detail relief', 0, 1, .01, 'pct') + H.sl('obj.zoom', 'Zoom', .5, 2, .01, 'pct') + H.sl('obj.rot', 'Rotation', -180, 180, 1, 'deg')) +
-      (S.text.on ? '' : H.card('Cut out', H.tg('obj.removeBg', 'Automatically remove background') + H.sl('obj.sens', 'Sensitivity', 1, 100, 1, 'int') +
-        H.note(LOGO.hasAlpha ? 'This image already has a transparent background, so its own cut-out is used.' : 'This image has no transparency. The plain background around it (and inside letters) is removed by colour.', LOGO.hasAlpha ? 'ok' : '')));
+      H.card('Glowing sides', H.tg('obj.two', 'Sides in their own colour') + (S.obj.two ? (S.obj.shape === 'round' ? H.note('Choose Flat + bevel or Chisel to see the sides.') : '') + `<div class="l3row">${H.col('obj.side')}</div>` + H.sl('obj.glow', 'Glow', 0, 1, .01, 'pct') : '')) +
+      H.card('Shape', H.seg('obj.shape', [['flat', 'Flat + bevel'], ['chisel', 'Chisel', 'sharp cut metal'], ['round', 'Round', 'inflated, like a balloon']]) + H.sl('obj.depth', S.obj.shape === 'round' ? 'Puffiness' : 'Depth', .02, .8, .01) + H.sl('obj.smooth', 'Smoothness', 0, 1, .01, 'pct') + H.sl('obj.detail', 'Detail relief', 0, 1, .01, 'pct') + H.sl('obj.zoom', 'Zoom', .5, 2, .01, 'pct') + H.sl('obj.rot', 'Rotation', -180, 180, 1, 'deg')) +
+      (S.text.on ? '' : H.card('Cut out', (LOGO.vector ? H.note('SVG vector logo: traced from a sharp high-resolution drawing, so edges and corners stay crisp.', 'ok') : '') +
+        H.tg('obj.removeBg', 'Automatically remove background') + H.sl('obj.sens', 'Sensitivity', 1, 100, 1, 'int') +
+        H.note(LOGO.hasAlpha ? 'This image already has a transparent background, so its own cut-out is used.' : 'This image has no transparency. The plain background around it (and inside letters) is removed by colour.', LOGO.hasAlpha ? 'ok' : '') +
+        H.sub('Glow and shadow') + H.seg('obj.edge', [['auto', 'Auto'], ['solid', 'Leave out', 'only the solid logo becomes 3D'], ['keep', 'Keep', 'glow and shadow become part of the shape']]) +
+        `<div id="l3EdgeNote">${edgeNote()}</div>`));
   },
   led() {
     const L = S.led, on = L.id !== 'none', th = LED_THEMES.find(t => t[0] === L.id);
@@ -2386,9 +2915,11 @@ async function runJobs() {
   const j = new Set(JOBS); JOBS.clear();
   try {
     if (j.has('text')) { const c = await renderTextLogo(); LOGO.src = c; LOGO.name = (S.text.value || 'text').split('\n')[0]; j.add('cut'); }
-    if (j.has('cut')) { if (!prepareLogo()) return; updateLogoTexture(); traceLogo(); j.add('geo'); j.add('mat'); renderSrcThumb(); if (TAB === 'parts') renderPane(); }
+    if (j.has('cut')) { if (!prepareLogo()) return; updateLogoTexture(); traceLogo(); j.add('geo'); j.add('mat'); renderSrcThumb(); if (TAB === 'parts') renderPane(); const en = document.getElementById('l3EdgeNote'); if (en) en.innerHTML = edgeNote(); }
     if (j.has('detect')) { detectParts(); j.add('geo'); if (TAB === 'parts') renderPane(); }
     if (j.has('geo')) rebuildMesh();
+    if (j.has('models')) syncModels();
+    if (j.has('frame') && !j.has('geo')) placeFloor();
     if (j.has('mat')) updateMaterials();
     if (j.has('led') || (S.led.id !== 'none' && (j.has('geo') || j.has('cut')))) buildLedScene();
     if (j.has('bg')) updateBackground();
@@ -2401,12 +2932,18 @@ async function runJobs() {
   } catch (e) { console.error(e); toast(e.message || T('Something went wrong with this image.'), 5000); }
   DIRTY = true;
 }
-function renderSrcThumb() { const im = UI.srcBox && UI.srcBox.querySelector('.l3file img'); if (im) im.src = LOGO.thumb; const nm = UI.srcBox && UI.srcBox.querySelector('.l3file .nm'); if (nm) nm.textContent = LOGO.name; }
+function renderSrcThumb() { const im = UI.srcBox && UI.srcBox.querySelector('.l3file img'); if (im) im.src = LOGO.thumb; const nm = UI.srcBox && UI.srcBox.querySelector('.l3file .nm'); if (nm) nm.innerHTML = esc(LOGO.name) + (LOGO.vector && !S.text.on ? ' <span class="l3vec">SVG</span>' : ''); }
 function onChange(path) {
   const top = path.split('.')[0];
-  if (path === 'obj.depth' || path === 'obj.smooth' || path === 'obj.shape') schedule('geo', 90);
-  else if (top === 'parts') { if (path === 'parts.split') schedule('detect', 250); else if (!/\.(anim|amt|speed|offset|stagger|hide)$/.test(path)) schedule('geo', 90); }
-  else if (path === 'obj.removeBg' || path === 'obj.sens') schedule('cut', 200);
+  if (path === 'obj.depth' || path === 'obj.smooth' || path === 'obj.shape' || path === 'obj.two') { schedule('geo', 90); schedule('mat', 60); }
+  else if (path === 'obj.side' || path === 'obj.glow') schedule('mat', 60);
+  else if (top === 'parts') { if (path === 'parts.split') schedule('detect', 250); else if (/\.(x|y|z|rx|ry|rz|s|sx|sy|sz|hide)$/.test(path)) schedule('frame', 250); else if (!/\.(anim|amt|speed|offset|stagger)$/.test(path)) schedule('geo', 90); }
+  else if (top === 'models') {
+    const u = MSEGS.find(x => path.startsWith('models.' + x.id + '.'));
+    if (u && /\.(mat|keep)$/.test(path)) applyModelMaterial(u);
+    else if (/\.(x|y|z|rx|ry|rz|s|sx|sy|sz|hide|follow)$/.test(path)) schedule('frame', 250);
+  }
+  else if (path === 'obj.removeBg' || path === 'obj.sens' || path === 'obj.edge') { schedule('cut', 200); }
   else if (path.startsWith('obj.color') || path === 'obj.colorMode' || path === 'obj.detail' || top === 'mat' || top === 'tex') { schedule('mat', 60); if (path === 'obj.detail' && (S.obj.shape === 'round' || Object.values(S.parts.items).some(i => i.style === 'round'))) schedule('geo', 150); }
   else if (top === 'bg') schedule('bg', 30);
   else if (path === 'fx.light' || path === 'fx.lightAmt') schedule('light', 0);
@@ -2442,9 +2979,9 @@ function saveLater() { clearTimeout(saveT); saveT = setTimeout(() => { const s =
 /* full refresh after a preset, undo or load; only re-trace the logo when the cut-out or text changed */
 function applyAll(before) {
   const textChanged = !before || JSON.stringify(before.text) !== JSON.stringify(S.text);
-  const cutChanged = !before || before.obj.removeBg !== S.obj.removeBg || before.obj.sens !== S.obj.sens;
+  const cutChanged = !before || before.obj.removeBg !== S.obj.removeBg || before.obj.sens !== S.obj.sens || before.obj.edge !== S.obj.edge;
   if (S.text.on && textChanged) JOBS.add('text'); else if (cutChanged || (before && before.text.on !== S.text.on)) JOBS.add('cut');
-  ['geo', 'mat', 'led', 'bg', 'coils', 'parts', 'fly', 'light', 'size'].forEach(j => JOBS.add(j));
+  ['geo', 'mat', 'models', 'led', 'bg', 'coils', 'parts', 'fly', 'light', 'size'].forEach(j => JOBS.add(j));
   if (before && !S.text.on && before.text.on && LOGO.imageSrc) { LOGO.src = LOGO.imageSrc; LOGO.name = LOGO.imageName; JOBS.add('cut'); }
   clearTimeout(jobT); runJobs(); renderSrc(); renderPresets(); renderPane(); saveLater();
 }
@@ -2453,13 +2990,13 @@ function applyAll(before) {
 const Z = o => Object.fromEntries(Object.keys(o).map(k => [k, 0]));
 const PRESETS = {
   original: {n: 'True Colours', s: {mat: {id: 'original', rough: .5, metal: 0, shine: .35}, obj: {colorMode: 'original', shape: 'flat'}, anim: {obj: 'sway', cam: 'slow'}, bg: {type: 'gradient', g1: '#2c2d35', g2: '#060608', gType: 'radial', reflect: true, reflectAmt: .35}, fx: {look: 'clean', light: 'studio', bloom: .4}}},
-  chrome: {n: 'Chrome Spin', s: {mat: {id: 'liquid', rough: .02, metal: 1, shine: 1}, obj: {colorMode: 'solid', color: '#f3f5f8', shape: 'round', detail: .45}, anim: {obj: 'spin', cam: 'slow', speed: 1}, bg: {type: 'color', color: '#020203', reflect: true, reflectAmt: .3}, fx: {look: 'clean', light: 'chrome', bloom: .45, vignette: .45, sweep: .35, grade: {contrast: .12}}}},
+  chrome: {n: 'Chrome Spin', s: {mat: {id: 'chrome', rough: .13, metal: 1, shine: .8}, obj: {colorMode: 'solid', color: '#a3a8b4', shape: 'chisel', depth: .2, smooth: .7, detail: .4, two: true, side: '#a4a9b4', glow: .2}, anim: {obj: 'spin', cam: 'slow', speed: 1}, bg: {type: 'color', color: '#020203', reflect: true, reflectAmt: .3}, fx: {look: 'clean', light: 'chrome', bloom: .45, vignette: .45, sweep: .35, grade: {contrast: .12}}}},
   liquid: {n: 'Liquid Chrome', s: {mat: {id: 'liquid', rough: .02, metal: 1, shine: 1}, obj: {colorMode: 'solid', color: '#f3f5f8', shape: 'round', depth: .2, detail: .45}, anim: {obj: 'sway', cam: 'drift'}, bg: {type: 'color', color: '#010101', shadow: false}, fx: {look: 'clean', light: 'chrome', bloom: .5, vignette: .5, sweep: .4, grade: {contrast: .15}, parts: {dust: .2}}}},
-  redglow: {n: 'Red Glow', s: {mat: {id: 'redchrome', rough: .06, metal: 1, shine: .85}, obj: {colorMode: 'solid', color: '#ff3b3b', shape: 'round', detail: .45}, anim: {obj: 'swing', cam: 'slow'}, bg: {type: 'color', color: '#050102', shadow: false}, fx: {look: 'clean', light: 'chrome', bloom: .7, vignette: .5, sweep: .35, parts: {dust: .25}}}},
-  purpleglow: {n: 'Purple Glow', s: {mat: {id: 'purplechrome', rough: .06, metal: 1, shine: .85}, obj: {colorMode: 'solid', color: '#b07cff', shape: 'round', detail: .45}, anim: {obj: 'spinfloat', cam: 'slow'}, bg: {type: 'color', color: '#040108', shadow: false}, fx: {look: 'clean', light: 'chrome', bloom: .7, vignette: .5, sweep: .35, parts: {dust: .25}}}},
-  blueice: {n: 'Blue Ice', s: {mat: {id: 'bluechrome', rough: .06, metal: 1, shine: .85}, obj: {colorMode: 'solid', color: '#6fb0ff', shape: 'round', detail: .45}, anim: {obj: 'turntable', cam: 'still'}, bg: {type: 'color', color: '#01030a', shadow: false}, fx: {look: 'clean', light: 'chrome', bloom: .65, vignette: .5, sweep: .35, parts: {snow: .2}}}},
+  redglow: {n: 'Red Glow', s: {mat: {id: 'chrome', rough: .13, metal: 1, shine: .8}, obj: {colorMode: 'solid', color: '#a3a8b4', shape: 'chisel', depth: .2, smooth: .7, detail: .4, two: true, side: '#ff1616', glow: .7}, anim: {obj: 'swing', cam: 'slow'}, bg: {type: 'color', color: '#050102', shadow: false}, fx: {look: 'clean', light: 'chrome', bloom: 1, vignette: .5, sweep: .35, parts: {dust: .25}}}},
+  purpleglow: {n: 'Purple Glow', s: {mat: {id: 'chrome', rough: .13, metal: 1, shine: .8}, obj: {colorMode: 'solid', color: '#a3a8b4', shape: 'chisel', depth: .2, smooth: .7, detail: .4, two: true, side: '#8a2bff', glow: .75}, anim: {obj: 'spinfloat', cam: 'slow'}, bg: {type: 'color', color: '#040108', shadow: false}, fx: {look: 'clean', light: 'chrome', bloom: 1, vignette: .5, sweep: .35, parts: {dust: .25}}}},
+  blueice: {n: 'Blue Ice', s: {mat: {id: 'chrome', rough: .13, metal: 1, shine: .8}, obj: {colorMode: 'solid', color: '#a3a8b4', shape: 'chisel', depth: .2, smooth: .7, detail: .4, two: true, side: '#1f6bff', glow: .75}, anim: {obj: 'turntable', cam: 'still'}, bg: {type: 'color', color: '#01030a', shadow: false}, fx: {look: 'clean', light: 'chrome', bloom: .95, vignette: .5, sweep: .35, parts: {snow: .2}}}},
   glass: {n: 'Glass Float', s: {mat: {id: 'glass', rough: .04, metal: 0, shine: .9}, obj: {colorMode: 'original', shape: 'round'}, anim: {obj: 'float', cam: 'drift'}, bg: {type: 'gradient', g1: '#d9e8ff', g2: '#7f8fd8', gType: 'linear'}, fx: {look: 'dreamy', lookAmt: .6, light: 'studio', parts: {bubbles: .5}, bloom: .4}}},
-  gold: {n: 'Gold Beat', s: {mat: {id: 'gold', rough: .18, metal: 1, shine: .75}, obj: {colorMode: 'solid', color: '#ffcb6b', detail: .55, shape: 'flat'}, anim: {obj: 'pulse', bpm: 120, cam: 'push'}, bg: {type: 'color', color: '#0a0a0c', reflect: true, reflectAmt: .5}, fx: {look: 'cinematic', lookAmt: .7, light: 'dramatic', parts: {sparks: .6}, bloom: .45}}},
+  gold: {n: 'Gold Beat', s: {mat: {id: 'gold', rough: .16, metal: 1, shine: .8}, obj: {colorMode: 'solid', color: '#ffcb6b', shape: 'chisel', depth: .2, smooth: .7, detail: .4, two: true, side: '#ff8a14', glow: .55}, anim: {obj: 'pulse', bpm: 120, cam: 'push'}, bg: {type: 'color', color: '#0a0a0c', reflect: true, reflectAmt: .5}, fx: {look: 'cinematic', lookAmt: .7, light: 'dramatic', parts: {sparks: .6}, bloom: .45}}},
   neon: {n: 'Neon Orbit', s: {mat: {id: 'lacquer', rough: .2, metal: 0, shine: 1}, obj: {colorMode: 'original', shape: 'flat'}, anim: {obj: 'spinfloat', cam: 'orbit'}, bg: {type: 'color', color: '#07060c', reflect: true, reflectAmt: .55}, fx: {look: 'cyber', lookAmt: .8, light: 'neon', coils: {rings: .6}, bloom: .45}}},
   snow: {n: 'Snow Globe', s: {mat: {id: 'pearl', rough: .22, metal: .1, shine: 1}, obj: {colorMode: 'original', shape: 'round'}, anim: {obj: 'sway', cam: 'slow'}, bg: {type: 'gradient', g1: '#2c4070', g2: '#070b18', gType: 'radial'}, fx: {look: 'dreamy', lookAmt: .5, light: 'moon', parts: {snow: .75, dust: .3}, coils: {halo: .5}, fog: .25, bloom: .45}}},
   /* LED Visual looks: a themed 3D set around balloon, chrome or gold letters */
@@ -2473,8 +3010,8 @@ const PRESETS = {
 };
 function applyPreset(id) {
   snap(); const before = deep(S);
-  const keep = {obj: deep(S.obj), view: deep(S.view), ex: deep(S.ex), text: deep(S.text), parts: deep(S.parts)};
-  S = deep(DEF); S.obj = keep.obj; S.view = keep.view; S.ex = keep.ex; S.text = keep.text; S.parts = keep.parts;
+  const keep = {obj: deep(S.obj), view: deep(S.view), ex: deep(S.ex), text: deep(S.text), parts: deep(S.parts), models: deep(S.models)};
+  S = deep(DEF); S.obj = keep.obj; S.obj.two = false; S.view = keep.view; S.ex = keep.ex; S.text = keep.text; S.parts = keep.parts; S.models = keep.models;
   if (id === 'random') {
     const r = Math.random, pick = a => a[Math.floor(r() * a.length)];
     const m = pick(MATS); S.mat = {id: m.id, ...m.p}; S.obj.colorMode = r() < .6 ? 'original' : 'solid'; if (m.side) S.obj.color = m.base;
@@ -2493,20 +3030,51 @@ function applyPreset(id) {
 function hsl(h, s, l) { const c = new THREE.Color(); c.setHSL((h % 360) / 360, s / 100, l / 100, THREE.SRGBColorSpace); return '#' + c.getHexString(THREE.SRGBColorSpace); }
 
 /* ---------------------------------------------------------------- loading images */
+/* SVG: a vector logo. Drawn by the browser itself (so gradients, strokes and text look exactly
+   right) at a large fixed size, whatever size the file says, so the outline traced from it is sharp. */
+const isSvgFile = f => !!f && (/svg/i.test(f.type || '') || /\.svgz?$/i.test(f.name || ''));
+async function svgToCanvas(blob) {
+  let text = await blob.text();
+  const doc = new DOMParser().parseFromString(text, 'image/svg+xml'), svg = doc.documentElement;
+  if (!svg || svg.nodeName.toLowerCase() !== 'svg' || doc.getElementsByTagName('parsererror').length) throw new Error(T('This SVG file could not be read.'));
+  /* size: from the viewBox, else width and height (in any unit), else square */
+  const num = v => { const m = /^\s*([\d.]+(?:e[-+]?\d+)?)\s*(px|pt|pc|mm|cm|in)?\s*$/i.exec(v || ''); if (!m) return 0; const k = {pt: 4 / 3, pc: 16, mm: 3.7795, cm: 37.795, in: 96}[(m[2] || '').toLowerCase()] || 1; return parseFloat(m[1]) * k; };
+  const vb = (svg.getAttribute('viewBox') || '').trim().split(/[\s,]+/).map(Number);
+  let w = num(svg.getAttribute('width')), h = num(svg.getAttribute('height'));
+  if (vb.length === 4 && vb[2] > 0 && vb[3] > 0) { if (!w || !h) { if (w) h = w * vb[3] / vb[2]; else if (h) w = h * vb[2] / vb[3]; else { w = vb[2]; h = vb[3]; } } }
+  else { if (!w || !h) { w = w || h || 1000; h = h || w; } svg.setAttribute('viewBox', `0 0 ${w} ${h}`); }
+  const sc = SVG_PX / Math.max(w, h), W = Math.max(1, Math.round(w * sc)), H = Math.max(1, Math.round(h * sc));
+  svg.setAttribute('width', W); svg.setAttribute('height', H);
+  if (!svg.getAttribute('preserveAspectRatio')) svg.setAttribute('preserveAspectRatio', 'xMidYMid meet');
+  text = new XMLSerializer().serializeToString(doc);
+  const url = URL.createObjectURL(new Blob([text], {type: 'image/svg+xml'}));
+  try {
+    const im = await new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = () => rej(new Error(T('This SVG file could not be drawn.'))); i.src = url; });
+    const c = canvas(W, H); c.getContext('2d').drawImage(im, 0, 0, W, H);
+    c.l3vector = true;
+    return c;
+  } finally { URL.revokeObjectURL(url); }
+}
+async function decodeLogo(blob, name) {
+  if (isSvgFile(blob) || isSvgFile({name})) return svgToCanvas(blob);
+  try { return await createImageBitmap(blob); } catch (e) {
+    const url = URL.createObjectURL(blob);
+    try { return await new Promise((res, rej) => { const im = new Image(); im.onload = () => res(im); im.onerror = () => rej(new Error('decode')); im.src = url; }); }
+    finally { setTimeout(() => URL.revokeObjectURL(url), 1000); }
+  }
+}
 async function loadFile(file) {
   if (!file) return;
   const okType = /^image\//.test(file.type) || /\.(png|jpe?g|webp|gif|svg|bmp)$/i.test(file.name);
-  if (!okType) { toast(T('Please choose an image file (PNG works best).'), 4500); return; }
+  if (!okType) { toast(T('Please choose an image file: PNG or SVG works best.'), 4500); return; }
   if (file.size > 40 * 1048576) { toast(T('This image is over 40 MB. Please use a smaller file.'), 4500); return; }
   busy(T('Reading your logo…'));
   try {
-    let img;
-    try { img = await createImageBitmap(file); } catch (e) {
-      img = await new Promise((res, rej) => { const im = new Image(); im.onload = () => res(im); im.onerror = () => rej(new Error('decode')); im.src = URL.createObjectURL(file); });
-    }
+    const img = await decodeLogo(file, file.name);
     await useImage(img, file.name);
     IDB.set('logo', {blob: file, name: file.name});
-  } catch (e) { console.error(e); toast(T('Could not read this image. Try a PNG or JPG file.'), 5000); }
+    if (img.l3vector) toast(T('SVG vector logo loaded: traced at high resolution for crisp edges.'), 3500);
+  } catch (e) { console.error(e); toast(e.shown || /SVG/.test(e.message) ? e.message : T('Could not read this image. Try a PNG, SVG or JPG file.'), 5000); }
   busy('');
 }
 async function useImage(img, name) {
@@ -2527,7 +3095,7 @@ export async function loadCanvas(c, name) {
 function showTips() {
   if (lsGet('l3d.tips') === '1') return;
   const d = document.createElement('div'); d.className = 'l3tip'; d.id = 'l3Tip';
-  d.innerHTML = `<b>${esc(T('Make your logo 3D in four steps'))}</b><ol><li>${esc(T('Choose File: a PNG with a transparent background works best. Or tap Type text.'))}</li><li>${esc(T('Pick a Material (Chrome, Gold, Glass…) or a quick look like Chrome Spin.'))}</li><li>${esc(T('Choose an Animation and Effects. Drag the stage to set the angle.'))}</li><li>${esc(T('Export: MP4, a transparent WebM or a PNG still.'))}</li></ol><button type="button" class="l3btn sm" data-act="tipsOk">${esc(T('Got it'))}</button>`;
+  d.innerHTML = `<b>${esc(T('Make your logo 3D in four steps'))}</b><ol><li>${esc(T('Choose File: an SVG logo or a PNG with a transparent background works best. Or tap Type text.'))}</li><li>${esc(T('Pick a Material (Chrome, Gold, Glass…) or a quick look like Chrome Spin.'))}</li><li>${esc(T('Choose an Animation and Effects. Drag the stage to set the angle.'))}</li><li>${esc(T('Export: MP4, a transparent WebM or a PNG still.'))}</li></ol><button type="button" class="l3btn sm" data-act="tipsOk">${esc(T('Got it'))}</button>`;
   UI.scroll.insertBefore(d, UI.scroll.firstChild);
 }
 function hideTips() { const t = ROOT && ROOT.querySelector('#l3Tip'); if (t) t.remove(); lsSet('l3d.tips', '1'); }
@@ -2552,9 +3120,10 @@ function loop(now) {
   if (playing) { tNow = (tNow + dt) % S.ex.dur; DIRTY = true; avgDt = avgDt * .95 + dt * .05; }
   POINTER.sx += (POINTER.x - POINTER.sx) * .12; POINTER.sy += (POINTER.y - POINTER.sy) * .12;
   if (S.anim.obj === 'follow') DIRTY = true;
+  syncGizmo();
   if (!DIRTY || !LOGO_MESH) return;
   DIRTY = false;
-  try { renderFrame(tNow, playing && S.fx.cam.mblur > .02 && avgDt < 1 / 50 ? 2 : 1, 30); } catch (e) { console.error(e); }
+  try { renderFrame(tNow, playing && S.fx.cam.mblur > .02 && avgDt < 1 / 50 ? 2 : 1, 30); renderGizmo(); } catch (e) { console.error(e); }
   /* lower the preview resolution on slow devices, raise it back when there is room */
   if (playing && now - qT > 1500) {
     qT = now;
@@ -2724,11 +3293,24 @@ async function savePNG() {
    frame by frame), studio.hdr (the same studio light the reflections use here) and setup_blender.py,
    which builds the lights, world, floor, glow and render settings in Blender. */
 const BLENDER_SCRIPT = 'setup_blender.py';
+/* a rigged character as a plain mesh in its pose at the current frame (its bone animation is not exported) */
+function bakeSkinned(o) {
+  const g = o.geometry.clone(), pos = g.attributes.position, v = new THREE.Vector3();
+  for (const k of ['skinIndex', 'skinWeight']) g.deleteAttribute(k);
+  g.morphAttributes = {};
+  for (let i = 0; i < pos.count; i++) { v.fromBufferAttribute(o.geometry.attributes.position, i); o.applyBoneTransform(i, v); pos.setXYZ(i, v.x, v.y, v.z); }
+  g.computeVertexNormals(); return g;
+}
 function blenderClone() {
   const skip = new Set(), names = new Map(), pairs = [], used = new Set(), temp = [];
   for (const s of SEGS) {
     if (s.sw) skip.add(s.sw); if (s.ov) skip.add(s.ov);
     names.set(s.group, s.u.k < 0 ? 'Logo' : `${s.pt.name || s.pt.kind || 'Part'}${s.u.letter ? ' ' + (s.u.li + 1) : ''}`);
+  }
+  for (const u of MSEGS) {
+    const it = S.models[u.id]; if (!it) continue; const nm = it.name || 'Model';
+    u.base.traverse(o => { if (o.name) names.set(o, o.name); });   /* the model's own object names */
+    names.set(u.base, nm); names.set(u.group, nm + ' motion'); names.set(u.inner, nm + ' pivot'); names.set(u.inner.children[0], nm + ' size');
   }
   for (const k in COIL) names.set(COIL[k], 'Effect ' + k);
   names.set(PIVOT, 'Logo 3D'); names.set(LOGO_GROUP, 'Logo parts'); names.set(COILS, 'Effects 3D');
@@ -2737,7 +3319,7 @@ function blenderClone() {
   const walls = new Map(), isWall = m => m && m.isShaderMaterial && m.uniforms && m.uniforms.uGrid;
   const wallMat = m => { if (!walls.has(m)) { const w = bakeLedWall(m); temp.push(w, w.emissiveMap); walls.set(m, w); } return walls.get(m); };
   let inLed = false;
-  const matName = m => { if (!m.name) m.name = m === FACE_MAT ? 'Logo face' : m === SIDE_MAT ? 'Logo sides' : inLed ? 'LED prop' : 'Logo material'; return m; };
+  const matName = m => { if (!m.name) m.name = m === FACE_MAT ? 'Logo face' : m === SIDE_MAT ? 'Logo sides' : m === BEVEL_MAT ? 'Logo bevel' : inLed ? 'LED prop' : 'Logo material'; return m; };
   const ok = o => o.visible && !skip.has(o) && !o.isLight && !o.isLine && !o.isPoints && !o.isSprite && !o.isCamera &&
     !(o.isMesh && [].concat(o.material).some(m => !m || (m.isShaderMaterial && !isWall(m)) || m.blending === THREE.AdditiveBlending));
   const m4 = new THREE.Matrix4();
@@ -2753,6 +3335,7 @@ function blenderClone() {
     let c;
     if (o.isInstancedMesh) { const g = bakeInstances(o); if (!g) return null; c = new THREE.Mesh(g, matName(o.material)); }
     else if (o.isMesh && isWall(o.material)) c = new THREE.Mesh(o.geometry, wallMat(o.material));
+    else if (o.isSkinnedMesh) { const g = bakeSkinned(o); temp.push(g); c = new THREE.Mesh(g, Array.isArray(o.material) ? o.material.map(matName) : matName(o.material)); }
     else if (o.isMesh) c = new THREE.Mesh(o.geometry, Array.isArray(o.material) ? o.material.map(matName) : matName(o.material));
     else c = new THREE.Group();
     c.name = uname(names.get(o) || name);
@@ -2765,6 +3348,7 @@ function blenderClone() {
   };
   const roots = [cl(PIVOT, 'Logo 3D')];
   if (LED.sc) { inLed = true; roots.push(cl(LED.sc.group, 'LED set')); inLed = false; }
+  if (FREE && FREE.children.some(o => o.visible)) roots.push(cl(FREE, 'Models'));
   roots.splice(0, roots.length, ...roots.filter(Boolean));
   return {roots, pairs: pairs.filter(([, c]) => c.parent || roots.includes(c)), temp};
 }
@@ -2963,7 +3547,8 @@ function bind() {
     const d = b.dataset;
     if (d.tool) { if (d.tool === 'poster' && window.switchTool) window.switchTool('poster'); return; }
     if (d.tab) { TAB = d.tab; renderPane(); UI.tabs.scrollIntoView({block: 'nearest'}); DIRTY = true; return; }
-    if (d.seg !== undefined) { SEG.sel = SEG.sel === +d.seg ? -1 : +d.seg; renderPane(); DIRTY = true; return; }
+    if (d.seg !== undefined) { SEG.sel = SEG.sel === +d.seg ? -1 : +d.seg; MSEL = ''; renderPane(); DIRTY = true; return; }
+    if (d.model !== undefined) { MSEL = MSEL === d.model ? '' : d.model; SEG.sel = -1; renderPane(); DIRTY = true; return; }
     if (d.src) { const on = d.src === 'text'; if (on === !!S.text.on) return; snap(); const before = deep(S); S.text.on = on; if (!on && LOGO.imageSrc) { LOGO.src = LOGO.imageSrc; LOGO.name = LOGO.imageName; } applyAll(before); hideTips(); return; }
     if (d.pick) {
       const v = d.num ? +d.v : d.v; if (getP(S, d.pick) === v && d.pick !== 'anim.sub') return;
@@ -2983,6 +3568,11 @@ function bind() {
     if (b.id === 'l3Undo') { undo(); return; }
     const a = d.act; if (!a) return;
     if (a === 'tipsOk') hideTips();
+    else if (a === 'giz') setGizMode(d.v);
+    else if (a === 'gizDone') { MSEL = ''; SEG.sel = -1; if (TAB === 'parts') renderPane(); DIRTY = true; }
+    else if (a === 'resetPlace') { const u = selectedUnits()[0], it = u && itemOf(u); if (it) { snap(); Object.assign(it, PLACE0, u.model ? {x: it.hx ?? 0, y: it.hy ?? 0, s: it.hs ?? 1} : {}); placeFloor(); renderPane(); saveLater(); DIRTY = true; } }
+    else if (a === 'modelDup') duplicateModel(MSEL);
+    else if (a === 'modelDel') removeModel(MSEL);
     else if (a === 'paintParts') { playing = false; updPlay(); openPaint(); }
     else if (a === 'autoParts') { SEG.user = null; IDB.set('parts', null); schedule('detect', 0); toast(T('Parts found automatically again')); }
     else if (a === 'png') savePNG();
@@ -3027,14 +3617,17 @@ function bind() {
     if (el.dataset && el.dataset.set) { snapLater(); if (el.type === 'checkbox') { if (el.dataset.set.startsWith('text.')) renderSrc(); else renderPane(); } if (el.dataset.set === 'text.outline') renderSrc(); }
   });
   UI.file.addEventListener('change', e => { const f = e.target.files[0]; e.target.value = ''; loadFile(f); });
+  /* iPhone and iPad grey out .glb files when the picker filters by type, so let them pick any file there */
+  if (/iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)) UI.model.removeAttribute('accept');
+  UI.model.addEventListener('change', e => { const fs = [...e.target.files]; e.target.value = ''; if (fs.length) addModelFiles(fs); });
   UI.bgFile.addEventListener('change', async e => {
     const f = e.target.files[0]; e.target.value = ''; if (!f) return;
-    try { const bm = await createImageBitmap(f); const c = toCanvas(bm, 2048); if (BG_IMG) BG_IMG.dispose(); BG_IMG = new THREE.CanvasTexture(c); BG_IMG.colorSpace = THREE.SRGBColorSpace; S.bg.type = 'image'; updateBackground(); renderPane(); }
+    try { const bm = await createImageBitmap(f); const c = unToneCanvas(toCanvas(bm, 2048)); if (BG_IMG) BG_IMG.dispose(); BG_IMG = new THREE.CanvasTexture(c); BG_IMG.colorSpace = THREE.SRGBColorSpace; S.bg.type = 'image'; updateBackground(); renderPane(); }
     catch (err) { toast(T('Could not read that image.')); }
   });
   UI.style.addEventListener('change', async e => {
     const f = e.target.files[0]; e.target.value = ''; if (!f) return;
-    try { const j = JSON.parse(await f.text()); if (!j || typeof j !== 'object' || !j.obj) throw 0; const before = deep(S); snap(); S = merge(merge(deep(DEF), {view: S.view}), j); applyAll(before); toast(T('Style loaded')); }
+    try { const j = JSON.parse(await f.text()); if (!j || typeof j !== 'object' || !j.obj) throw 0; const before = deep(S); snap(); S = merge(merge(deep(DEF), {view: S.view}), j); S.models = deep(before.models); applyAll(before); toast(T('Style loaded')); }
     catch (err) { toast(T('That file is not a Logo 3D style.'), 4000); }
   });
   UI.font.addEventListener('change', async e => {
@@ -3046,10 +3639,11 @@ function bind() {
   const fr = UI.frame;
   ['dragenter', 'dragover'].forEach(ev => fr.addEventListener(ev, e => { e.preventDefault(); fr.classList.add('over'); }));
   ['dragleave', 'drop'].forEach(ev => fr.addEventListener(ev, e => { e.preventDefault(); fr.classList.remove('over'); }));
-  fr.addEventListener('drop', e => { const f = e.dataTransfer && e.dataTransfer.files[0]; if (f) loadFile(f); });
+  fr.addEventListener('drop', e => { const fs = e.dataTransfer ? [...e.dataTransfer.files] : []; if (fs.some(isModelFile)) addModelFiles(fs); else if (fs[0]) loadFile(fs[0]); });
   const ptrs = new Map(); let pinch0 = 0, zoom0 = 1;
   let tap = null;
-  fr.addEventListener('pointerdown', e => { if (e.target.closest('button') || e.target.closest('.l3paint')) return; tap = {x: e.clientX, y: e.clientY, t: performance.now(), n: ptrs.size}; fr.setPointerCapture(e.pointerId); ptrs.set(e.pointerId, {x: e.clientX, y: e.clientY}); fr.classList.add('drag'); if (ptrs.size === 2) { const [a, b] = [...ptrs.values()]; pinch0 = Math.hypot(a.x - b.x, a.y - b.y); zoom0 = S.obj.zoom; } hideTips(); });
+  fr.addEventListener('pointerdown', e => { if (e.target.closest('button') || e.target.closest('.l3paint')) return;
+    if (GIZ.tc && GIZ.tc.object && (GIZ.tc.dragging || GIZ.tc.axis !== null)) return;   /* the move/rotate/scale handles have it */ tap = {x: e.clientX, y: e.clientY, t: performance.now(), n: ptrs.size}; fr.setPointerCapture(e.pointerId); ptrs.set(e.pointerId, {x: e.clientX, y: e.clientY}); fr.classList.add('drag'); if (ptrs.size === 2) { const [a, b] = [...ptrs.values()]; pinch0 = Math.hypot(a.x - b.x, a.y - b.y); zoom0 = S.obj.zoom; } hideTips(); });
   fr.addEventListener('pointermove', e => {
     const r = fr.getBoundingClientRect(); POINTER.x = ((e.clientX - r.left) / r.width) * 2 - 1; POINTER.y = ((e.clientY - r.top) / r.height) * 2 - 1;
     const p = ptrs.get(e.pointerId); if (!p) return;
@@ -3081,7 +3675,17 @@ function bind() {
     if (!ACTIVE) return; const tag = (e.target.tagName || '').toLowerCase(); if (tag === 'input' || tag === 'textarea' || tag === 'select') return;
     if (e.code === 'Space') { e.preventDefault(); playing = !playing; updPlay(); }
     else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); undo(); }
+    else if (GIZ.tc && GIZ.tc.object && !e.altKey) {
+      /* Blender keys while a part or model is selected */
+      const k = e.key.toLowerCase();
+      if (e.key === 'Control' || e.key === 'Meta') snapGizmo(true);
+      else if (e.ctrlKey || e.metaKey) return;
+      else if (k === 'g' || k === 'r' || k === 's') { e.preventDefault(); setGizMode({g: 'translate', r: 'rotate', s: 'scale'}[k]); }
+      else if (e.key === 'Escape') { MSEL = ''; SEG.sel = -1; if (TAB === 'parts') renderPane(); DIRTY = true; }
+      else if ((e.key === 'Delete' || e.key === 'Backspace' || k === 'x') && MSEL) { e.preventDefault(); removeModel(MSEL); }
+    }
   });
+  window.addEventListener('keyup', e => { if (e.key === 'Control' || e.key === 'Meta') snapGizmo(false); });
   window.addEventListener('resize', () => layout());
 }
 
@@ -3096,10 +3700,10 @@ export async function mount(root) {
     return;
   }
   R.domElement.addEventListener('webglcontextlost', e => { e.preventDefault(); toast(T('The graphics card was reset. Reload the page if the preview stays black.'), 6000); });
-  bind(); applyLighting();
+  bind(); initGizmo(); applyLighting();
   await restoreUserFonts();
   const saved = await IDB.get('logo');
-  if (saved && saved.blob) { try { LOGO.src = await createImageBitmap(saved.blob); LOGO.name = saved.name; } catch (e) { LOGO.src = null; } }
+  if (saved && saved.blob) { try { LOGO.src = await decodeLogo(saved.blob, saved.name); LOGO.name = saved.name; } catch (e) { LOGO.src = null; } }
   if (!LOGO.src) { LOGO.src = demoLogo(); LOGO.name = T('Sample logo'); }
   const savedParts = await IDB.get('parts'); if (savedParts && savedParts.lab) SEG.user = savedParts;
   LOGO.imageSrc = LOGO.src; LOGO.imageName = LOGO.name;
@@ -3113,8 +3717,14 @@ export async function mount(root) {
   rebuildMesh(); updateMaterials(); updateBackground(); buildParticles(); buildFlyers();
   renderSrc(); renderPresets(); renderPane(); updPlay(); snap(); showTips();
   ACTIVE = true; layout();
+  restoreModels().catch(e => console.error(e));
   if (window.ResizeObserver) new ResizeObserver(() => layout()).observe(UI.stage);
   requestAnimationFrame(loop);
-  window.__l3d = {S: () => S, setS: s => { const b = deep(S); S = merge(deep(DEF), s); applyAll(b); }, renderFrame, applyTime, loopCheck, doExport, savePNG, exportBlender, makeZip, pose: t => { applyTime(t); PIVOT.updateMatrixWorld(true); return {pivot: PIVOT.matrixWorld.toArray().map(v => +v.toFixed(4)), cam: CAM.matrixWorld.toArray().map(v => +v.toFixed(4)), fov: CAM.fov, aspect: CAM.aspect, segs: SEGS.map(x => [x.it.anim, x.group.matrixWorld.toArray().map(v => +v.toFixed(3))])}; }, info: () => TRACE && {outers: TRACE.outers, holes: TRACE.holes, points: TRACE.points, wd: TRACE.wd, hd: TRACE.hd, halfStroke: TRACE.halfStroke, shapes: TRACE.shapes.length, parts: SEG.parts.map(p => ({name: p.name, kind: p.kind, n: p.n, letters: p.letters.length})), segs: SEGS.length}, pickSeg, SEG, dbg: () => ({cam: CAM.position.toArray(), dim: LOGO_DIM, floor: FLOOR.y, segs: SEGS.map(x => [x.style, x.box.min.toArray(), x.box.max.toArray()]), led: !!LED.sc, ledN: LED.sc && LED.sc.group.children.length}), openPaint, closePaint, PAINT, dbgPart: (k, budget = 3000) => { const fd = partField(k); const r = traceField(TRACE.F, fd.v, fd.gw, fd.gh, fd.ox, fd.oy, budget); return {gw: fd.gw, gh: fd.gh, ox: fd.ox, oy: fd.oy, outers: r.outers, holes: r.holes, shapes: r.shapes.map(sh => ({n: sh.getPoints().length, holes: sh.holes.length, bb: (() => { const p = sh.getPoints(); return [Math.min(...p.map(q => q.x)), Math.min(...p.map(q => q.y)), Math.max(...p.map(q => q.x)), Math.max(...p.map(q => q.y))].map(v => +v.toFixed(2)); })()}))}; }, setTime: t => { tNow = t; playing = false; updPlay(); DIRTY = true; }, EXP, caps, loadCanvas, applyPreset};
+  window.__l3d = {S: () => S, setS: s => { const b = deep(S); S = merge(deep(DEF), s); applyAll(b); }, renderFrame, applyTime, loopCheck, doExport, savePNG, exportBlender, makeZip, pose: t => { applyTime(t); PIVOT.updateMatrixWorld(true); return {pivot: PIVOT.matrixWorld.toArray().map(v => +v.toFixed(4)), cam: CAM.matrixWorld.toArray().map(v => +v.toFixed(4)), fov: CAM.fov, aspect: CAM.aspect, segs: SEGS.map(x => [x.it.anim, x.group.matrixWorld.toArray().map(v => +v.toFixed(3))])}; }, info: () => TRACE && {outers: TRACE.outers, holes: TRACE.holes, points: TRACE.points, wd: TRACE.wd, hd: TRACE.hd, halfStroke: TRACE.halfStroke, shapes: TRACE.shapes.length, parts: SEG.parts.map(p => ({name: p.name, kind: p.kind, n: p.n, letters: p.letters.length})), segs: SEGS.length}, pickSeg, SEG, dbg: () => ({cam: CAM.position.toArray(), dim: LOGO_DIM, floor: FLOOR.y, segs: SEGS.map(x => [x.style, x.box.min.toArray(), x.box.max.toArray()]), led: !!LED.sc, ledN: LED.sc && LED.sc.group.children.length}), openPaint, closePaint, PAINT, dbgPart: (k, budget = 3000) => { const fd = partField(k); const r = traceField(TRACE.F, fd.v, fd.gw, fd.gh, fd.ox, fd.oy, budget); return {gw: fd.gw, gh: fd.gh, ox: fd.ox, oy: fd.oy, outers: r.outers, holes: r.holes, shapes: r.shapes.map(sh => ({n: sh.getPoints().length, holes: sh.holes.length, bb: (() => { const p = sh.getPoints(); return [Math.min(...p.map(q => q.x)), Math.min(...p.map(q => q.y)), Math.max(...p.map(q => q.x)), Math.max(...p.map(q => q.y))].map(v => +v.toFixed(2)); })()}))}; }, setTime: t => { tNow = t; playing = false; updPlay(); DIRTY = true; }, EXP, caps, loadCanvas, applyPreset,
+    models: () => MSEGS.map(u => ({id: u.id, name: S.models[u.id] && S.models[u.id].name, tris: Math.round(u.tris), clips: u.clips.length, on: !!S.models[u.id], thumb: u.thumb.length, parent: u.base.parent && u.base.parent.name, mats: (() => { const n = []; u.base.traverse(o => { if (o.isMesh) n.push([].concat(o.material).map(m => m.type + ':' + m.name).join('|')); }); return n.slice(0, 3); })()})),
+    gizmo: () => ({attached: !!(GIZ.tc && GIZ.tc.object), mode: GIZ.tc && GIZ.tc.mode, axis: GIZ.tc && GIZ.tc.axis, bar: !ROOT.querySelector('#l3Giz').hidden}),
+    screenOf: (id, k = -1) => { const u = id ? MSEGS.find(m => m.id === id) : SEGS.find(s => s.u.k === k); if (!u) return null; SCENE.updateMatrixWorld(true); const v = new THREE.Vector3().setFromMatrixPosition(u.base.matrixWorld).project(CAM), r = UI.cv.getBoundingClientRect(); return {x: r.left + (v.x + 1) / 2 * r.width, y: r.top + (1 - v.y) / 2 * r.height}; },
+    select: (id, k = -1) => { MSEL = id || ''; SEG.sel = k; TAB = 'parts'; renderPane(); DIRTY = true; },
+    frame: () => [FRAME.min.toArray().map(v => +v.toFixed(2)), FRAME.max.toArray().map(v => +v.toFixed(2))]};
 }
 export function setActive(on) { ACTIVE = on; if (on && R) { layout(); DIRTY = true; } }
