@@ -14,7 +14,8 @@ import {Reflector} from 'three/addons/Reflector.js';
 import {toCreasedNormals, mergeGeometries} from 'three/addons/BufferGeometryUtils.js';
 import {TransformControls} from 'three/addons/TransformControls.js';
 import {LED_THEMES, LED_COLS, LED_LIGHT, buildLed} from './ledscene.js';
-import {AURA_GROUPS, AURA_METALS, hasAura, buildAura, tuneAura} from './aura.js';
+import {PART_GROUPS, PART_LIST, PART_SET, FLY_GROUPS, FLY_LIST, FLY_SET, FLY_MODES, SIZE_FX, buildParts, buildFly} from './weather.js';
+import {AURA_GROUPS, AURA_METALS, AURA_MOVES, hasAura, buildAura, tuneAura} from './aura.js';
 import {alphaCodec, encodeAlpha} from './webm-alpha.js';
 
 /* ---------------------------------------------------------------- utilities */
@@ -82,9 +83,9 @@ const DEF = {
   anim: {sub: 'object', obj: 'sway', speed: 1, amt: 1, bpm: 120, cam: 'slow', camSpeed: 1, letters: {id: 'none', speed: 1, amt: 1, gap: .5, order: 'ltr'},
     custom: {on: false, mode: 'loop', tracks: {rotY: [], rotX: [], posY: [], scale: [], camOrbit: [], camDist: []}}},
   fx: {look: 'clean', lookAmt: 1, light: 'studio', lightAmt: 1,
-    coils: {snake: 0, chain: 0, barbed: 0, rings: 0, halo: 0}, auraMetal: 'auto', auraOwn: false, auraGlow: '#8a2bff', auraBright: 1, auraShine: 0,
-    parts: {snow: 0, bubbles: 0, rain: 0, sparks: 0, dust: 0, fireflies: 0},
-    fly: {butterflies: 0, hearts: 0, leaves: 0, confetti: 0, stars: 0}, flySize: 1,
+    coils: {snake: 0, chain: 0, barbed: 0, rings: 0, halo: 0}, auraMetal: 'auto', auraOwn: false, auraGlow: '#8a2bff', auraBright: 1, auraShine: 0, auraVar: {seed: {}, move: {}, wild: .7, place: true, scale: true, motion: true, places: 1},
+    parts: Object.fromEntries(PART_LIST.map(q => [q[0], 0])), partSet: {...PART_SET},
+    fly: Object.fromEntries(FLY_LIST.map(q => [q[0], 0])), flySize: 1, flySet: {...FLY_SET},
     grade: {exposure: 1, contrast: 0, saturation: 0, tint: '#ff9a5c', tintAmt: 0, preset: 'none'},
     cam: {dof: 0, mblur: .5, shake: 0, ca: 0, flare: 0},
     bloom: .35, vignette: .25, fog: 0, grain: .04, sweep: 0},
@@ -200,6 +201,7 @@ const CSS = `
 #l3d .l3col input{width:34px;height:34px;border:0;border-radius:50%;padding:0;background:none;cursor:pointer}
 #l3d .l3col input::-webkit-color-swatch-wrapper{padding:0}
 #l3d .l3col input::-webkit-color-swatch{border:0;border-radius:50%}
+#l3d .l3vr{display:grid;grid-template-columns:1fr minmax(110px,1.1fr) auto;gap:8px;align-items:center;margin-top:8px;font-weight:600}#l3d .l3vr select{min-height:40px;width:100%;min-width:0;border-radius:10px;border:1px solid rgba(255,255,255,.14);background:#17181d;color:inherit;padding:0 8px;font:inherit}#l3d .l3tg2{margin-top:10px;column-gap:18px}
 #l3d .l3row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
 #l3d .l3desc{padding:14px 16px;border-radius:18px;background:rgba(0,0,0,.42);margin-bottom:12px}
 #l3d .l3desc b{display:block;font-size:15px}
@@ -1934,7 +1936,6 @@ function setRenderSize(w, h, ss = 1) {
   FINAL.uniforms.uRes.value.set(iw, ih);
   CAM.aspect = w / h; CAM.updateProjectionMatrix();
   if (REFL) { const q = ss > 1 ? .75 : .5; REFL.getRenderTarget().setSize(Math.round(iw * q), Math.round(ih * q)); }
-  PARTS.forEach(p => p.mat.uniforms.uPx.value = ih / (2 * Math.tan(THREE.MathUtils.degToRad(CAM.fov) / 2)));
 }
 
 /* ================================================================ environments and lighting */
@@ -2285,173 +2286,45 @@ function buildCoils() {
   const W = LOGO_DIM.w, H = LOGO_DIM.h, Dp = Math.max(LOGO_DIM.d, .15), c = S.fx.coils;
   const metalCol = () => { const m = matDef(S.mat.id); return S.obj.colorMode === 'solid' ? S.obj.color : m.side ? m.base : LOGO.edge; };
   AURA_EXT.x = AURA_EXT.y = 0;
-  for (const [id] of COIL_LIST) if (c[id] > 0 && hasAura(id)) try {
-    const A = buildAura(id, c[id], {W, H, D: Dp, metalId: S.fx.auraMetal, logoCol: metalCol(), logoMat: S.mat, glowCol: S.fx.auraOwn ? S.fx.auraGlow : '', sideCol: S.obj.two ? S.obj.side : '', mask: logoMask});
-    if (!A) continue; COILS.add(A.group); COIL[id] = A.group; AURA[id] = A; AURA_EXT.x = Math.max(AURA_EXT.x, A.ext[0]); AURA_EXT.y = Math.max(AURA_EXT.y, A.ext[1]);
-  } catch (e) { console.error(e); }
-  if (c.rings > 0) {
-    const g = new THREE.Group(), R0 = Math.max(W, H) * .5 + .3, cols = ['#56e8ff', '#ff4fd8', '#ffd25a'];
-    /* open neon tubes that circle the logo; tilted so the front of each one passes above or below the name, never across it */
-    cols.forEach((col, i) => {
-      const r = R0 * (1 + i * .1), tilt = Math.asin(Math.min(.92, (H / 2 + .1 + i * .07) / r)) * (i === 1 ? -1 : 1);
-      const m = new THREE.Mesh(new THREE.TorusGeometry(r, .008 + c.rings * .008, 10, 160, TAU * .8), new THREE.MeshStandardMaterial({color: col, emissive: col, emissiveIntensity: 1 + c.rings * 1.2, roughness: .3}));
-      m.rotation.x = Math.PI / 2; const h = new THREE.Group(), o = new THREE.Group(); h.rotation.y = i * 2.1; h.add(m); o.rotation.x = tilt; o.add(h); g.add(o);
-    });
-    COILS.add(g); COIL.rings = g;
-  }
-  if (c.halo > 0) {
-    const g = new THREE.Group(), R0 = Math.min(W * .16, H * .9, .4) + .06;
-    const m = new THREE.Mesh(new THREE.TorusGeometry(R0, .014 + c.halo * .014, 16, 120), new THREE.MeshStandardMaterial({color: '#ffe7a3', emissive: '#ffc85a', emissiveIntensity: 1.2 + c.halo * 1.4, roughness: .2, metalness: .3}));
-    m.rotation.x = Math.PI / 2 - .3; g.add(m); g.position.y = H / 2 + .2; COILS.add(g); COIL.halo = g;
-  }
+  const V = S.fx.auraVar, N = clamp(Math.round(V.places) || 1, 1, 4); let nth = 0;
+  for (const [id] of COIL_LIST) if (c[id] > 0 && hasAura(id)) { nth++; for (let j = 0; j < N; j++) try {
+    const seed = V.seed[id] | 0;
+    const A = buildAura(id, c[id], {W, H, D: Dp, metalId: S.fx.auraMetal, logoCol: metalCol(), logoMat: S.mat, glowCol: S.fx.auraOwn ? S.fx.auraGlow : '', sideCol: S.obj.two ? S.obj.side : '', mask: logoMask}, {seed: j ? (seed * 31 + j * 7919) | 0 : seed, move: V.move[id], wild: V.wild, place: V.place, scale: V.scale, motion: V.motion});
+    if (!A) continue; const k = j ? id + ' ' + (j + 1) : id; A.slot = j; A.of = N; A.lag = nth * .137; COILS.add(A.group); COIL[k] = A.group; AURA[k] = A; AURA_EXT.x = Math.max(AURA_EXT.x, A.ext[0]); AURA_EXT.y = Math.max(AURA_EXT.y, A.ext[1]);
+  } catch (e) { console.error(e); } }
   tuneAura(COILS, S.fx.auraBright, S.fx.auraShine, S.fx.auraOwn ? S.fx.auraGlow : '');
   placeFloor(); DIRTY = true;
 }
 function animateCoils(p) {
   const n = cycles(1, true);
-  for (const k in AURA) AURA[k].update(OVR.freeze && AURA[k].still ? 0 : p, n, S.ex.dur);
-  if (COIL.rings) COIL.rings.children.forEach((o, i) => { o.children[0].rotation.y = i * 2.1 + TAU * n * p * (i % 2 ? -1 : 1); });
-  if (COIL.halo) { COIL.halo.position.y = LOGO_DIM.h / 2 + .2 + .04 * Math.sin(TAU * 2 * n * p); COIL.halo.rotation.y = TAU * n * p; }
+  for (const k in AURA) { const A = AURA[k];
+    if (A.of > 1) { /* several places in one video: each one grows out of the logo, stays a while and slips back in */
+      const e = Math.min(.45, .55 * A.of / S.ex.dur), x = fract(p + .5 / A.of + (A.lag % (1 / A.of)) * .6) * A.of - A.slot, s = x < 0 || x >= 1 ? 0 : Math.min(1, sstep(0, e, x), sstep(1, 1 - e, x));
+      A.group.visible = OVR.freeze || s > .02; A.group.scale.setScalar(Math.max(.001, s)); if (!A.group.visible) continue; }
+    A.update(OVR.freeze && A.still ? 0 : p, n, S.ex.dur); }
 }
 
-/* ================================================================ particles (deterministic, loop-safe) */
-const PART_LIST = [['snow', 'Snowfall'], ['bubbles', 'Bubbles'], ['rain', 'Rain'], ['sparks', 'Sparks'], ['dust', 'Dust'], ['fireflies', 'Fireflies']];
-const PDEF = {
-  snow: {n: 260, tex: 'soft', col: '#ffffff', add: false, size: [.035, .085], boost: 1},
-  bubbles: {n: 70, tex: 'bubble', col: '#dff4ff', add: false, size: [.08, .22], boost: 1},
-  rain: {n: 380, tex: 'streak', col: '#cfe2ff', add: false, size: [.12, .2], boost: 1},
-  sparks: {n: 180, tex: 'spark', col: '#ffb35c', add: true, size: [.03, .07], boost: 3},
-  dust: {n: 200, tex: 'soft', col: '#fff1d6', add: true, size: [.014, .032], boost: 1.6},
-  fireflies: {n: 46, tex: 'glow', col: '#d9ff6a', add: true, size: [.07, .15], boost: 3},
-};
-const SPRITES = {};
-function sprite(kind) {
-  if (SPRITES[kind]) return SPRITES[kind];
-  const c = canvas(64, 64), x = c.getContext('2d'), g = (r0, r1, stops) => { const gr = x.createRadialGradient(32, 32, r0, 32, 32, r1); stops.forEach(([o, col]) => gr.addColorStop(o, col)); return gr; };
-  if (kind === 'soft') { x.fillStyle = g(0, 32, [[0, 'rgba(255,255,255,1)'], [.4, 'rgba(255,255,255,.7)'], [1, 'rgba(255,255,255,0)']]); x.fillRect(0, 0, 64, 64); }
-  if (kind === 'glow') { x.fillStyle = g(0, 32, [[0, 'rgba(255,255,255,1)'], [.15, 'rgba(255,255,255,.9)'], [.4, 'rgba(255,255,255,.25)'], [1, 'rgba(255,255,255,0)']]); x.fillRect(0, 0, 64, 64); }
-  if (kind === 'spark') { x.fillStyle = g(0, 32, [[0, 'rgba(255,255,255,1)'], [.2, 'rgba(255,255,255,.8)'], [1, 'rgba(255,255,255,0)']]); x.fillRect(0, 0, 64, 64); x.fillStyle = 'rgba(255,255,255,.8)'; x.fillRect(30, 2, 4, 60); x.fillRect(2, 30, 60, 4); }
-  if (kind === 'streak') { const gr = x.createLinearGradient(0, 0, 0, 64); gr.addColorStop(0, 'rgba(255,255,255,0)'); gr.addColorStop(.7, 'rgba(255,255,255,.9)'); gr.addColorStop(1, 'rgba(255,255,255,0)'); x.fillStyle = gr; x.fillRect(30, 0, 3, 64); }
-  if (kind === 'bubble') { x.fillStyle = g(18, 31, [[0, 'rgba(255,255,255,0)'], [.7, 'rgba(255,255,255,.25)'], [.92, 'rgba(255,255,255,.9)'], [1, 'rgba(255,255,255,0)']]); x.fillRect(0, 0, 64, 64); x.fillStyle = 'rgba(255,255,255,.85)'; x.beginPath(); x.ellipse(22, 20, 7, 4, -.7, 0, TAU); x.fill(); }
-  const t = new THREE.CanvasTexture(c); return SPRITES[kind] = t;
-}
-const PARTS = [];
-function buildParticles() {
-  while (PARTS.length) { const p = PARTS.pop(); PART_GROUP.remove(p.pts); p.pts.geometry.dispose(); p.mat.dispose(); }
-  for (const [id] of PART_LIST) {
-    const amt = S.fx.parts[id]; if (!(amt > 0)) continue;
-    const d = PDEF[id], n = Math.round(d.n * (.35 + amt * .9)), r = rng(id.length * 977 + 3);
-    const geo = new THREE.BufferGeometry(), pos = new Float32Array(n * 3), size = new Float32Array(n), al = new Float32Array(n), rot = new Float32Array(n);
-    geo.setAttribute('position', new THREE.BufferAttribute(pos, 3)); geo.setAttribute('aSize', new THREE.BufferAttribute(size, 1)); geo.setAttribute('aAlpha', new THREE.BufferAttribute(al, 1)); geo.setAttribute('aRot', new THREE.BufferAttribute(rot, 1));
-    const seeds = Array.from({length: n}, () => [r(), r(), r(), r(), r(), r(), r()]);
-    const mat = new THREE.ShaderMaterial({transparent: true, depthWrite: false, blending: d.add ? THREE.AdditiveBlending : THREE.NormalBlending,
-      uniforms: {uMap: {value: sprite(d.tex)}, uColor: {value: new THREE.Color(d.col).multiplyScalar(d.boost)}, uPx: {value: 500}, uScale: {value: 1}},
-      vertexShader: 'attribute float aSize,aAlpha,aRot;uniform float uPx,uScale;varying float vA,vR;void main(){vec4 mv=modelViewMatrix*vec4(position,1.);gl_Position=projectionMatrix*mv;gl_PointSize=max(1.,aSize*uScale*uPx/-mv.z);vA=aAlpha;vR=aRot;}',
-      fragmentShader: 'uniform sampler2D uMap;uniform vec3 uColor;varying float vA,vR;void main(){vec2 c=gl_PointCoord-.5;float s=sin(vR),co=cos(vR);c=mat2(co,-s,s,co)*c;vec4 t=texture2D(uMap,c+.5);float a=t.a*vA;if(a<.004)discard;gl_FragColor=vec4(uColor*t.rgb,a);}'});
-    const pts = new THREE.Points(geo, mat); pts.frustumCulled = false; PART_GROUP.add(pts);
-    PARTS.push({id, n, seeds, pts, mat, pos, size, al, rot, geo, d});
-  }
-  setRenderSize(SIZE.w, SIZE.h, SIZE.ss);
+/* ================================================================ particles, weather and flying objects (weather.js) */
+const PARTS = [], FLY = [];
+function rebuildAir(list, group, names, amts, build, set) {
+  while (list.length) { const q = list.pop(); group.remove(q.group); q.dispose(); }
+  for (const [id] of names) if (amts[id] > 0) { const q = build(id, amts[id], set); group.add(q.group); list.push(q); }
   DIRTY = true;
 }
-function animateParticles(p) {
-  const asp = CAM.aspect, BX = 2.4 * Math.max(1, asp) + 1, Y0 = -2.9, BH = 5.8, W = LOGO_DIM.w, H = LOGO_DIM.h;
-  for (const P of PARTS) {
-    const {n, seeds, pos, size, al, rot, d, id} = P;
-    for (let i = 0; i < n; i++) {
-      const [r1, r2, r3, r4, r5, r6, r7] = seeds[i]; let x = 0, y = 0, z = 0, a = 1, s = lerp(d.size[0], d.size[1], r6), ro = 0;
-      if (id === 'snow') { const k = 1 + (r4 * 2 | 0), u = fract(r2 + k * p); y = Y0 + BH - u * BH; x = (r1 * 2 - 1) * BX + .15 * Math.sin(TAU * ((1 + (r5 * 2 | 0)) * p + r3)); z = lerp(-3, 2.2, r5); a = sstep(0, .06, u) * sstep(1, .9, u) * (.6 + .4 * r7); }
-      else if (id === 'bubbles') { const k = 1 + (r4 * 2 | 0), u = fract(r2 + k * p); y = Y0 + u * BH; x = (r1 * 2 - 1) * BX * .8 + .12 * Math.sin(TAU * (3 * p + r3)); z = lerp(-2.5, 1.8, r5); a = sstep(0, .08, u) * sstep(1, .85, u) * .9; s *= .8 + .4 * u; }
-      else if (id === 'rain') { const k = 6 + (r4 * 5 | 0), u = fract(r2 + k * p); y = Y0 + BH - u * BH; x = (r1 * 2 - 1) * BX + u * .25; z = lerp(-3, 2, r5); a = .55 * sstep(0, .05, u) * sstep(1, .95, u); ro = .06; }
-      else if (id === 'sparks') {
-        const k = 3 + (r4 * 3 | 0), u = fract(r2 + k * p), ox = (r1 * 2 - 1) * W * .5, oy = -H * .45 + r3 * H * .2, vx = (r5 - .5) * 2.2, vy = 1.2 + r6 * 1.8;
-        x = ox + vx * u; y = oy + vy * u - 1.6 * u * u; z = (r7 - .5) * 1.2 + (r3 - .5) * u; a = Math.pow(1 - u, 1.4) * sstep(0, .04, u); s *= 1 - u * .5;
-      } else if (id === 'dust') {
-        const m = 1 + (r4 * 2 | 0); x = (r1 * 2 - 1) * BX * .9 + .3 * Math.sin(TAU * (m * p + r3)); y = (r2 * 2 - 1) * 2.4 + .2 * Math.sin(TAU * (m * p + r5)); z = lerp(-2.5, 2, r7);
-        a = .35 + .55 * Math.pow(.5 + .5 * Math.sin(TAU * (2 * p + r6)), 2);
-      } else if (id === 'fireflies') {
-        const a1 = 1 + (r4 * 2 | 0), a2 = 1 + (r5 * 2 | 0); x = (W * .5 + .5 + r1 * 1.2) * Math.sin(TAU * (a1 * p + r1)); y = (H * .5 + .4 + r2 * .6) * Math.sin(TAU * (a2 * p + r2)); z = (1 + r3) * Math.cos(TAU * (a1 * p + r1));
-        a = .15 + .85 * Math.pow(Math.max(0, Math.sin(TAU * (3 * p + r6))), 3);
-      }
-      pos[i * 3] = x; pos[i * 3 + 1] = y; pos[i * 3 + 2] = z; size[i] = s; al[i] = a; rot[i] = ro;
-    }
-    P.geo.attributes.position.needsUpdate = P.geo.attributes.aSize.needsUpdate = P.geo.attributes.aAlpha.needsUpdate = P.geo.attributes.aRot.needsUpdate = true;
-  }
+const buildParticles = () => rebuildAir(PARTS, PART_GROUP, PART_LIST, S.fx.parts, buildParts, S.fx.partSet);
+const buildFlyers = () => rebuildAir(FLY, FLY_GROUP, FLY_LIST, S.fx.fly, buildFly, S.fx.flySet);
+/* 1 on a bright plain background: light effects then draw with more body, or they would not be seen */
+const _bc = new THREE.Color(), _bh = {};
+function bgLite() {
+  const b = S.bg; if (LED.sc || OVR.green || (b.type !== 'color' && b.type !== 'gradient')) return 0;
+  const L = h => { _bc.set(h).getHSL(_bh, THREE.SRGBColorSpace); return .3 * Math.pow(_bc.r, .45) + .59 * Math.pow(_bc.g, .45) + .11 * Math.pow(_bc.b, .45); };
+  return sstep(.6, .85, b.type === 'color' ? L(b.color) : (L(b.g1) + L(b.g2)) / 2);
 }
-
-/* ================================================================ flying objects (instanced) */
-const FLY_LIST = [['butterflies', 'Butterflies'], ['hearts', 'Hearts'], ['leaves', 'Leaves'], ['confetti', 'Confetti Rain'], ['stars', 'Stars']];
-const FLY = [];
-function wingTex() {
-  const c = canvas(128, 128), x = c.getContext('2d');
-  const g = x.createRadialGradient(10, 64, 4, 30, 64, 120); g.addColorStop(0, '#fff7d6'); g.addColorStop(.45, '#ffffff'); g.addColorStop(1, '#9a9a9a'); x.fillStyle = g;
-  x.beginPath(); x.moveTo(4, 60); x.bezierCurveTo(40, -10, 130, 0, 118, 52); x.bezierCurveTo(112, 66, 80, 64, 60, 64); x.bezierCurveTo(100, 70, 120, 118, 80, 122); x.bezierCurveTo(50, 126, 20, 90, 4, 68); x.closePath(); x.fill();
-  x.lineWidth = 4; x.strokeStyle = '#222'; x.stroke(); x.fillStyle = 'rgba(0,0,0,.6)'; x.beginPath(); x.arc(84, 34, 9, 0, TAU); x.fill();
-  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
-}
-function leafTex() {
-  const c = canvas(128, 128), x = c.getContext('2d'), g = x.createLinearGradient(0, 0, 128, 128); g.addColorStop(0, '#ffd166'); g.addColorStop(1, '#e4572e'); x.fillStyle = g;
-  x.beginPath(); x.moveTo(64, 4); x.bezierCurveTo(124, 40, 110, 100, 64, 124); x.bezierCurveTo(18, 100, 4, 40, 64, 4); x.fill(); x.strokeStyle = 'rgba(90,30,10,.6)'; x.lineWidth = 3; x.beginPath(); x.moveTo(64, 10); x.lineTo(64, 122); x.stroke();
-  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
-}
-function shapeGeo(kind) {
-  const s = new THREE.Shape();
-  if (kind === 'heart') { s.moveTo(0, -.5); s.bezierCurveTo(-.6, -.05, -.55, .45, -.25, .45); s.bezierCurveTo(-.08, .45, 0, .32, 0, .22); s.bezierCurveTo(0, .32, .08, .45, .25, .45); s.bezierCurveTo(.55, .45, .6, -.05, 0, -.5); }
-  else { for (let i = 0; i < 10; i++) { const r = i % 2 ? .22 : .5, a = Math.PI / 2 + i * Math.PI / 5; i ? s.lineTo(Math.cos(a) * r, Math.sin(a) * r) : s.moveTo(Math.cos(a) * r, Math.sin(a) * r); } s.closePath(); }
-  const g = new THREE.ExtrudeGeometry(s, {depth: .16, bevelEnabled: true, bevelThickness: .06, bevelSize: .05, bevelSegments: 4, curveSegments: 12}); g.center(); return g;
-}
-function buildFlyers() {
-  while (FLY.length) { const f = FLY.pop(); f.meshes.forEach(m => { FLY_GROUP.remove(m); m.geometry.dispose(); [].concat(m.material).forEach(x => { x.map && x.map.dispose(); x.dispose(); }); }); }
-  for (const [id] of FLY_LIST) {
-    const amt = S.fx.fly[id]; if (!(amt > 0)) continue;
-    const r = rng(id.length * 131 + 7), meshes = [];
-    let n = 0;
-    if (id === 'butterflies') {
-      n = Math.round(3 + amt * 10); const tex = wingTex(), g = new THREE.PlaneGeometry(1, 1); g.translate(.5, 0, 0); g.rotateX(-Math.PI / 2);
-      const pal = ['#ff7aa8', '#7ad8ff', '#ffd25a', '#b88cff', '#7dffb0', '#ff9a5c'];
-      for (let side = 0; side < 2; side++) { const m = new THREE.InstancedMesh(g, new THREE.MeshBasicMaterial({map: side ? tex : tex, alphaTest: .4, side: THREE.DoubleSide, transparent: false}), n); for (let i = 0; i < n; i++) m.setColorAt(i, new THREE.Color(pal[i % pal.length])); meshes.push(m); }
-    } else if (id === 'hearts') {
-      n = Math.round(5 + amt * 16); meshes.push(new THREE.InstancedMesh(shapeGeo('heart'), new THREE.MeshPhysicalMaterial({color: '#ff2f5f', roughness: .18, clearcoat: 1, sheen: .3, emissive: '#5a0010', emissiveIntensity: .4}), n));
-    } else if (id === 'leaves') {
-      n = Math.round(6 + amt * 22); const g = new THREE.PlaneGeometry(1, 1); meshes.push(new THREE.InstancedMesh(g, new THREE.MeshStandardMaterial({map: leafTex(), alphaTest: .4, side: THREE.DoubleSide, roughness: .7}), n));
-    } else if (id === 'confetti') {
-      n = Math.round(30 + amt * 120); const m = new THREE.InstancedMesh(new THREE.PlaneGeometry(.6, 1), new THREE.MeshStandardMaterial({side: THREE.DoubleSide, roughness: .35, metalness: .45}), n);
-      const pal = ['#ff4f6d', '#ffd23f', '#3ee0ff', '#7c5cff', '#4dff9a', '#ffffff', '#ff8a3d']; for (let i = 0; i < n; i++) m.setColorAt(i, new THREE.Color(pal[i % pal.length])); meshes.push(m);
-    } else if (id === 'stars') {
-      n = Math.round(5 + amt * 14); meshes.push(new THREE.InstancedMesh(shapeGeo('star'), new THREE.MeshPhysicalMaterial({color: '#ffd36b', metalness: 1, roughness: .18, emissive: '#ffb02e', emissiveIntensity: .35}), n));
-    }
-    meshes.forEach(m => { m.frustumCulled = false; FLY_GROUP.add(m); });
-    FLY.push({id, n, meshes, seeds: Array.from({length: n}, () => [r(), r(), r(), r(), r(), r(), r()])});
-  }
-  DIRTY = true;
-}
-const _d = new THREE.Object3D(), _m = new THREE.Matrix4(), _q = new THREE.Quaternion();
-function animateFlyers(p) {
-  const fs = S.fx.flySize, D = S.ex.dur, W = LOGO_DIM.w, H = LOGO_DIM.h, BX = 2.4 * Math.max(1, CAM.aspect) + 1;
-  for (const F of FLY) {
-    const {n, seeds, meshes, id} = F;
-    for (let i = 0; i < n; i++) {
-      const [r1, r2, r3, r4, r5, r6, r7] = seeds[i];
-      if (id === 'butterflies') {
-        const dir = r4 < .5 ? 1 : -1, th = TAU * (dir * p + r1), R0 = W * .5 + .5 + r2 * .7;
-        const x = Math.cos(th) * R0, z = Math.sin(th) * (R0 * .7), y = -H * .4 + r3 * (H + .6) + .18 * Math.sin(TAU * (2 * p + r5));
-        const flap = .25 + 1.05 * Math.abs(Math.sin(TAU * (Math.round(D * 5) * p + r6))), sc = (.16 + r7 * .08) * fs;
-        _d.position.set(x, y, z); _d.rotation.set(0, -th - (dir > 0 ? 0 : Math.PI), .15 * Math.sin(TAU * (2 * p + r3))); _d.scale.setScalar(sc); _d.updateMatrix();
-        for (let s = 0; s < 2; s++) { _m.makeRotationZ(s ? -flap : flap); if (!s) _m.premultiply(new THREE.Matrix4().makeScale(-1, 1, 1)); _m.premultiply(_d.matrix); meshes[s].setMatrixAt(i, _m); }
-      } else if (id === 'hearts' || id === 'stars') {
-        let x, y, z;
-        if (id === 'hearts') { const u = fract(r2 + p); y = -2.8 + u * 5.6; x = (r1 * 2 - 1) * BX * .85 + .25 * Math.sin(TAU * (2 * p + r3)); z = lerp(-2.4, 1.6, r5); const k = sstep(0, .12, u) * sstep(1, .85, u); _d.scale.setScalar((.18 + r6 * .12) * fs * Math.max(.001, k)); }
-        else { const th = TAU * (p * (r4 < .5 ? 1 : -1) + r1), R0 = W * .5 + .4 + r2 * .8; x = Math.cos(th) * R0; z = Math.sin(th) * R0 * .75; y = (r3 * 2 - 1) * (H * .5 + .5); _d.scale.setScalar((.12 + r6 * .1) * fs * (.7 + .3 * Math.sin(TAU * (3 * p + r7)))); }
-        _d.position.set(x, y, z); _d.rotation.set(.2 * Math.sin(TAU * (p + r4)), TAU * ((1 + (r7 * 2 | 0)) * p + r5), 0); _d.updateMatrix(); meshes[0].setMatrixAt(i, _d.matrix);
-      } else if (id === 'leaves' || id === 'confetti') {
-        const k = id === 'confetti' ? 1 + (r4 * 2 | 0) : 1, u = fract(r2 + k * p), y = 2.9 - u * 5.8, x = (r1 * 2 - 1) * BX + .3 * Math.sin(TAU * (2 * p + r3)), z = lerp(-2.6, 1.8, r5);
-        const sp = id === 'confetti' ? 3 + (r6 * 3 | 0) : 1 + (r6 * 2 | 0);
-        _d.position.set(x, y, z); _d.rotation.set(TAU * (sp * p + r3), TAU * (p + r7), TAU * ((sp - 1) * p + r4));
-        const sz = (id === 'confetti' ? .07 : .2 + r7 * .1) * fs; _d.scale.setScalar(sz * Math.max(.001, sstep(0, .05, u) * sstep(1, .95, u))); _d.updateMatrix(); meshes[0].setMatrixAt(i, _d.matrix);
-      }
-    }
-    meshes.forEach(m => m.instanceMatrix.needsUpdate = true);
-  }
+function animateAir(p) {
+  if (!PARTS.length && !FLY.length) return;
+  const e = {D: S.ex.dur, loop: S.ex.loop, W: LOGO_DIM.w, H: LOGO_DIM.h, Dp: Math.max(LOGO_DIM.d, .15), aspect: CAM.aspect, floor: FLOOR.y, dist: baseDist() / S.obj.zoom,
+    px: Math.round(SIZE.h * SIZE.ss) / (2 * Math.tan(THREE.MathUtils.degToRad(CAM.fov) / 2)), size: S.fx.flySize, beats: beats(), lite: bgLite()};
+  for (const q of PARTS) q.update(p, {...e, set: S.fx.partSet}); for (const q of FLY) q.update(p, e);
 }
 
 /* ================================================================ animation */
@@ -2567,7 +2440,8 @@ function applyTime(t) {
   if (LED.sc) LED.sc.update(p, S.led.motion);
   if (WALL_TEX) WALL_TEX.offset.x = -fract(segCycles(1, 1) * p);
   SCENE.environmentRotation.y = LED.sc ? 0 : .5 * Math.sin(TAU * segCycles(1, 1) * p);
-  animateSegs(p); animateSweep(p); animateCoils(p); animateParticles(p); animateFlyers(p);
+  animateSegs(p); animateSweep(p); animateCoils(p); 
+  animateAir(p);
   /* contact shadow follows the footprint and height */
   PIVOT.updateMatrixWorld(true);
   if (LOGO_MESH && SHADOW.visible) {
@@ -2765,6 +2639,26 @@ const H = {
 function toast(msg, ms = 2600) { const t = UI.toast; if (!t) return; t.textContent = msg; t.classList.add('on'); clearTimeout(toast.h); toast.h = setTimeout(() => t.classList.remove('on'), ms); }
 function busy(msg) { UI.busy.textContent = msg || ''; UI.busy.classList.toggle('on', !!msg); }
 
+/* shuffle controls for the coils and aura that are switched on */
+function varCard() {
+  const V = S.fx.auraVar, on = COIL_LIST.filter(([id]) => S.fx.coils[id] > 0);
+  return H.sub('Place and motion') + `<div class="l3row"><button type="button" class="l3btn sm acc" data-act="auraShuffle">${esc(T('Shuffle all'))}</button><button type="button" class="l3btn sm ghost" data-act="auraStd">${esc(T('Standard places'))}</button></div>` +
+    on.map(([id, l]) => `<div class="l3vr"><span>${esc(T(l))}</span><select data-vmove="${id}" aria-label="${esc(T(l) + ' ' + T('motion'))}">${AURA_MOVES.map(([v, n]) => `<option value="${v}"${(V.move[id] || 'auto') === v ? ' selected' : ''}>${esc(T(v === 'auto' && !V.seed[id] ? 'Standard' : n))}</option>`).join('')}</select><button type="button" class="l3btn sm" data-act="auraShuffle" data-id="${id}">${esc(T('Shuffle'))}</button></div>`).join('') +
+    `<div class="l3row l3tg2">${H.tg('fx.auraVar.place', 'Place')}${H.tg('fx.auraVar.scale', 'Size')}${H.tg('fx.auraVar.motion', 'Motion')}</div>` + H.sl('fx.auraVar.wild', 'How different', .1, 1, .01, 'pct') + H.sub('Places in one video') + H.seg('fx.auraVar.places', [[1, 'One'], [2, 'Two'], [3, 'Three'], [4, 'Four']]) + H.note('With two or more, every object moves to a new place during the video and the loop still closes.');
+}
+/* settings for the particles and flying objects that are switched on */
+function airCard(k, amounts) {
+  if (!amounts) return '';
+  const p = k === 'part', b = p ? 'fx.partSet.' : 'fx.flySet.', F = S.fx.flySet;
+  return H.sub('How many') + amounts + H.sub('Size') + H.sl(p ? b + 'size' : 'fx.flySize', 'Size', .3, 2.5, .05, 'pct') +
+    (p ? '' : H.sl(b + 'mix', 'Mix of small and big', 0, 1, .01, 'pct') + H.sub('Size effect') + H.chips(b + 'sizeFx', SIZE_FX) + (F.sizeFx !== 'steady' ? H.sl(b + 'sizeFxAmt', 'Size effect strength', 0, 1, .01, 'pct') : '')) +
+    H.sub('Motion') + (p ? '' : H.chips(b + 'mode', FLY_MODES)) + H.sl(b + 'speed', 'Speed', .25, 3, .05, 'x') + (p ? '' : H.sl(b + 'spin', 'Spin', 0, 3, .05, 'x')) + H.sl(b + 'wind', 'Wind (left or right)', -1, 1, .01, 'dec2') +
+    (p ? H.sub('Look') + H.sl(b + 'glow', 'Glow', .2, 2.5, .05, 'pct') + H.sl(b + 'blur', 'Focus blur', 0, 1.5, .01, 'pct') : H.sub('Look')) +
+    H.tg(b + 'own', 'Choose the colour') + (getP(S, b + 'own') ? `<div class="l3row">${H.col(b + 'color')}</div>` : '') +
+    `<div class="l3row" style="margin-top:12px"><button type="button" class="l3btn sm acc" data-act="airShuffle" data-id="${k}">${esc(T('Shuffle'))}</button><button type="button" class="l3btn sm ghost" data-act="airStd" data-id="${k}">${esc(T('Standard'))}</button></div>`;
+}
+const newSeed = () => 1 + Math.floor(Math.random() * 999999);
+function shuffleAura(id) { const V = S.fx.auraVar; snap(); if (!V.place && !V.scale && !V.motion) V.place = V.scale = V.motion = true; for (const [k] of COIL_LIST) if (id ? k === id : S.fx.coils[k] > 0) { V.seed[k] = newSeed(); if (V.motion) delete V.move[k]; } onChange('fx.auraVar'); renderPane(); }
 function shell() {
   ROOT.innerHTML = `
 <div class="l3top">
@@ -2947,9 +2841,9 @@ const PANES = {
   effect() {
     const fx = S.fx, act = (base, list, extra = '') => { const on = list.filter(([v]) => getP(S, base + '.' + v) > 0); return on.map(([v, l]) => H.sl(base + '.' + v, l, .05, 1, .01, 'pct')).join('') + extra; };
     return H.card('One-click looks', H.chips('fx.look', LOOKS) + (fx.look !== 'clean' ? H.sl('fx.lookAmt', 'Look strength', 0, 1, .01, 'pct') : '')) +
-      H.card('Coils and aura', AURA_GROUPS.map(([g, l]) => H.sub(g) + H.togs('fx.coils', l)).join('') + (act('fx.coils', COIL_LIST) ? H.sub('Size') + act('fx.coils', COIL_LIST) + H.sub('Brightness and glow') + H.sl('fx.auraBright', 'Brightness', .3, 2.5, .05, 'pct') + H.sl('fx.auraShine', 'Glow', 0, 1.5, .01, 'pct') + H.sub('Material') + H.chips('fx.auraMetal', AURA_METALS) + `<div style="margin-top:12px">${H.tg('fx.auraOwn', 'Choose the glow colour')}${fx.auraOwn ? `<div class="l3row">${H.col('fx.auraGlow')}</div>` : ''}</div>` : '') + H.note('You can choose more than one. They wrap or frame the logo and follow its animation. Bloom, looks, lighting and exposure work on them too, the same as on the logo. In the Blender export, wraps and lightning hold still and flames are left out.')) +
-      H.card('Particles and weather', H.togs('fx.parts', PART_LIST) + act('fx.parts', PART_LIST)) +
-      H.card('Flying objects', H.togs('fx.fly', FLY_LIST) + act('fx.fly', FLY_LIST) + H.sl('fx.flySize', 'Size effect', .3, 2.5, .05, 'pct')) +
+      H.card('Coils and aura', AURA_GROUPS.map(([g, l]) => H.sub(g) + H.togs('fx.coils', l)).join('') + (act('fx.coils', COIL_LIST) ? H.sub('Size') + act('fx.coils', COIL_LIST) + H.sub('Brightness and glow') + H.sl('fx.auraBright', 'Brightness', .3, 2.5, .05, 'pct') + H.sl('fx.auraShine', 'Glow', 0, 1.5, .01, 'pct') + varCard() + H.sub('Material') + H.chips('fx.auraMetal', AURA_METALS) + `<div style="margin-top:12px">${H.tg('fx.auraOwn', 'Choose the glow colour')}${fx.auraOwn ? `<div class="l3row">${H.col('fx.auraGlow')}</div>` : ''}</div>` : '') + H.note('You can choose more than one. They wrap or frame the logo and follow its animation. Bloom, looks, lighting and exposure work on them too, the same as on the logo. In the Blender export, wraps and lightning hold still and flames are left out.')) +
+      H.card('Particles and weather', PART_GROUPS.map(([g, l]) => H.sub(g) + H.togs('fx.parts', l)).join('') + airCard('part', act('fx.parts', PART_LIST))) +
+      H.card('Flying objects', FLY_GROUPS.map(([g, l]) => H.sub(g) + H.togs('fx.fly', l)).join('') + airCard('fly', act('fx.fly', FLY_LIST))) +
       H.card('Lighting', H.chips('fx.light', LIGHTS) + H.sl('fx.lightAmt', 'Light intensity', .2, 2, .01, 'pct')) +
       H.card('Colour grading', H.chips('fx.grade.preset', GRADES) + H.sl('fx.grade.exposure', 'Exposure', .3, 2, .01, 'pct') + H.sl('fx.grade.contrast', 'Contrast', -.6, .8, .01, 'dec2') + H.sl('fx.grade.saturation', 'Saturation', -1, 1, .01, 'dec2') +
         `<div class="l3row">${H.col('fx.grade.tint')}</div>` + H.sl('fx.grade.tintAmt', 'Tint', 0, 1, .01, 'pct')) +
@@ -3071,7 +2965,8 @@ function onChange(path) {
   else if (path === 'fx.light' || path === 'fx.lightAmt') schedule('light', 0);
   else if (path.startsWith('fx.coils') || path.startsWith('fx.aura')) schedule('coils', 90);
   else if (path.startsWith('fx.parts')) schedule('parts', 90);
-  else if (path.startsWith('fx.fly.')) schedule('fly', 90);
+  else if (path === 'fx.partSet' || path === 'fx.partSet.seed') schedule('parts', 60);
+  else if (path.startsWith('fx.fly.') || /^fx\.flySet(\.(own|color|seed))?$/.test(path)) schedule('fly', 90);
   else if (path === 'fx.fog') schedule('bg', 30);
   else if (top === 'text') schedule('text', 220);
   else if (path === 'ex.size' || path === 'ex.w' || path === 'ex.h') { if (S.ex.size !== 'custom') { const [w, h] = S.ex.size.split('x').map(Number); S.ex.w = w; S.ex.h = h; } schedule('size', 30); }
@@ -3148,7 +3043,7 @@ function applyPreset(id) {
     const m = pick(MATS); S.mat = {id: m.id, ...m.p}; S.obj.colorMode = r() < .6 ? 'original' : 'solid'; if (m.side) S.obj.color = m.base;
     S.anim.obj = pick(OBJ_ANIMS.flatMap(g => g[1]).map(a => a[0]).filter(a => a !== 'follow')); S.anim.cam = pick(CAM_ANIMS)[0];
     S.fx.light = pick(LIGHTS)[0]; S.fx.look = pick(LOOKS)[0]; S.fx.lookAmt = .5 + r() * .5; S.fx.bloom = .2 + r() * .5;
-    if (r() < .6) S.fx.parts[pick(PART_LIST)[0]] = .3 + r() * .5; if (r() < .35) S.fx.fly[pick(FLY_LIST)[0]] = .3 + r() * .5; if (r() < .3) S.fx.coils[pick(COIL_LIST)[0]] = .5 + r() * .4;
+    if (r() < .6) S.fx.parts[pick(PART_LIST)[0]] = .3 + r() * .5; if (r() < .35) S.fx.fly[pick(FLY_LIST)[0]] = .3 + r() * .5; if (r() < .3) { const k = pick(COIL_LIST)[0]; S.fx.coils[k] = .5 + r() * .4; if (r() < .7) S.fx.auraVar.seed[k] = newSeed(); }
     const hue = Math.floor(r() * 360); S.bg = {...S.bg, type: 'gradient', gType: r() < .5 ? 'radial' : 'linear', g1: hsl(hue, 30, 24), g2: hsl(hue + 30, 35, 6), reflect: r() < .5};
   } else {
     const P = PRESETS[id]; if (!P) return; merge(S, P.s);
@@ -3792,6 +3687,8 @@ function bind() {
       S.obj.color = a === 'ledBalloon' ? ({party: '#ffcf70', clouds: '#bfe9ff', spooky: '#ffb35c', trophy: '#f3f5f8', garden: '#ffd27a', stage: '#ffc6ec'}[S.led.id] || '#e9e3ff') : '#f3f5f8';
       S.obj.detail = .35; onChange('obj.shape'); onChange('mat.id'); toast(T(a === 'ledBalloon' ? 'Balloon letters' : 'Chrome letters'));
     }
+    else if (a === 'airShuffle' || a === 'airStd') { const k = d.id + 'Set'; snap(); if (a === 'airShuffle') S.fx[k].seed = newSeed(); else { S.fx[k] = {...(d.id === 'part' ? PART_SET : FLY_SET)}; if (d.id === 'fly') S.fx.flySize = 1; } onChange('fx.' + k); renderPane(); }
+    else if (a === 'auraShuffle') shuffleAura(d.id); else if (a === 'auraStd') { snap(); Object.assign(S.fx.auraVar, {seed: {}, move: {}, places: 1}); onChange('fx.auraVar'); renderPane(); }
     else if (a === 'matReset') { Object.assign(S.mat, matDef(S.mat.id).p); onChange('mat.rough'); renderPane(); }
     else if (a === 'kAdd') {
       const tr = (KSEL && KSEL.tr) || 'rotY', d2 = TRACKS.find(x => x[0] === tr), p = +(tNow / S.ex.dur).toFixed(3), ks = S.anim.custom.tracks[tr];
@@ -3815,6 +3712,7 @@ function bind() {
     onChange(p);
   });
   ROOT.addEventListener('change', e => {
+    if (e.target.dataset.vmove) { const V = S.fx.auraVar, k = e.target.dataset.vmove; snap(); if (e.target.value === 'auto') delete V.move[k]; else V.move[k] = e.target.value; onChange('fx.auraVar'); snapLater(); return; }
     const el = e.target;
     if (el.id === 'l3KE' && KSEL && KSEL.i != null) { S.anim.custom.tracks[KSEL.tr][KSEL.i].e = el.value; DIRTY = true; saveLater(); snapLater(); return; }
     if (el.dataset && el.dataset.set) { snapLater(); if (el.type === 'checkbox') { if (el.dataset.set.startsWith('text.')) renderSrc(); else renderPane(); } if (el.dataset.set === 'text.outline') renderSrc(); }

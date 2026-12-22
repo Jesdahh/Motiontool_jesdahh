@@ -41,11 +41,40 @@ function makePath(fn, out, N = 1000, smooth = 7) {
 }
 /* wraps round the name from left to right and back, so it crosses the front in loose X shapes and never cuts through the letters */
 function wrapPath(c, m, turns, sag = 0, ph = 0) {
+  if (c.v && c.v.path) return variedPath(c, m);
   const X = c.W / 2 + m * .6, K = Math.max(1, turns || clamp(Math.round(c.W / c.H * .95), 2, 5)), pw = v => Math.sign(v) * Math.pow(Math.abs(v), .55);
   return makePath(t => {
     const th = TAU * K * t + ph, C = Math.cos(th), Sn = Math.sin(th), mm = m * (1.25 + .45 * Math.sin(TAU * t));
     return V3(-X * Math.asin(.95 * Math.cos(TAU * t)) / Math.asin(.95), pw(C) * (c.H / 2 + mm) - sag * (1 - Math.abs(C)), pw(Sn) * (c.D / 2 + mm));
   }, p => V3(0, p.y / Math.pow(c.H / 2 + m, 2) * .15, p.z / Math.pow(c.D / 2 + m, 2)).add(V3(0, 1e-4, 1e-4)));
+}
+
+/* ---------------------------------------------------------------- shuffle: other places, sizes and motions */
+export const AURA_MOVES = [['auto', 'Shuffled'], ['flow', 'Normal'], ['reverse', 'Reverse'], ['rock', 'Back and forth'], ['surge', 'Stop and go'], ['fast', 'Fast'], ['still', 'Hold still']];
+const WRAPS = ['chain', 'cuban', 'snake', 'thorns', 'barbed'], KINDS = ['wrap', 'frame', 'orbit', 'sash', 'side', 'wave'];
+/* everything that differs from the standard pose, drawn from one number, so the same number always gives the same look */
+function makeVar(id, o) {
+  const sd = o.seed | 0, mv = o.move && o.move !== 'auto' ? o.move : ''; if (!sd && !mv) return null;
+  let h = 2166136261; for (const ch of id) h = Math.imul(h ^ ch.charCodeAt(0), 16777619);
+  const r = rnd((h ^ Math.imul(sd, 2654435761)) >>> 0), pick = a => a[Math.floor(r() * a.length) % a.length], w = clamp(o.wild ?? .7, .1, 1), v = {r, w, k: 1, warp: 'flow', outer: 'none', ph: 0, size: 1};
+  const kind = pick(KINDS), size = 1 + (r() - .42) * .75 * w, k = pick([1, 1, 2]), warp = pick(['flow', 'reverse', 'flow', 'reverse', 'surge', 'rock']), outer = r(), ph = r();
+  if (sd && o.place !== false) { v.place = true; if (WRAPS.includes(id)) v.path = w < .3 ? 'wrap' : kind; }
+  if (sd && o.scale !== false) v.size = size;
+  if (sd && o.motion !== false) { v.motion = true; v.k = k; v.warp = warp; v.ph = ph; v.amp = 1 + (r() - .4) * 1.1 * w; v.outer = outer < .4 ? 'none' : outer < .62 ? 'breathe' : outer < .82 ? 'bob' : 'sway'; if (WRAPS.includes(id) && v.outer !== 'none') v.outer = 'breathe'; if (['flames', 'lightning'].includes(id)) { v.warp = 'flow'; v.outer = 'none'; v.k = 1; } }
+  if (mv) { v.k = mv === 'fast' ? 3 : 1; v.warp = ['fast', 'flow'].includes(mv) ? 'flow' : mv; if (mv === 'still') v.outer = 'none'; if (['flames', 'lightning'].includes(id)) v.k = mv === 'fast' ? 2 : 1; }
+  return v;
+}
+/* other routes round the logo. Every one of them stays outside the box the letters fill */
+function variedPath(c, m) {
+  const v = c.v, r = v.r, w = v.w, hx = c.W / 2, hy = c.H / 2, hz = c.D / 2, X = hx + m * 1.6, Y = hy + m * 1.25, Z = hz + m * 1.25, pw = (q, e) => Math.sign(q) * Math.pow(Math.abs(q), e), ph = r() * TAU, sg = r() < .5 ? -1 : 1, a = r(), b = r(); let fn;
+  if (v.path === 'frame') { const n = a < .5 ? 1 : 2, g = m * 1.3 + (.04 + .16 * b) * w, za = Math.min(hz + m, .3), kz = 2 + (b * 3 | 0); fn = t => { const th = TAU * n * t, e = g + (n > 1 ? m * 1.25 * (1 + Math.cos(TAU * t)) : 0); return V3((hx + e) * pw(Math.cos(th), .42), (hy + e) * pw(Math.sin(th), .42), za * Math.sin(kz * TAU * t + ph)); }; }
+  else if (v.path === 'orbit') { const n = 2 + (a * 2 | 0), A = hx + .28 + .15 * b * w, Rz = Math.max(hz + m * 2, A * .62), T = Math.asin(Math.min(.84, (hy + m * 1.6) / Rz)); fn = t => { const th = TAU * n * t + ph, q = T * Math.cos(TAU * t + a * 6), s = Math.sin(th) * Rz; return V3(A * Math.cos(th), s * Math.sin(q) * sg, s * Math.cos(q)); }; }
+  else if (v.path === 'sash') { const n = 2 + (a * 3 | 0), sp = Math.min(c.W * .16, m * 1.5 * n) * (n > 1 ? 1 : 0), lean = Math.min(X, Math.max(hy * .8, X * (.35 + .6 * b))); fn = t => { const th = TAU * n * t, C = Math.cos(th); return V3(lean * C + sp * Math.cos(TAU * t), -sg * (Y + m * .5) * C, Z * pw(Math.sin(th), .36)); }; }
+  else if (v.path === 'side') { const n = 2 + (a * 2 | 0), cx = sg * hx * (.5 + .2 * b), xr = Math.max(m * 2 * n, hx * .34); fn = t => { const th = TAU * n * t + ph; return V3(cx + xr * Math.cos(TAU * t), pw(Math.cos(th), .5) * (Y + m * .4 * Math.sin(TAU * t)), pw(Math.sin(th), .5) * (Z + m * .5 * Math.sin(TAU * t))); }; }
+  else if (v.path === 'wave') { const n = 2 + (a * 2 | 0); fn = t => { const th = TAU * t; return V3(sg * X * Math.sin(th), Y * (.55 + .5 * b) * Math.sin(n * th + (n % 2 ? 0 : Math.PI / 2 * (b > .5 ? 1 : 0))), Z * pw(Math.cos(th), .3)); }; }
+  else { const K = clamp(Math.round(c.W / c.H * (.5 + 1.1 * a)), 1, 6); fn = t => { const th = TAU * K * t + ph, C = Math.cos(th), S = Math.sin(th), mm = m * (1.25 + .45 * Math.sin(TAU * t)); return V3(-sg * X * Math.asin(.95 * Math.cos(TAU * t)) / Math.asin(.95), pw(C, .55) * (hy + mm) - c.H * .08 * b * (1 - Math.abs(C)), pw(S, .55) * (hz + mm)); }; }
+  let bx = 0, by = 0; for (let i = 0; i < 200; i++) { const p = fn(i / 200); bx = Math.max(bx, Math.abs(p.x)); by = Math.max(by, Math.abs(p.y)); } v.ext = [bx + m, by + m];
+  return makePath(fn, p => V3(p.x / (X * X) * (v.path === 'frame' || v.path === 'side' ? 1 : .15), p.y / (Y * Y) * (v.path === 'frame' ? 1 : .3), p.z / (Z * Z)).add(V3(0, 1e-4, 1e-4)));
 }
 
 /* ---------------------------------------------------------------- shapes */
@@ -152,7 +181,8 @@ const B = {
   cuban(c, a) {
     /* a heavy necklace: hangs in front of the logo and closes behind it */
     const s = c.S * (.8 + a * .7), w = .026 * s, r = .052 * s, half = .03 * s, X = c.W / 2 + .16 * s, drop = c.H / 2 + .2 * s + c.W * .07, Z = c.D / 2 + .16 * s;
-    const P = makePath(t => { const th = TAU * t, x = Math.sin(th), f = Math.cos(th); return V3(X * x, f > 0 ? -drop * Math.pow(f, .62) + c.H * .22 * (1 - f) : c.H * .22 + .12 * s * -f, Z * Math.sign(f) * Math.pow(Math.abs(f), .6)); }, p => V3(p.x * .25, p.y * .6 - .1, p.z * 3 + 1e-3));
+    const v = c.v, neck = !v || !v.path || v.path === 'wrap' || v.path === 'orbit', lo = v && v.place ? .72 + .55 * v.r() : 1, dy = drop * lo; if (v && neck) v.ext = [X + r, Math.max(dy, c.H / 2) + r * 1.5];
+    const P = !neck ? variedPath(c, r * .7 + w * 1.4) : makePath(t => { const th = TAU * t, x = Math.sin(th), f = Math.cos(th); return V3(X * x, f > 0 ? -dy * Math.pow(f, .62) + c.H * .22 * (1 - f) : c.H * .22 + .12 * s * -f, Z * Math.sign(f) * Math.pow(Math.abs(f), .6)); }, p => V3(p.x * .25, p.y * .6 - .1, p.z * 3 + 1e-3));
     const pitch = (half + r) * 1.02, n = Math.round(P.len / pitch), im = new THREE.InstancedMesh(linkGeo(half, r, w, 1.5, 40, 12), c.metal('gold'), n), F = {p: V3(), t: V3(), n: V3(), b: V3()}, x = V3(), y = V3(), z = V3(), ca = Math.cos(.62), sa = Math.sin(.62);
     const set = q => { for (let i = 0; i < n; i++) { P.at((i + q * Math.max(1, Math.round(n / 14))) / n, F); /* every link leans the same way and lies across its neighbour */ x.copy(F.t).multiplyScalar(ca).addScaledVector(F.n, sa * .62).addScaledVector(F.b, sa * .5).normalize(); z.copy(F.n).addScaledVector(x, -F.n.dot(x)).normalize(); y.crossVectors(z, x); place(im, i, F.p, x, y, z); } im.instanceMatrix.needsUpdate = true; im.boundingSphere = null; };
     set(0); return {o: im, update: (p, k) => set(fract(p * k)), still: 1, ext: [X + r, drop + r * 1.5]};
@@ -238,8 +268,9 @@ const B = {
   ribbon(c, a) {
     /* two streams of liquid metal that circle the logo, thick and thin, with drops breaking off */
     const g = new THREE.Group(), s = c.S * (.7 + a * .7), mt = c.metal('silver', .04), R0 = Math.max(c.W, c.H * 1.4) * .5 + .14, U = [];
-    for (let k = 0; k < 2; k++) {
-      const til = Math.asin(Math.min(.9, (c.H / 2 + .1 * s) / R0)) * (k ? -1 : 1), Rr = R0 * (1 + k * .07), Rz = Math.max(c.D / 2 + .5, R0 * .62), e = new THREE.Euler(til * R0 / Rz * .82, 0, k ? -.07 : .07), arc = .74, T = new LiveTube(190, 18);
+    const v = c.v, vp = v && v.place, NS = vp ? 1 + (v.r() * 3 | 0) : 2, lean = vp ? (v.r() - .5) * .7 * v.w : 0;
+    for (let k = 0; k < NS; k++) {
+      const til = Math.asin(Math.min(.9, (c.H / 2 + .1 * s) / R0)) * (k ? -1 : 1), Rr = R0 * (1 + k * .07), Rz = Math.max(c.D / 2 + .5, R0 * .62), e = new THREE.Euler(til * R0 / Rz * .82, 0, (k ? -.07 : .07) + lean), arc = vp ? .45 + .42 * v.r() : .74, T = new LiveTube(190, 18);
       T.len = Rr * TAU * arc; const me = new THREE.Mesh(T.geo, mt); me.frustumCulled = false; g.add(me);
       const at = u => V3(Math.cos(TAU * u) * Rr, .05 * s * Math.sin(TAU * 3 * u + k), Math.sin(TAU * u) * Rz).applyEuler(e), drops = [0, 1, 2, 3].map(i => { const d = new THREE.Mesh(new THREE.SphereGeometry(1, 22, 16), mt); g.add(d); return [d, i]; });
       U.push((q, p) => {
@@ -249,21 +280,22 @@ const B = {
         for (const [d, i] of drops) { d.position.copy(at(o0 + dir * (.018 + .03 * i + .006 * Math.sin(TAU * (p + i * .3))))); d.scale.setScalar(.042 * s * Math.pow(.74, i) * (1 + .15 * Math.sin(TAU * (2 * p + i * .4)))); }
       });
     }
-    const set = (q, p) => U.forEach(f => f(q, p)); set(0, 0); return {o: g, update: (p, k) => set(fract(p * k), p), still: 1, ext: [R0 * 1.09, c.H / 2 + .22 * s]};
+    const set = (q, p) => U.forEach(f => f(q, p)); set(0, 0); return {o: g, update: (p, k) => set(fract(p * k), p), still: 1, ext: [R0 * (vp ? 1 + .07 * NS : 1.09), c.H / 2 + .22 * s + Math.abs(Math.sin(lean)) * R0 * .7]};
   },
   wings(c, a) {
     /* three rows of blade feathers on a bent arm; the tips follow a little later than the shoulder */
     const g = new THREE.Group(), mt = c.metal('silver'), sp = c.S * (.85 + a * .75) * clamp(c.H * 1.3, .85, 1.5) * clamp(.3 + c.W * .6, .5, 1), F = [];
     const feather = bladeGeo(1, u => .085 * Math.pow(Math.sin(Math.PI * Math.pow(clamp(u * .97 + .015, 0, 1), .62)), .7) + .001, u => .024 * (1 - u * .7), u => -.2 * u * u, u => .05 * u * u, 22);
     const bone = pts => new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 40, .03, 12);
-    for (const sd of [-1, 1]) {
-      const root = new THREE.Group(), w = new THREE.Group(); root.position.set(sd * c.W * .4, -c.H * .06, -c.D / 2 - .04); root.scale.set(sd * sp, sp, sp); root.add(w);
+    const v = c.v, vp = v && v.place, pose = vp ? v.r() * 4 | 0 : 0, two = vp && pose === 3, ry = vp ? [.05, .1, .45, .2][pose] * v.w + (v.r() - .5) * .2 * v.w : 0, rz = vp ? [.5, -.5, -1.05, .2][pose] * v.w + (v.r() - .5) * .3 * v.w : 0, sx = vp ? .3 + .2 * v.r() : .4, am = v && v.motion ? v.amp : 1;
+    for (const [sd, lv] of two ? [[-1, 0], [1, 0], [-1, 1], [1, 1]] : [[-1, 0], [1, 0]]) {
+      const root = new THREE.Group(), w = new THREE.Group(), q = lv ? .66 : 1; root.position.set(sd * c.W * sx, -c.H * .06 + c.H * ry - lv * c.H * .3, -c.D / 2 - .04 - lv * .05); root.scale.set(sd * sp * q, sp * q, sp * q); root.rotation.z = sd * (rz - lv * .55); root.add(w);
       const arm = [V3(-.1, -.08, 0), V3(.16, .42, .01), V3(.46, .72, .02), V3(.84, .84, 0)], cv = new THREE.CatmullRomCurve3(arm); w.add(new THREE.Mesh(bone(arm), mt));
       for (const q of [[.0, .042], [.33, .05], [.66, .046], [1, .034]]) { const b = new THREE.Mesh(new THREE.SphereGeometry(q[1], 16, 12), mt); b.position.copy(cv.getPoint(q[0])); w.add(b); }
       [[13, .95, 0, -1.75, .42], [12, .66, .03, -1.78, .28], [10, .4, .055, -1.75, .2]].forEach(([n, len, dz, a0, a1], row) => { for (let i = 0; i < n; i++) { const u = (i + .5) / n, me = new THREE.Mesh(feather, mt); me.position.copy(cv.getPoint(.05 + u * .95)); me.position.z += dz - i * .0035; const l = len * (.62 + .5 * u); me.scale.set(l, 1.15 + .3 * len + (row ? .3 : 0), 1); me.userData = {a: lerp(a0, a1, Math.pow(u, 1.25)), u, row}; w.add(me); F.push(me); } });
       g.add(root); root.userData.w = w; root.userData.sd = sd;
     }
-    return {o: g, update: (p, k) => { const n = 2 * k; g.children.forEach(r => { const f = Math.sin(TAU * n * p); r.userData.w.rotation.set(.05 * f, -.3 - .24 * f, .1 * f - .04); }); F.forEach(m => { const d = Math.sin(TAU * (n * p - .06 - m.userData.u * .13)); m.rotation.set(.12 * m.userData.row, 0, m.userData.a + .11 * d * (.4 + m.userData.u)); }); }, ext: [c.W * .4 + sp * 1.68, Math.max(sp * 1.36, c.H / 2)]};
+    return {o: g, update: (p, k) => { const n = 2 * k; g.children.forEach(r => { const f = Math.sin(TAU * n * p); r.userData.w.rotation.set(.05 * f * am, -.3 - .24 * f * Math.min(am, 1.5), .1 * f * am - .04); }); F.forEach(m => { const d = Math.sin(TAU * (n * p - .06 - m.userData.u * .13)); m.rotation.set(.12 * m.userData.row, 0, m.userData.a + .11 * am * d * (.4 + m.userData.u)); }); }, ext: vp ? [c.W * sx + sp * (rz < -.2 ? 1.98 : 1.76), Math.max(sp * (1.36 + Math.max(0, rz) * .9) + Math.abs(ry) * c.H, c.H / 2)] : [c.W * .4 + sp * 1.68, Math.max(sp * 1.36, c.H / 2)]};
   },
   swords(c, a) {
     const g = new THREE.Group(), s = c.S * (.8 + a * .5), up = c.H + .95 * s, wd = clamp(c.W * .82, up * .75, up * 2), len = Math.hypot(up, wd), st = c.metal('silver', .08), hi = c.metalId === 'auto' ? c.metal('gold') : st, grip = new THREE.MeshPhysicalMaterial({color: '#2a1512', roughness: .55, clearcoat: .3}), gem = new THREE.MeshPhysicalMaterial({color: c.glow('#d0142c'), emissive: c.glow('#d0142c'), emissiveIntensity: .7, roughness: .05, clearcoat: 1}), w = .066 * s;
@@ -277,7 +309,13 @@ const B = {
       h.position.x = -(bl - gl) * .5; o.add(h); o.position.set(0, .06 * s, -c.D / 2 - .06 * s - i * .075 * s); o.userData.sd = sd; g.add(o);
     });
     /* flatter for wide names, so hilts and tips both show */
-    const an = Math.atan2(up, wd);
+    const an = Math.atan2(up, wd), v = c.v;
+    if (v && v.place) {
+      const kind = ['cross', 'up', 'sides', 'spin', 'level', 'wide'][v.r() * 6 | 0], am = v.motion ? v.amp : 1, x0 = c.W / 2 + .12 * s, tip = v.r() < .5 ? 1 : -1, a2 = an * (.62 + .5 * v.r()), L2 = len * .56, y0 = c.H / 2 + .1 * s;
+      const pose = {cross: (d, h) => [0, .06 * s, -Math.PI / 2 + d * (Math.PI / 2 - a2 + .13 * h)], up: (d, h) => [0, .02 * s, Math.PI / 2 + d * (Math.PI / 2 - an + .13 * h)], sides: (d, h) => [d * (x0 + .05 * s * h), 0, tip * Math.PI / 2 + d * .05 * h], spin: (d, h, u) => [0, 0, u + (d > 0 ? 0 : Math.PI / 2)], level: (d, h) => [0, d * (y0 + .04 * s * h), d > 0 ? 0 : Math.PI], wide: (d, h) => [d * c.W * .3, .04 * s, -Math.PI / 2 * tip + d * tip * (.32 + .16 * h)]}[kind];
+      const ex = {cross: [Math.cos(a2) * L2, Math.sin(a2 + .13) * L2 + .06], up: [Math.cos(an) * L2, Math.sin(an + .13) * L2 + .06], sides: [x0 + .22 * s, L2], spin: [L2, L2], level: [L2, y0 + .24 * s], wide: [c.W * .3 + L2 * .5, L2]}[kind];
+      return {o: g, update: (p, k) => { const u = fract(p * 2 * k), h = am * (u < .3 ? sstep(0, .3, u) : u < .36 ? 1 - (u - .3) / .06 : -.12 * Math.exp(-(u - .36) * 14) * Math.cos((u - .36) * 60)); g.children.forEach(o => { const [x, y, q] = pose(o.userData.sd, h, TAU * p * k); o.position.x = x; o.position.y = y; o.rotation.z = q; }); }, ext: [Math.max(c.W / 2, ex[0]), Math.max(c.H / 2, ex[1])]};
+    }
     return {o: g, update: (p, k) => { const u = fract(p * 2 * k), hit = u < .3 ? sstep(0, .3, u) : u < .36 ? 1 - (u - .3) / .06 : -.12 * Math.exp(-(u - .36) * 14) * Math.cos((u - .36) * 60); g.children.forEach(o => { o.rotation.z = -Math.PI / 2 + o.userData.sd * (Math.PI / 2 - an + .13 * hit); }); g.position.y = .012 * Math.sin(TAU * k * p); }, ext: [Math.max(c.W / 2, Math.cos(an) * len * .56), Math.sin(an + .13) * len * .54 + .06]};
   },
   crown(c, a) {
@@ -289,11 +327,15 @@ const B = {
     for (let i = 0; i < P; i++) { const u = i / P, an = TAU * u, r = rr(u, 1), b = new THREE.Mesh(ball, gold); b.position.set(Math.cos(an) * r, hgt * 1.05, Math.sin(an) * r); g.add(b); }
     for (let i = 0; i < P * 2; i++) { const an = TAU * i / (P * 2), r = rr(0, .16) + R * .015, e = new THREE.Mesh(i % 2 ? bead : oct, i % 2 ? gold : gm[(i / 2) % gm.length]); e.position.set(Math.cos(an) * r, hgt * .16, Math.sin(an) * r); if (!(i % 2)) e.scale.set(1, 1.15, 1); g.add(e); if (!(i % 2)) { const f = new THREE.Mesh(new THREE.TorusGeometry(R * .13, R * .024, 8, 24), gold); f.position.copy(e.position).multiplyScalar(1); f.lookAt(e.position.x * 3, e.position.y, e.position.z * 3); f.scale.y = 1.15; g.add(f); } }
     const velvet = new THREE.Mesh(new THREE.SphereGeometry(R * .93, 32, 16, 0, TAU, 0, Math.PI / 2), new THREE.MeshPhysicalMaterial({color: c.metalId === 'auto' ? '#6b0f22' : '#141417', roughness: .85, sheen: 1, sheenColor: new THREE.Color('#ff8095'), sheenRoughness: .5})); velvet.scale.y = .72; velvet.position.y = hgt * .05; g.add(velvet);
-    const o = new THREE.Group(), y0 = c.H / 2 + .07; g.rotation.y = .2; o.add(g); o.position.y = y0; return {o, update: (p, k) => { g.rotation.y = TAU * k * p; o.position.y = y0 + .035 * (1 + Math.sin(TAU * 2 * k * p)); o.rotation.set(.2, 0, -.07 + .03 * Math.sin(TAU * k * p)); }, ext: [c.W / 2, y0 + hgt * 1.25 + .07]};
+    const o = new THREE.Group(), y0 = c.H / 2 + .07, v = c.v; g.rotation.y = .2; o.add(g); o.position.y = y0;
+    if (v && v.place) { const sd = v.r() < .5 ? -1 : 1, at = v.r(), x = at < .25 ? 0 : sd * c.W * (.2 + .24 * v.r()), tl = at < .25 ? (v.r() - .5) * .3 : -sd * (.14 + .42 * v.r() * v.w), sz = .8 + .7 * v.r() * v.w, am = v.motion ? v.amp : 1, full = !v.motion || v.r() < .55, yb = c.H / 2 + .05 + Math.abs(Math.sin(tl)) * R * sz * .8; o.scale.setScalar(sz);
+      return {o, update: (p, k) => { g.rotation.y = full ? TAU * k * p : .2 + .7 * Math.sin(TAU * k * p); o.position.set(x, yb + .035 * am * (1 + Math.sin(TAU * 2 * k * p)), 0); o.rotation.set(.2, 0, tl + .05 * am * Math.sin(TAU * k * p)); }, ext: [Math.max(c.W / 2, Math.abs(x) + R * sz * 1.4), yb + hgt * sz * 1.25 + .1]}; }
+    return {o, update: (p, k) => { g.rotation.y = TAU * k * p; o.position.y = y0 + .035 * (1 + Math.sin(TAU * 2 * k * p)); o.rotation.set(.2, 0, -.07 + .03 * Math.sin(TAU * k * p)); }, ext: [c.W / 2, y0 + hgt * 1.25 + .07]};
   },
   fangs(c, a) {
+    if (c.v && c.v.place && !c.v.turned) { c.v.turned = true; c.v.sd = 3 + (c.v.r() * 90 | 0); c.v.gap = 1 + c.v.r() * 1.1 * c.v.w; if (c.v.r() < .45) { const A = B.fangs({...c, W: c.H, H: c.W}, a), o = new THREE.Group(); A.o.rotation.z = Math.PI / 2; o.add(A.o); return {...A, o, ext: [A.ext[1], A.ext[0]]}; } }
     /* a metal jaw that frames the logo and bites */
-    const g = new THREE.Group(), mt = c.metal('silver'), s = c.S * (.8 + a * .6), rx = c.W / 2 + .2 * s, ry = c.H / 2 + .33 * s, R = rnd(3), parts = {t: [], b: []};
+    const g = new THREE.Group(), mt = c.metal('silver'), s = c.S * (.8 + a * .6), rx = c.W / 2 + .2 * s, ry = c.H / 2 + .33 * s, R = rnd(c.v && c.v.sd || 3), gp = c.v && c.v.gap || 1, parts = {t: [], b: []};
     const tooth = (l, w) => surf((u, v) => { const q = v * TAU, k = Math.pow(1 - u, .62), pinch = 1 + .16 * Math.sin(Math.PI * clamp(u * 2.4, 0, 1)); return V3(Math.sin(q) * w * k * pinch, u * l, Math.cos(q) * w * .72 * k * pinch + .16 * l * u * u); }, 16, 16, false);
     for (const [id, sg] of [['t', 1], ['b', -1]]) {
       const n = clamp(Math.round(rx * 2 / (.16 * s)), 9, 19) | 1, j = new THREE.Group(), pt = []; let gm = [];
@@ -303,14 +345,14 @@ const B = {
       for (let i = 0; i < n; i++) { const u = (i + .5) / n, m = Math.abs(i - (n - 1) / 2), can = Math.abs(m - Math.round(n * .22)) < .5, l = (can ? .31 : .16 + .04 * R()) * s * (m > n * .4 ? .75 : 1), p = cv.getPointAt(u), t = tooth(l, (can ? .078 : .064) * s), d = V3(-p.x / rx * .5, -sg, 0).normalize(); t.applyMatrix4(new THREE.Matrix4().makeBasis(V3(-d.y * -sg, d.x * -sg, 0).multiplyScalar(1), d, V3(0, 0, -1).multiplyScalar(-1))); t.translate(p.x + d.x * .02, p.y + d.y * .02, p.z); gm.push(t); }
       gm = gm.map(q => { const o = q.toNonIndexed(); q.dispose(); return o; }); const all = mergeGeometries(gm), me = new THREE.Mesh(all, mt.clone()); me.material.side = THREE.DoubleSide; j.add(me); j.userData.sg = sg; g.add(j); parts[id] = j;
     }
-    return {o: g, update: (p, k) => { const u = fract(p * 2 * k), open = u < .55 ? sstep(0, .55, u) : u < .64 ? 1 - Math.pow((u - .55) / .09, 2) : .1 * Math.exp(-(u - .64) * 16) * Math.abs(Math.cos((u - .64) * 40)); g.children.forEach(j => { j.position.y = j.userData.sg * .12 * s * open; j.rotation.x = j.userData.sg * -.12 * open; }); }, ext: [rx + .06 * s, ry + .2 * s]};
+    return {o: g, update: (p, k) => { const u = fract(p * 2 * k), open = u < .55 ? sstep(0, .55, u) : u < .64 ? 1 - Math.pow((u - .55) / .09, 2) : .1 * Math.exp(-(u - .64) * 16) * Math.abs(Math.cos((u - .64) * 40)); g.children.forEach(j => { j.position.y = j.userData.sg * .12 * s * gp * open; j.rotation.x = j.userData.sg * -.12 * open; }); }, ext: [rx + .06 * s, ry + .08 * s + .12 * s * gp]};
   },
   spikes(c, a) {
     /* curved blades that grow out from behind the logo, mirrored left and right like a tribal tattoo */
-    const g = new THREE.Group(), mt = c.metal('silver', .14), s = c.S * (.65 + a * .7), R = rnd(11), all = []; let ex = 0, ey = 0;
-    const row = clamp(Math.round(c.W / c.H * 1.6), 3, 7);
+    const g = new THREE.Group(), mt = c.metal('silver', .14), v = c.v, vp = v && v.place, s = c.S * (.65 + a * .7), R = rnd(vp ? 11 + (v.r() * 9999 | 0) : 11), all = []; let ex = 0, ey = 0;
+    const row = clamp(Math.round(c.W / c.H * 1.6) + (vp ? Math.round((v.r() - .4) * 4) : 0), 3, 8), lw = vp ? .5 + v.r() * 1.1 : 1, tw = vp ? (v.r() - .5) * .9 * v.w : 0, big = vp ? v.r() : 0, am = v && v.motion ? v.amp : 1, wh = vp ? v.r() * 1.6 : .7;
     for (let i = 0; i < row; i++) for (const up of [1, -1]) {
-      const u = (i + .5) / row, x0 = u * c.W * .47, an = up * lerp(1.42, .16, Math.pow(u, .85)) + (R() - .5) * .16, l = s * (.34 + .34 * Math.pow(u, 2) + .2 * (i % 2) + R() * .08) + .1, w = s * (.066 + R() * .016), cur = (i % 2 ? 1 : -1) * up * l * .3;
+      const u = (i + .5) / row, x0 = u * c.W * .47, an = up * (lerp(1.42, .16, Math.pow(u, .85)) + tw * (1 - u)) + (R() - .5) * (vp ? .4 : .16), l = s * lw * (.34 + .34 * (big > .5 ? 1 - u : Math.pow(u, 2)) + .2 * (i % 2) + R() * .08) + .1, w = s * (.066 + R() * .016), cur = (i % 2 ? 1 : -1) * up * l * .3;
       const one = (l2, w2, cu, ox, oy, a2, z) => { const ge = bladeGeo(l2, q => w2 * Math.pow(1 - q, .8) * (.45 + .55 * sstep(0, .2, q)) + 5e-4, q => .034 * s * (1 - q * .85), q => cu * q * q, () => 0, 26); ge.rotateZ(a2); ge.translate(ox, oy, z); return ge; };
       const y0 = up * c.H * .3 * (1 - u * .5), z = -c.D * .3 - .02 * (i % 3); const G = [one(l + c.H * .22, w, cur, x0, y0, an, z)];
       /* thorn branching off the main blade */
@@ -319,14 +361,14 @@ const B = {
         ge.computeBoundingBox(); ex = Math.max(ex, ge.boundingBox.max.x); ey = Math.max(ey, ge.boundingBox.max.y, -ge.boundingBox.min.y); ge.translate(-sd * x0, -y0, 0); o.position.set(sd * x0, y0, 0); o.add(new THREE.Mesh(ge, mt)); o.userData.ph = u; g.add(o); all.push(o); }
       G.forEach(q => q.dispose());
     }
-    return {o: g, update: (p, k) => all.forEach(o => { const w = Math.sin(TAU * (2 * k * p - o.userData.ph * .7)); o.scale.setScalar(1 + .07 * w); o.rotation.z = .035 * w * Math.sign(o.position.x) * Math.sign(o.position.y); }), ext: [ex + .03, ey + .03]};
+    return {o: g, update: (p, k) => all.forEach(o => { const w = Math.sin(TAU * (2 * k * p - o.userData.ph * wh)); o.scale.setScalar(1 + .07 * am * w); o.rotation.z = .035 * am * w * Math.sign(o.position.x) * Math.sign(o.position.y); }), ext: [ex + .03, ey + .03]};
   },
   stars(c, a) {
     /* puffy four-point stars, big and small, that hang around the logo, turn and twinkle */
-    const g = new THREE.Group(), mt = c.metal('silver', .06), s = c.S * (.7 + a * .7), R = rnd(21), n = 9 + Math.round(a * 7), X = c.W / 2 + .22 * s, Y = c.H / 2 + .2 * s;
+    const g = new THREE.Group(), mt = c.metal('silver', .06), s = c.S * (.7 + a * .7), v = c.v, vp = v && v.place, R = rnd(vp ? 21 + (v.r() * 9999 | 0) : 21), lay = vp ? ['ring', 'ring', 'arc', 'corners', 'sky'][v.r() * 5 | 0] : 'ring', off = vp ? v.r() * TAU : .5, go = v && v.motion && lay === 'ring' && v.r() < .6 ? (v.r() < .5 ? -1 : 1) : 0, n = 9 + Math.round(a * 7) + (vp ? Math.round((v.r() - .3) * 8) : 0), X = c.W / 2 + .22 * s, Y = c.H / 2 + .2 * s;
     const face = z => surf((u, v) => { const t = v * TAU, ct = Math.cos(t), st = Math.sin(t), rr = 1 / Math.pow(Math.pow(Math.abs(ct), .64) + Math.pow(Math.abs(st), .64), 1 / .64), k = Math.pow(u, .9); return V3(ct * rr * k, st * rr * k, z * .3 * Math.pow(1 - Math.pow(u, 1.4), .75) * (.3 + .7 * Math.pow(rr, .4))); }, 16, 96, z < 0), geo = mergeGeometries([face(1), face(-1)]), L = [];
-    for (let i = 0; i < n; i++) { const an = TAU * (i + .35 * R()) / n + .5, me = new THREE.Mesh(geo, mt), o = new THREE.Group(), sz = s * (i % 3 === 0 ? .25 : .085 + R() * .075), r = 1 + R() * .12; o.position.set(Math.cos(an) * X * r, Math.sin(an) * Y * r, (R() - .35) * (c.D + .5)); o.add(me); g.add(o); L.push({o, me, sz, ph: R(), sp: 1 + (R() * 2 | 0), y: o.position.y, x: o.position.x, sg: R() < .5 ? -1 : 1}); }
-    return {o: g, update: (p, k) => L.forEach(q => { q.me.rotation.set(.35 * Math.sin(TAU * (k * p + q.ph * 2)), .95 * Math.sin(TAU * (q.sp * k * p + q.ph)), 0); q.o.rotation.z = .18 * Math.sin(TAU * (k * p + q.ph)); q.o.position.y = q.y + .045 * Math.sin(TAU * (k * p + q.ph)); q.me.scale.setScalar(q.sz * (1 + .18 * Math.sin(TAU * (2 * k * p + q.ph * 3)))); }), ext: [X * 1.12 + .14 * s, Y * 1.12 + .14 * s]};
+    for (let i = 0; i < n; i++) { let an = TAU * (i + .35 * R()) / n + off; if (lay === 'arc') an = Math.PI * (.02 + .96 * (i + .5 * R()) / n) + (off > Math.PI ? Math.PI : 0); if (lay === 'corners') an = Math.atan2((i & 1 ? 1 : -1) * (off > 3 ? -1 : 1) * Y, (i & 1 ? 1 : -1) * X) + (R() - .5) * 1.1; const me = new THREE.Mesh(geo, mt), o = new THREE.Group(), sz = s * (i % 3 === 0 ? .25 : .085 + R() * .075), r = 1 + R() * (lay === 'ring' ? .12 : .4); o.position.set(Math.cos(an) * X * r, Math.sin(an) * Y * r, (R() - .35) * (c.D + .5)); if (lay === 'sky') { o.position.set((R() * 2 - 1) * X * 1.1, (R() * 2 - 1) * Y * 1.25, -c.D / 2 - .12 - R() * .5); } o.add(me); g.add(o); L.push({an, r, o, me, sz, ph: R(), sp: 1 + (R() * 2 | 0), y: o.position.y, x: o.position.x, sg: R() < .5 ? -1 : 1}); }
+    return {o: g, update: (p, k) => L.forEach(q => { q.me.rotation.set(.35 * Math.sin(TAU * (k * p + q.ph * 2)), .95 * Math.sin(TAU * (q.sp * k * p + q.ph)), 0); q.o.rotation.z = .18 * Math.sin(TAU * (k * p + q.ph)); if (go) { const e = q.an + go * TAU * k * p; q.o.position.x = Math.cos(e) * X * q.r; q.y = Math.sin(e) * Y * q.r; } q.o.position.y = q.y + .045 * Math.sin(TAU * (k * p + q.ph)); q.me.scale.setScalar(q.sz * (1 + .18 * Math.sin(TAU * (2 * k * p + q.ph * 3)))); }), ext: lay === 'ring' ? [X * 1.12 + .14 * s, Y * 1.12 + .14 * s] : [X * 1.25 + .14 * s, Y * 1.3 + .14 * s]};
   },
   lightning(c, a) {
     /* jagged arcs that jump round the outline; a new shape about twelve times a second */
@@ -334,20 +376,21 @@ const B = {
     const core = new THREE.MeshStandardMaterial({color: '#000000', emissive: new THREE.Color('#ffffff').lerp(new THREE.Color(col), .3), emissiveIntensity: 5}), hull = new THREE.MeshBasicMaterial({color: new THREE.Color(col).multiplyScalar(1.6), transparent: true, opacity: .35, blending: THREE.AdditiveBlending, depthWrite: false});
     core.name = 'Lightning'; const A = Array.from({length: n * 2}, (_, i) => { const t = new LiveTube(PT * 2, 5), h = new LiveTube(PT * 2, 6); t.len = h.len = 1; const m1 = new THREE.Mesh(t.geo, core), m2 = new THREE.Mesh(h.geo, hull); m1.frustumCulled = m2.frustumCulled = false; g.add(m1, m2); return {t, h, m1, m2}; });
     const per = d => { const X = c.W / 2 + .1, Y = c.H / 2 + .09, L = 4 * (X + Y); d = fract(d) * L; if (d < 2 * X) return V3(-X + d, Y, 0); d -= 2 * X; if (d < 2 * Y) return V3(X, Y - d, 0); d -= 2 * Y; if (d < 2 * X) return V3(X - d, -Y, 0); return V3(-X, -Y + d - 2 * X, 0); };
-    let last = -1;
+    let last = -1; const v = c.v, vp = v && v.place, sh = vp ? 1 + (v.r() * 9999 | 0) : 0, lay = vp ? ['round', 'strike', 'ends', 'strike', 'cage'][v.r() * 5 | 0] : 'round', from = vp ? (v.r() - .5) * c.W : 0;
+    const spot = r => { const X = c.W / 2 + .1, Y = c.H / 2 + .09; if (lay === 'strike') { const x = (r() - .5) * c.W; return [V3(from + (r() - .5) * .5, Y + (.55 + .35 * r()) * s, -.1), V3(x, Y * (r() < .8 ? .95 : -.95), c.D * .3)]; } if (lay === 'ends') { const e = r() < .5 ? -1 : 1; return [V3(e * (X + (.3 + .3 * r()) * s), (r() * 2 - 1) * Y * 1.4, 0), V3(e * X * .98, (r() * 2 - 1) * Y * .8, 0)]; } const e = r() < .5 ? -1 : 1, x = (r() * 2 - 1) * X; return [V3(x, e * Y * 1.02, c.D * .2), V3(x + (r() - .5) * .5, -e * Y * 1.02, c.D / 2 + .1)]; };
     const jag = (r, A0, B0, amp) => { let q = [A0, B0]; for (let k = 0; k < 5; k++) { const o = [q[0]]; for (let i = 1; i < q.length; i++) { const m = q[i - 1].clone().lerp(q[i], .35 + r() * .3); m.x += (r() - .5) * amp; m.y += (r() - .5) * amp; m.z += (r() - .5) * amp; o.push(m, q[i]); } q = o; amp *= .58; } return q; };
     const draw = (o, q, w) => { const N = q.length - 1, fr = (u, f) => { const i = Math.min(N - 1, Math.floor(u * N)), k = u * N - i; f.p.lerpVectors(q[i], q[i + 1], k); f.t.subVectors(q[i + 1], q[i]).normalize(); f.n.set(0, 0, 1).addScaledVector(f.t, -f.t.z).normalize(); f.b.crossVectors(f.t, f.n); return f; }; o.t.set(fr, u => { const e = w * (1 - .75 * u) + 6e-4; return [e, e]; }); o.h.set(fr, u => { const e = w * 4.2 * (1 - .7 * u) + 1e-3; return [e, e]; }); };
-    const set = (st, tot) => { const id = st % tot; if (id === last) return; last = id; for (let i = 0; i < n; i++) { const r = rnd(id * 131 + i * 977 + 5), main = A[i * 2], br = A[i * 2 + 1], on = r() < .72; main.m1.visible = main.m2.visible = br.m1.visible = br.m2.visible = on; if (!on) continue; const d = (i + r()) / n, sp = .09 + r() * .14, P0 = per(d), P1 = per(d + sp * (r() < .5 ? -1 : 1)), out = P0.clone().normalize().multiplyScalar(.02 + r() * .1); P0.add(out); P0.z = (r() - .3) * c.D; P1.z = (r() - .2) * (c.D + .1); const q = jag(r, P0, P1, .3 * s), w = .0075 * s * (.7 + r() * .7); draw(main, q, w); const k = 8 + (r() * 14 | 0), e = q[k].clone().add(V3(q[k].x / c.W, q[k].y / c.H * 1.2, .2).normalize().multiplyScalar((.12 + r() * .22) * s)); draw(br, jag(r, q[k].clone(), e, .13 * s), w * .6); } };
-    set(0, 9); return {o: g, update: (p, k, D) => { const tot = Math.max(8, Math.round(D * 12)); set(Math.floor(fract(p + 1e-6) * tot), tot); }, still: 1, ext: [c.W / 2 + .22 * s, c.H / 2 + .24 * s]};
+    const set = (st, tot) => { const id = st % tot; if (id === last) return; last = id; for (let i = 0; i < n; i++) { const r = rnd(id * 131 + i * 977 + 5 + sh), main = A[i * 2], br = A[i * 2 + 1], on = r() < .72; main.m1.visible = main.m2.visible = br.m1.visible = br.m2.visible = on; if (!on) continue; const d = (i + r()) / n, sp = .09 + r() * .14, PP = lay === 'round' ? null : spot(r), P0 = PP ? PP[0] : per(d), P1 = PP ? PP[1] : per(d + sp * (r() < .5 ? -1 : 1)), out = P0.clone().normalize().multiplyScalar(.02 + r() * .1); if (!PP) { P0.add(out); P0.z = (r() - .3) * c.D; P1.z = (r() - .2) * (c.D + .1); } const q = jag(r, P0, P1, .3 * s), w = .0075 * s * (.7 + r() * .7); draw(main, q, w); const k = 8 + (r() * 14 | 0), e = q[k].clone().add(V3(q[k].x / c.W, q[k].y / c.H * 1.2, .2).normalize().multiplyScalar((.12 + r() * .22) * s)); draw(br, jag(r, q[k].clone(), e, .13 * s), w * .6); } };
+    set(0, 9); return {o: g, update: (p, k, D) => { const tot = Math.max(8, Math.round(D * 12)); set(Math.floor(fract(p + 1e-6) * tot), tot); }, still: 1, ext: [c.W / 2 + (lay === 'ends' ? .7 : .22) * s, c.H / 2 + (lay === 'strike' ? 1.15 : .24) * s]};
   },
   flames(c, a) {
     /* fire that rises from the shape of the logo itself: the outline is dragged upwards through moving noise */
     const m = c.mask(); if (!m) return null; const fire = !c.glowSet && !c.two, base = new THREE.Color(c.glow('#ff6a12')), hi = fire ? new THREE.Color('#ffd070') : base.clone().lerp(new THREE.Color('#fff'), .62), g = new THREE.Group();
-    const px = .3, up = .5 + a * .55, tex = new THREE.CanvasTexture(m.canvas); tex.colorSpace = THREE.NoColorSpace; const w = m.w + px * 2, h = m.h + px * .4 + up;
+    const v = c.v, vp = v && v.place, wind = vp ? (v.r() - .5) * 1.1 * v.w : 0, px = .3 + Math.abs(wind) * .5, up = (.5 + a * .55) * (vp ? .65 + v.r() * .9 : 1), tex = new THREE.CanvasTexture(m.canvas); tex.colorSpace = THREE.NoColorSpace; const w = m.w + px * 2, h = m.h + px * .4 + up;
     const mat = new THREE.ShaderMaterial({transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
-      uniforms: {tM: {value: tex}, uP: {value: 0}, uK: {value: 1}, uA: {value: a}, uLow: {value: base}, uHigh: {value: hi}, uSize: {value: new THREE.Vector2(w, h)}, uLogo: {value: new THREE.Vector4(px, px * .4, m.w, m.h)}, uUp: {value: up}, uSeed: {value: 0}, uB: {value: 1}},
+      uniforms: {tM: {value: tex}, uP: {value: 0}, uK: {value: 1}, uA: {value: a}, uLow: {value: base}, uHigh: {value: hi}, uSize: {value: new THREE.Vector2(w, h)}, uLogo: {value: new THREE.Vector4(px, px * .4, m.w, m.h)}, uUp: {value: up}, uSeed: {value: vp ? v.r() * 40 : 0}, uB: {value: 1}, uWind: {value: wind}},
       vertexShader: 'varying vec2 vQ;uniform vec2 uSize;void main(){vQ=uv*uSize;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
-      fragmentShader: `uniform sampler2D tM;uniform float uP,uK,uA,uUp,uSeed,uB;uniform vec3 uLow,uHigh;uniform vec2 uSize;uniform vec4 uLogo;varying vec2 vQ;
+      fragmentShader: `uniform sampler2D tM;uniform float uP,uK,uA,uUp,uSeed,uB,uWind;uniform vec3 uLow,uHigh;uniform vec2 uSize;uniform vec4 uLogo;varying vec2 vQ;
 float h(vec2 p){p=fract(p*vec2(123.34,456.21)+uSeed);p+=dot(p,p+45.32);return fract(p.x*p.y);}
 /* noise that repeats every P cells upwards, so scrolling by whole periods loops */
 float n(vec2 p,float P){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);float a=h(vec2(i.x,mod(i.y,P))),b=h(vec2(i.x+1.,mod(i.y,P))),c=h(vec2(i.x,mod(i.y+1.,P))),d=h(vec2(i.x+1.,mod(i.y+1.,P)));return mix(mix(a,b,f.x),mix(c,d,f.x),f.y);}
@@ -357,7 +400,7 @@ void main(){
   float a=n(vec2(vQ.x*3.2,vQ.y*2.2-r1),12.),b=n(vec2(vQ.x*7.5+3.,vQ.y*4.6-r2),24.),c=n(vec2(vQ.x*15.,vQ.y*8.-r2),24.);
   float wx=(a-.5)*.34+(b-.5)*.16,v=0.;
   float tall=uUp*(.3+.9*a)*(.7+.6*b),j=h(gl_FragCoord.xy*.013);
-  for(int i=0;i<28;i++){float k=(float(i)+j)/28.;float s=mk(vQ-vec2(wx*k,k*tall));v=max(v,s*(1.-k));}
+  for(int i=0;i<28;i++){float k=(float(i)+j)/28.;float s=mk(vQ-vec2(wx*k+uWind*k*k,k*tall));v=max(v,s*(1.-k));}
   float body=b*.55+c*.45,f=clamp(v*1.75-(1.25-v)*(1.05-body)*1.15,0.,1.);
   /* darker veins inside, brightest just above the letters */
   float heat=f*(.3+.6*v)*(.1+1.5*body);
@@ -366,7 +409,28 @@ void main(){
   gl_FragColor=vec4(col*smoothstep(.02,.4,f)*edge*(.6+.5*uA)*uB,1.);
 }`});
     const q = new THREE.Mesh(new THREE.PlaneGeometry(w, h), mat); q.position.set(0, h / 2 - m.h / 2 - px * .4, -c.D / 2 - .03); q.renderOrder = 6; g.add(q);
-    g.userData.own = [tex]; return {o: g, update: (p, k, D) => { const K = Math.max(1, Math.round(D * .14)); g.children.forEach(q => { q.material.uniforms.uP.value = p; q.material.uniforms.uK.value = K; }); }, ext: [c.W / 2 + .15, c.H / 2 + up * .62]};
+    g.userData.own = [tex]; return {o: g, update: (p, k, D) => { const K = Math.max(1, Math.round(D * .14)); g.children.forEach(q => { q.material.uniforms.uP.value = p; q.material.uniforms.uK.value = K; }); }, ext: [c.W / 2 + .15 + Math.abs(wind) * .4, c.H / 2 + up * .62]};
+  },
+  rings(c, a) {
+    /* open neon tubes that circle the logo; tilted so the front of each one passes above or below the name, never across it */
+    const g = new THREE.Group(), R0 = Math.max(c.W, c.H) * .5 + .3, v = c.v, vp = v && v.place, pal = ['#56e8ff', '#ff4fd8', '#ffd25a', '#7dff8a', '#9a7bff'], n = vp ? 1 + (v.r() * 5 | 0) : 3, off = vp ? v.r() * 5 | 0 : 0, up = vp && v.r() < .3, Q = []; let ey = c.H / 2;
+    for (let i = 0; i < n; i++) {
+      const col = pal[(i + off) % 5], r = R0 * (1 + i * .1), low = Math.asin(Math.min(.92, (c.H / 2 + .1 + i * .07) / r)), tilt = vp ? (v.r() < .5 ? -1 : 1) * lerp(low, Math.min(1.25, low + .7), v.r() * v.w) : low * (i === 1 ? -1 : 1), arc = vp ? .45 + .55 * v.r() : .8;
+      const m = new THREE.Mesh(new THREE.TorusGeometry(r, (.008 + a * .008) * (vp ? .7 + v.r() : 1), 10, 160, TAU * arc), new THREE.MeshStandardMaterial({color: col, emissive: col, emissiveIntensity: 1 + a * 1.2, roughness: .3}));
+      m.rotation.x = Math.PI / 2; const h = new THREE.Group(), o = new THREE.Group(); h.rotation.y = i * 2.1; h.add(m);
+      if (up) { o.rotation.x = Math.PI / 2; o.position.z = -c.D / 2 - .12 - i * .05; } else o.rotation.x = tilt; if (vp && !up) o.rotation.z = (v.r() - .5) * .5 * v.w; o.add(h); g.add(o); Q.push([h, i * 2.1, (i % 2 ? -1 : 1) * (vp && v.motion && v.r() < .4 ? 2 : 1)]); ey = Math.max(ey, up ? r : r * Math.sin(Math.abs(tilt)) * .9 + r * Math.abs(Math.sin(o.rotation.z)));
+    }
+    return {o: g, update: (p, k) => Q.forEach(([h, s, d]) => { h.rotation.y = s + TAU * k * p * d; }), ext: vp ? [R0 * (1 + n * .1), ey + .05] : [0, 0]};
+  },
+  halo(c, a) {
+    const g = new THREE.Group(), R0 = Math.min(c.W * .16, c.H * .9, .4) + .06, v = c.v, vp = v && v.place, lay = vp ? ['corner', 'behind', 'stack', 'base', 'corner'][v.r() * 5 | 0] : 'top', mat = new THREE.MeshStandardMaterial({color: '#ffe7a3', emissive: '#ffc85a', emissiveIntensity: 1.2 + a * 1.4, roughness: .2, metalness: .3}), am = v && v.motion ? v.amp : 1;
+    const ring = (r, t) => new THREE.Mesh(new THREE.TorusGeometry(r, t, 16, 120), mat), w = .014 + a * .014; let ext = [0, 0], f;
+    if (lay === 'top') { const m = ring(R0, w); m.rotation.x = Math.PI / 2 - .3; g.add(m); f = (p, k) => { g.position.y = c.H / 2 + .2 + .04 * Math.sin(TAU * 2 * k * p); g.rotation.y = TAU * k * p; }; }
+    else if (lay === 'corner') { const sd = v.r() < .5 ? -1 : 1, x = sd * c.W * (.25 + .2 * v.r()), z = -sd * (.15 + .35 * v.r()), q = .8 + .6 * v.r(), m = ring(R0 * q, w); m.rotation.x = Math.PI / 2 - .3; g.add(m); f = (p, k) => { g.position.set(x, c.H / 2 + .2 + .05 * am * Math.sin(TAU * k * p), 0); g.rotation.set(.12 * am * Math.sin(TAU * k * p + 1), 0, z + .08 * am * Math.sin(TAU * k * p)); }; ext = [Math.abs(x) + R0 * q, c.H / 2 + .35 + R0 * .6]; }
+    else if (lay === 'behind') { const r = Math.max(c.H * .8, Math.min(c.W * .42, c.H * 1.2)), m = ring(r, w * 1.2), m2 = ring(r * 1.13, w * .5); g.add(m, m2); g.position.z = -c.D / 2 - .12; f = (p, k) => { const s = 1 + .035 * am * Math.sin(TAU * 2 * k * p); m.scale.setScalar(s); m2.scale.setScalar(2 - s); }; ext = [r * 1.2, r * 1.2]; }
+    else if (lay === 'stack') { const n = 3, L = Array.from({length: n}, (_, i) => { const m = ring(R0 * (1.25 - i * .3), w * (1 - i * .15)); m.rotation.x = Math.PI / 2 - .3; g.add(m); return m; }); f = (p, k) => { g.position.y = c.H / 2 + .16; L.forEach((m, i) => { m.position.y = i * .11 + .03 * am * Math.sin(TAU * (2 * k * p - i * .16)); m.rotation.z = .1 * Math.sin(TAU * (k * p - i * .1)); }); }; ext = [R0 * 1.3, c.H / 2 + .55]; }
+    else { const r = c.W / 2 + .2, m = ring(r, w); m.scale.z = 1; m.rotation.x = Math.PI / 2; m.scale.y = Math.max(.45, (c.D / 2 + .3) / r); g.add(m); f = (p, k) => { g.position.y = -c.H / 2 - .06 + (c.H + .2) * (.5 - .5 * Math.cos(TAU * k * p)); }; ext = [r + .05, c.H / 2 + .2]; }
+    return {o: g, update: f, ext};
   },
 };
 /* brightness and glow for finished objects: 1 and 0 leave them as they are. Glow uses the chosen colour, or the object's own */
@@ -383,11 +447,19 @@ export function tuneAura(group, bright, glow, col) {
 }
 export const hasAura = id => !!B[id];
 /* c: {W, H, D, metalId, logoCol, glowCol (or ''), sideCol (or ''), mask()} */
-export function buildAura(id, amt, c) {
-  const mats = {}; c = {...c, S: clamp(c.H * .55 + .42, .55, 1.25), glowSet: !!c.glowCol, two: !!c.sideCol};
+export function buildAura(id, amt, c, opt = {}) {
+  const v = makeVar(id, opt); if (v) amt = clamp(amt * v.size, .05, 1.4);
+  const mats = {}; c = {...c, v, S: clamp(c.H * .55 + .42, .55, 1.25), glowSet: !!c.glowCol, two: !!c.sideCol};
   c.glow = def => c.glowCol || c.sideCol || def;
   c.metal = (def, rough) => { const id = c.metalId === 'auto' ? def : c.metalId, k = id + (rough || ''); if (mats[k]) return mats[k]; const [col, r] = METAL[id] || [c.logoCol || '#eef0f5', .12]; const m = new THREE.MeshPhysicalMaterial({color: col, metalness: 1, roughness: rough ?? r, clearcoat: .5, clearcoatRoughness: .06, envMapIntensity: 1.25, emissive: col, emissiveIntensity: .06}); if (id === 'logo' && c.logoMat) { m.roughness = c.logoMat.rough; m.metalness = c.logoMat.metal; m.clearcoat = c.logoMat.shine; } m.name = 'Aura ' + id; return mats[k] = m; };
   const o = B[id](c, amt); if (!o) return null; const g = new THREE.Group(); g.add(o.o); o.update(0, 1, 10);
   g.traverse(q => { if (q.material && !q.material.name) q.material.name = 'Aura ' + id; });
-  return {group: g, update: o.update, still: !!o.still, ext: o.ext, own: o.o.userData.own || []};
+  if (!v) return {group: g, update: o.update, still: !!o.still, ext: o.ext, own: o.o.userData.own || []};
+  /* the shuffled version bends time and adds a movement of its own; everything still ends where it began */
+  const E = v.ext || o.ext, kz = v.w * (v.amp || 1), inner = o.o, wrap = new THREE.Group(); g.remove(inner); wrap.add(inner); g.add(wrap);
+  const warp = (p, n) => v.warp === 'reverse' ? fract(v.ph + 1 - p) : v.warp === 'rock' ? v.ph + .1 / v.k * Math.sin(TAU * n * p) : v.warp === 'surge' ? fract(v.ph + p - .92 * Math.sin(TAU * 2 * n * p) / (TAU * 2 * n)) : v.warp === 'still' ? v.ph : fract(v.ph + p);
+  return {group: g, still: !!o.still, own: inner.userData.own || [], ext: [E[0] * (v.outer === 'none' ? 1 : 1.05), E[1] * (v.outer === 'none' ? 1 : 1.05)], update: (p, n, D) => {
+    const live = id === 'flames' || id === 'lightning', s = Math.sin(TAU * n * p); o.update(live ? p : warp(p, n), n * v.k, D);
+    if (v.outer === 'breathe') wrap.scale.setScalar(1 + .035 * kz * (1 - Math.cos(TAU * 2 * n * p)) / 2); else if (v.outer === 'bob') wrap.position.y = .05 * kz * s; else if (v.outer === 'sway') { wrap.rotation.z = .045 * kz * s; wrap.position.x = .03 * kz * Math.sin(TAU * n * p + 1); }
+  }};
 }

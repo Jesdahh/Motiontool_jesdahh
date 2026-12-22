@@ -11,14 +11,15 @@ Two browser tools in one page. Switch between them with **PSD Poster / Logo 3D**
 2. Choose **Auto-animate for me** (the tool guesses layer roles, picks a style and starts playing) or **I'll choose myself** (start from the still poster and follow a 5-step checklist). The **Auto / Manual** switch in the header works at any time.
 3. Preview live, then **Export video** to get a 10-second loop as MP4 (H.264), or WebM where MP4 encoding isn't available.
 
-It is a static site: `index.html`, `logo3d.js`, `ledscene.js`, `aura.js`, `webm-alpha.js`, `yuv709.js`, `looks.jpg`, `setup_blender.py` and pinned libraries, all side by side in one folder (no subfolders, so you can upload everything to GitHub in one drag). It needs no backend, no build step and no environment variables.
+It is a static site: `index.html`, `logo3d.js`, `ledscene.js`, `aura.js`, `weather.js`, `webm-alpha.js`, `yuv709.js`, `looks.jpg`, `setup_blender.py` and pinned libraries, all side by side in one folder (no subfolders, so you can upload everything to GitHub in one drag). It needs no backend, no build step and no environment variables.
 
 ## Features
 
 - **PSD import:** layers, groups, opacity, blend modes (normal, screen, overlay, lighten, multiply and more), layer masks, clipping layers (merged into their base), hidden layers, and text layers (as their rasterized pixels). Big files are read in a Web Worker, so the page doesn't freeze.
 - **Fixes for Photoshop effects:** Color Overlay and Gradient Overlay are rebuilt. For other effects (stroke, glow, shadow…) each layer shows a warning and offers **Replace with PNG**, **Force white** and **Force black**. **Reference** compares your own flattened export with the rebuild.
 - **Roles:** Background, Subject/Person, Title, Small text, Logo, Shape/Block, Light overlay and Static. These are guessed from size, position, name, blend mode and pixel shape, and can be changed per layer.
-- **Styles (17):** one click each, with a strength slider, in both Auto and Manual. Auto picks one from the poster's content (colours, layer names, chrome title, number of people) and says why. Hover a style card to see its preview move.
+- **Layer names:** name your layers with keywords (for example `BG`, `DJ name`, `Title`, `Date`, `Logo`, `Light`) and the tool reads the roles straight from the names. Group names count too, `[title]` or `#title` works on any layer, and `DJ shadow` or `Title glow` moves together with its person or title. The import window has the full list with a **Copy this list** button.
+- **Styles (30):** one click each, with a strength slider, in both Auto and Manual. Auto picks one from the poster's content (colours, layer names, chrome title, number of people) and says why. Hover a style card to see its preview move.
   - *Calm Float, Club Pop, Glitch Reveal, Winter Snow, Neon Night, Minimal*
   - **Reel:** snow and dust, lens streaks, lightning arcs, shock ring, zoom-punch cuts with motion blur and RGB split, tilt-whip, lands on a clean loop frame.
   - **Slice Cut:** opens on a big crop of the date with a stair-step pixel glitch, whips to the full poster, floats, leaves through diagonal slices. Blue electric tone.
@@ -31,11 +32,12 @@ It is a static site: `index.html`, `logo3d.js`, `ledscene.js`, `aura.js`, `webm-
   - **Dreamy Bloom:** soft bloom, petals, fireflies and bokeh. For weddings.
   - **Lineup:** the whole group, then each person in turn with a soft blur dissolve, then back to the group.
   - **Celebration:** soft fireworks, confetti and ribbon bursts on the beat.
+  - **New:** Blockbuster, Inferno, Holo Card, Rainy Window, Glass Shatter, Hype Edit, Type Wall, Underwater, Comic Punch, Gold Luxury, Echo Dance, Ink Story and Fluted Glass.
   
   You can also randomize, save your own styles, and export or import them as JSON.
 - **Motion:** spring pop, zoom-from-giant, slide, wipe, spin, fade, blur-in, 3D flip and circle-reveal entrances with staggering (offset and delay). Floating, breathing, sway and glow idle motion. Beat pops, shake bursts, off-beat bounces and flicker. Pop, slide, zoom, back-to-giant and fade exits. Camera push-in, sway and zoom punches.
 - **Camera shots:** a list of shots (whole poster, title, date, face, person 1–5, logo), each arriving with a cut, whip, tilt whip, zoom blur, smooth move, blur dissolve, diagonal slices or bar wipe. Add shots at the playhead in the Motion tab; green marks on the timeline show the transitions.
-- **Effects** (each one on/off with its own amount): light sweep, glints (click the preview to place them), two particle layers (sparks, bokeh, snow with depth, confetti, hearts, dust, embers, petals, fireflies), beat sparks, mist, light leaks, lightning, lightning arcs, shock ring, directional / radial / zoom motion blur, diagonal slice transition, horizontal bar wipe, pixel-stair dissolve, scanlines/VHS, ripple/liquid displacement, parallax depth, spotlight beams, halftone dots, film burn, kinetic text (letters staggering in), anamorphic lens streaks, bloom, fireworks and ribbons, paper collage, glitch transition, chromatic pulse, white flash, vignette, grain and post looks (Clean, Cinematic, Neon, Warm, Electric blue, Gold, Dreamy pastel). Defaults are kept restrained; turn the strength up if you want more.
+- **Effects** (each one on/off with its own amount): light rays, moving light, holographic foil, 3D card tilt, lens bend, heat haze, underwater, rain on glass, fluted glass, fire, neon outline, echo copies, type wall, speed lines, split screen, cinema bars (light, glass, fire and water effects need WebGL; without it they are skipped), light sweep, glints (click the preview to place them), two particle layers (sparks, bokeh, snow with depth, confetti, hearts, dust, embers, petals, fireflies), beat sparks, mist, light leaks, lightning, lightning arcs, shock ring, directional / radial / zoom motion blur, diagonal slice transition, horizontal bar wipe, pixel-stair dissolve, scanlines/VHS, ripple/liquid displacement, parallax depth, spotlight beams, halftone dots, film burn, kinetic text (letters staggering in), anamorphic lens streaks, bloom, fireworks and ribbons, paper collage, glitch transition, chromatic pulse, white flash, vignette, grain and post looks (Clean, Cinematic, Neon, Warm, Electric blue, Gold, Dreamy pastel). Defaults are kept restrained; turn the strength up if you want more.
 - **Timeline editor** (under the preview, open by default in Manual mode): a track timeline in the style of After Effects, Premiere or CapCut.
   - Tracks: a camera track (CAM), one per layer (V, with thumbnail filmstrips), light overlays (O) and one per effect (FX).
   - Drag clips to move them and drag their ends to trim them. An effect trimmed to part of the loop fades in and out.
@@ -81,6 +83,10 @@ The scene uses three.js (WebGL), with image-based studio lighting, bloom, depth 
 
 **Adding fonts to the list:** put the `.woff2` file next to `index.html`, add a line to the `FONTS` list near the top of the fonts section in `logo3d.js` (id, name, group, file), and add its license to `FONT-LICENSES.txt` and `LICENSES.md`. Only use fonts whose license allows this, such as SIL OFL or Apache 2.0.
 
+- **Shuffle for coils and aura:** *Shuffle all* or *Shuffle* on one object gives it a new place, size and motion. *Places in one video* (1 to 4) lets objects move to new places during the loop.
+- **Particles and weather:** snowfall, snowstorm, rain with splashes, low fog, sparks, embers, fireworks, shooting stars, fireflies, dust, bokeh lights, glitter, magic swirl and bubbles, with size, speed, wind, glow, focus blur, colour and shuffle.
+- **Flying objects:** butterflies, leaves, petals, feathers, doves, confetti, streamers, balloons, music notes, hearts, stars, gold coins, party money and diamonds. Size effects (pulse on beat, breathe, pop, grow, shrink, big in front), eight motions, speed, spin, wind, colour and shuffle. Particles and flying objects are not part of the Blender file.
+
 ## Run locally
 
 Video export uses WebCodecs, which only works on `https://` or `http://localhost`. Serve the folder with any static server:
@@ -116,6 +122,7 @@ No special headers are needed. The tool does not use `SharedArrayBuffer`, so it 
 | `logo3d.js` | Logo 3D (loaded when you open it) |
 | `ledscene.js` | The LED Visual sets for Logo 3D |
 | `aura.js` | Coils and aura for Logo 3D: chains, snake, thorns, wings, crown and more |
+| `weather.js` | Particles, weather and flying objects for Logo 3D |
 | `webm-alpha.js` | Writes the transparent WebM (colour and transparency, frame by frame) |
 | `looks.jpg` | The small pictures on the look buttons |
 | `yuv709.js` | Converts export frames to yuv420p, BT.709 limited range |
