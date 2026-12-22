@@ -7,6 +7,29 @@ The third-party files next to `index.html` are copies of these npm packages, pin
 | ag-psd-34.2.3.js | ag-psd (dist/bundle.js) | 34.2.3 | MIT | https://github.com/Agamnentzar/ag-psd |
 | mp4-muxer-5.2.2.js | mp4-muxer (build/mp4-muxer.js) | 5.2.2 | MIT | https://github.com/Vanilagy/mp4-muxer |
 | webm-muxer-5.1.4.js | webm-muxer (build/webm-muxer.js) | 5.1.4 | MIT | https://github.com/Vanilagy/webm-muxer |
+| delaunator.js | delaunator (delaunator.min.js, wrapped as a module; includes robust-predicates, public domain) | 5.0.1 | ISC | https://github.com/mapbox/delaunator |
+
+The 3D models in the library (`m-*.glb`), `models.jpg` and `looks.jpg` are original work made for this tool.
+
+## delaunator
+
+```
+ISC License
+
+Copyright (c) 2021, Mapbox
+
+Permission to use, copy, modify, and/or distribute this software for any purpose
+with or without fee is hereby granted, provided that the above copyright notice
+and this permission notice appear in all copies.
+
+THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES WITH
+REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF MERCHANTABILITY AND
+FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR ANY SPECIAL, DIRECT,
+INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES WHATSOEVER RESULTING FROM LOSS
+OF USE, DATA OR PROFITS, WHETHER IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER
+TORTIOUS ACTION, ARISING OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF
+THIS SOFTWARE.
+```
 
 ## ag-psd
 

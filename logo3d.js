@@ -15,8 +15,11 @@ import {toCreasedNormals, mergeGeometries} from 'three/addons/BufferGeometryUtil
 import {TransformControls} from 'three/addons/TransformControls.js';
 import {LED_THEMES, LED_COLS, LED_LIGHT, buildLed} from './ledscene.js';
 import {PART_GROUPS, PART_LIST, PART_SET, FLY_GROUPS, FLY_LIST, FLY_SET, FLY_MODES, SIZE_FX, buildParts, buildFly} from './weather.js';
-import {AURA_GROUPS, AURA_METALS, AURA_MOVES, hasAura, buildAura, tuneAura} from './aura.js';
+import {AURA_GROUPS, AURA_METALS, AURA_MOVES, AURA_INFO, hasAura, buildAura, tuneAura} from './aura.js';
 import {alphaCodec, encodeAlpha} from './webm-alpha.js';
+import {LIB, LIB_GROUPS, loadLib} from './models3d.js';
+import {carveGeo} from './carve.js';
+import {REVEALS, REVEAL_GROUPS, REVEAL_SET, revealLetters, revealColor, patchReveal, makeRevealFx, revealAt, applyReveal, revealPose} from './reveal.js';
 
 /* ---------------------------------------------------------------- utilities */
 const TAU = Math.PI * 2;
@@ -25,6 +28,7 @@ const lerp = (a, b, t) => a + (b - a) * t;
 const sstep = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
 const fract = x => x - Math.floor(x);
 const easeIO = x => x < .5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2;
+const easeOutQ = x => 1 - Math.pow(1 - x, 3);
 const easeOutBack = x => { const c = 1.70158; return 1 + (c + 1) * Math.pow(x - 1, 3) + c * Math.pow(x - 1, 2); };
 /* Every label goes through T() so the UI can be translated (for example to Khmer) by filling
    window.L3D_STRINGS = {'Choose file': '…'} before the tool opens. */
@@ -75,6 +79,7 @@ const DEF = {
   obj: {colorMode: 'original', color: '#4aa0e6', shape: 'flat', depth: .16, smooth: .65, detail: .25, zoom: 1, rot: 0, two: false, side: '#ff2a2a', glow: .6, removeBg: true, sens: 35, edge: 'auto'},
   parts: {on: true, split: .5, items: {}},
   models: {},
+  reveal: {...REVEAL_SET},
   led: {id: 'none', c1: '', c2: '', props: .8, motion: 1, dots: .7, glow: 1},
   view: {az: 0, el: 0},
   bg: {type: 'gradient', color: '#15161b', g1: '#34353f', g2: '#09090c', gType: 'radial', shadow: true, shadowAmt: .6, reflect: false, reflectAmt: .45, reflectBlur: .3},
@@ -83,13 +88,13 @@ const DEF = {
   anim: {sub: 'object', obj: 'sway', speed: 1, amt: 1, bpm: 120, cam: 'slow', camSpeed: 1, letters: {id: 'none', speed: 1, amt: 1, gap: .5, order: 'ltr'},
     custom: {on: false, mode: 'loop', tracks: {rotY: [], rotX: [], posY: [], scale: [], camOrbit: [], camDist: []}}},
   fx: {look: 'clean', lookAmt: 1, light: 'studio', lightAmt: 1,
-    coils: {snake: 0, chain: 0, barbed: 0, rings: 0, halo: 0}, auraMetal: 'auto', auraOwn: false, auraGlow: '#8a2bff', auraBright: 1, auraShine: 0, auraVar: {seed: {}, move: {}, wild: .7, place: true, scale: true, motion: true, places: 1},
+    coils: {snake: 0, chain: 0, barbed: 0, rings: 0, halo: 0}, auraMetal: 'auto', auraOwn: false, auraGlow: '#8a2bff', auraBright: 1, auraShine: 0, auraPos: {}, auraVar: {seed: {}, move: {}, wild: .7, place: true, scale: true, motion: true, places: 1},
     parts: Object.fromEntries(PART_LIST.map(q => [q[0], 0])), partSet: {...PART_SET},
     fly: Object.fromEntries(FLY_LIST.map(q => [q[0], 0])), flySize: 1, flySet: {...FLY_SET},
     grade: {exposure: 1, contrast: 0, saturation: 0, tint: '#ff9a5c', tintAmt: 0, preset: 'none'},
     cam: {dof: 0, mblur: .5, shake: 0, ca: 0, flare: 0},
-    bloom: .35, vignette: .25, fog: 0, grain: .04, sweep: 0},
-  ex: {size: '1080x1080', w: 1080, h: 1080, quality: 'high', render: 'high', dur: 10, fps: 30, loop: true, format: 'mp4', key: 'green'},
+    bloom: .35, bloomSafe: 0, vignette: .25, fog: 0, fogGlow: false, grain: .04, sweep: 0},
+  ex: {size: '1080x1080', w: 1080, h: 1080, quality: 'high', render: 'high', dur: 10, fps: 30, loop: true, format: 'mp4', key: 'green', many: ['1080x1080', '1080x1920', '1920x1080']},
 };
 let S = deep(DEF);
 
@@ -122,6 +127,12 @@ const CSS = `
 @media (max-width:520px){#l3d .l3giz button{padding:6px 9px;font-size:12px}}
 #l3d .l3giz button{min-height:34px;padding:6px 12px;border-radius:999px;border:0;background:transparent;color:#ddd;font-weight:650;font-size:13px;cursor:pointer}
 #l3d .l3giz button.on{background:#ff7461;color:#fff}
+#l3d .l3lib{display:grid;grid-template-columns:repeat(auto-fill,minmax(92px,1fr));gap:8px}
+#l3d .l3lib button{padding:0;border:1px solid rgba(255,255,255,.08);border-radius:14px;overflow:hidden;background:#0b0c10;cursor:pointer;text-align:center}
+#l3d .l3lib button:hover{border-color:#ff7461}
+#l3d .l3lib i{display:block;aspect-ratio:1;background-size:400% auto;background-color:#14151b}
+#l3d .l3lib span{display:block;padding:6px 4px 8px;font-size:12px;font-weight:650;line-height:1.2}
+#l3d .l3txt{display:block;margin:0 0 10px;font-size:13px}#l3d .l3txt input{display:block;width:100%;margin-top:4px;min-height:40px;padding:8px 12px;border-radius:12px;border:1px solid rgba(255,255,255,.12);background:#0e0f13}
 #l3d .l3cube{width:64px;height:64px;border-radius:10px;background:linear-gradient(135deg,#4a4b57,#2a2b33)}
 #l3d .l3reset{position:absolute;right:12px;top:12px;background:rgba(20,20,24,.55);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px)}
 #l3d .l3drop{position:absolute;inset:0;display:none;align-items:center;justify-content:center;background:rgba(255,93,74,.18);border:3px dashed #ff7461;border-radius:24px;font-weight:800;font-size:18px}
@@ -241,6 +252,114 @@ const CSS = `
 }
 @media (max-width:420px){#l3d .l3tiles{grid-template-columns:repeat(4,1fr)}#l3d .l3tiles .sw{width:46px;height:46px}#l3d .l3chips button{font-size:13px}}
 @media (prefers-reduced-motion:reduce){#l3d *{transition:none!important}}
+/* ---- look and feel: same quiet surface as PSD Poster (layout and colours only) ---- */
+#l3d{--p1:#141518;--p2:#1b1c21;--p3:#26282f;--line:#2a2c33;--ink:#f1f1f4;--mute:#9c9eaa;--acc:#ff5d4a;--soft:rgba(255,93,74,.13);background:#0d0e10;font:14px/1.45 Inter,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+#l3d .ic{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;flex:none}
+#l3d *{scrollbar-width:thin;scrollbar-color:#3a3c46 transparent}
+#l3d :focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+#l3d .l3top{gap:6px;padding:0 12px;padding-top:env(safe-area-inset-top);min-height:54px;background:var(--p1);border-color:var(--line);backdrop-filter:none;-webkit-backdrop-filter:none}
+#l3d .l3mark{width:26px;height:26px;margin:0 6px 0 2px;flex:none}
+#l3d .toolseg{border-radius:10px;background:#0d0e10;border-color:var(--line)}
+#l3d .toolseg button{min-height:30px;padding:0 13px;border-radius:7px;font-weight:600;font-size:13px;color:var(--mute)}
+#l3d .toolseg button:hover{color:var(--ink)}
+#l3d .toolseg button.on{background:var(--p3);color:var(--ink);box-shadow:0 1px 2px rgba(0,0,0,.4)}
+#l3d .l3vr{width:1px;height:20px;background:var(--line);margin:0 4px}
+#l3d .l3btn{min-height:38px;padding:0 14px;border-radius:9px;border-color:var(--line);background:var(--p3);font-weight:600;font-size:13px;box-shadow:none;gap:7px;transition:background .12s,border-color .12s}
+#l3d .l3btn:hover{border-color:#454753}
+#l3d .l3btn:active{transform:none}
+#l3d .l3btn.acc{background:var(--acc);border-color:var(--acc);color:#200a06}#l3d .l3btn.acc:hover{background:#ff7a69}
+#l3d .l3btn.ghost{background:transparent;border-color:transparent;color:#c6c7d0}#l3d .l3btn.ghost:hover{background:var(--p2);color:var(--ink)}
+#l3d .l3btn.sm{min-height:32px;padding:0 11px;font-size:12.5px}
+#l3d .l3top .l3btn{min-height:36px}
+#l3d .l3top .l3hist{width:36px;padding:0}#l3d .l3hist svg{display:block;width:18px;height:18px;stroke-width:1.8}#l3d .l3hist span{display:none}
+
+/* stage */
+#l3d .l3stage{padding:14px 16px 12px;gap:12px;background:radial-gradient(90% 70% at 50% 40%,#17181c,#0d0e10 75%)}
+#l3d .l3frame{border-radius:10px;box-shadow:0 24px 70px rgba(0,0,0,.55),0 0 0 1px rgba(255,255,255,.05)}
+#l3d .l3drop{border-radius:10px;border-width:2px}
+#l3d .l3chip{border:0;background:rgba(13,14,16,.6);font-size:12px;color:#c6c7d0;border-radius:8px;padding:5px 10px;transition:opacity .2s}
+#l3d .l3frame.drag .l3chip{opacity:0}
+#l3d .l3giz{border-radius:10px;padding:3px;background:rgba(20,21,24,.86);border-color:var(--line)}
+#l3d .l3giz button{border-radius:7px;font-weight:600;font-size:12.5px}#l3d .l3giz button:hover{background:var(--p3)}#l3d .l3giz button.on{background:var(--acc);color:#200a06}
+#l3d .l3reset{background:rgba(13,14,16,.6);border-color:transparent}
+#l3d .l3ctl{max-width:820px;gap:12px}
+#l3d .l3round{width:40px;height:40px;min-height:40px;border-radius:50%;background:var(--ink);border:0;color:#111;flex:none}
+#l3d .l3time{font-size:13px;min-width:70px}
+
+/* side: a rail of sections and one panel */
+#l3d .l3side{flex-direction:row;width:456px;flex-basis:456px;background:var(--p1);border-color:var(--line)}
+#l3d .l3tabs{flex:0 0 76px;flex-direction:column;flex-wrap:nowrap;gap:2px;margin:0;padding:8px 6px;border:0;border-right:1px solid var(--line);border-radius:0;background:none;overflow:auto;scrollbar-width:none}
+#l3d .l3tabs button{flex:0 1 58px;min-height:48px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;padding:4px 0;border-radius:9px;font-size:11.5px;font-weight:550;color:var(--mute);transition:background .12s,color .12s}
+#l3d .l3tabs button .ic{width:20px;height:20px}
+#l3d .l3tabs button:hover{background:var(--p2);color:var(--ink)}
+#l3d .l3tabs button.on{background:var(--p3);color:var(--ink);box-shadow:none}#l3d .l3tabs button.on .ic{color:var(--acc)}
+#l3d .l3scroll{padding:14px 14px 48px}
+#l3d:not([data-tab=object]) :is(#l3Src,#l3SrcBox,#l3Presets,.l3lh){display:none}
+#l3d .l3pt{margin:0 0 12px}#l3d .l3pt h2{margin:0;font-size:17px;font-weight:680;letter-spacing:-.01em}#l3d .l3pt p{margin:3px 0 0;font-size:13px;color:var(--mute)}
+#l3d .l3lh{margin:14px 0 8px;font-size:13.5px;font-weight:650}
+#l3d .l3tip{border-radius:10px;padding:12px 14px;background:var(--p2);border-color:var(--line)}#l3d .l3tip ol{font-size:13px;margin:6px 0 10px;color:#c6c7d0}
+#l3d .l3file{border-radius:10px;background:var(--p2);border-color:transparent;padding:10px}
+#l3d .l3file img{border-radius:7px;height:60px}
+#l3d .l3file .nm{margin-top:6px;color:var(--ink)}#l3d .l3file .l3hint{font-size:12px;opacity:1}
+#l3d .l3presets{padding:0 14px 4px 0;margin-right:-14px;scroll-snap-type:x proximity}
+#l3d .l3look{flex:0 0 86px;border-radius:9px;border-color:transparent;background:var(--p2);font-size:12px;font-weight:550;padding-bottom:7px;scroll-snap-align:start;text-overflow:ellipsis}
+#l3d .l3look i{margin-bottom:6px}#l3d .l3look:hover{border-color:#454753}
+
+#l3d:not([data-tab=object]) .l3tip:not(.any){display:none}
+#l3d .l3c>h4.dup{display:none}
+
+/* cards and controls */
+#l3d .l3c{margin:0 0 10px;padding:13px 13px 12px;border-radius:10px;background:var(--p2);border-color:transparent;box-shadow:none}
+#l3d .l3c>h4{margin:0 0 9px;font-size:13.5px;letter-spacing:0;text-transform:none;font-weight:650;color:var(--ink)}#l3d .l3c>h4::before{display:none}
+#l3d .l3sub{margin:13px 0 7px;font-size:12.5px;letter-spacing:0;text-transform:none;font-weight:550;color:var(--mute);text-align:left}
+#l3d .l3seg{border-radius:9px;padding:3px;gap:2px;background:#111215;border:1px solid var(--line)}#l3d .l3seg:has(button:nth-child(4)){border-radius:9px}
+#l3d .l3seg button{min-height:32px;padding:5px 8px;border-radius:7px;font-weight:550;font-size:13px;color:var(--mute)}
+#l3d .l3seg button:hover{color:var(--ink)}#l3d .l3seg button small{font-size:11.5px;font-weight:450}
+#l3d .l3seg button.on{background:var(--p3);color:var(--ink);box-shadow:0 1px 2px rgba(0,0,0,.4)}
+#l3d .l3chips{gap:6px}
+#l3d .l3chips button{min-height:36px;padding:5px 7px;border-radius:8px;border-color:transparent;background:var(--p3);font-weight:500;font-size:13px;line-height:1.2;box-shadow:none;color:#d3d4dc}
+#l3d .l3chips button:hover,#l3d .l3tiles button:hover,#l3d .l3parts button:hover,#l3d .l3lib button:hover{border-color:#4a4c57}
+#l3d .l3chips button.on{background:var(--soft);border-color:var(--acc);color:var(--ink);box-shadow:none}
+#l3d .l3tiles{gap:6px}
+#l3d .l3tiles button{border-radius:9px;border-color:transparent;background:var(--p3);font-weight:500;font-size:12px;padding:9px 3px 7px}
+#l3d .l3tiles button.on{background:var(--soft);border-color:var(--acc);color:var(--ink);box-shadow:none}
+#l3d .l3tiles .sw{width:50px;height:50px;box-shadow:none}#l3d .l3tiles .sw.sq{border-radius:8px}
+#l3d .l3parts button{border-radius:9px;border-color:transparent;background:var(--p3)}#l3d .l3parts button.on{background:var(--soft);border-color:var(--acc);box-shadow:none}#l3d .l3parts b{font-weight:600}
+#l3d .l3lib button{border-radius:9px;border-color:transparent;background:var(--p3)}#l3d .l3lib span{font-weight:500}
+#l3d .l3s{margin:5px 0 7px}#l3d .l3s-h{font-weight:500;font-size:13px;margin-bottom:0;color:#d3d4dc}
+#l3d input[type=range]{height:24px}
+#l3d input[type=range]::-webkit-slider-runnable-track{height:4px;background:linear-gradient(90deg,#d9dae2 var(--p,50%),#3a3c46 var(--p,50%))}
+#l3d input[type=range]::-moz-range-track{height:4px;background:#3a3c46}#l3d input[type=range]::-moz-range-progress{height:4px;background:#d9dae2}
+#l3d input[type=range]::-webkit-slider-thumb{width:16px;height:16px;margin-top:-6px;background:#fff;box-shadow:0 1px 4px rgba(0,0,0,.5);transition:box-shadow .12s}
+#l3d input[type=range]::-moz-range-thumb{width:16px;height:16px;background:#fff}
+#l3d input[type=range]:hover::-webkit-slider-thumb{box-shadow:0 0 0 5px rgba(255,255,255,.12)}
+#l3d #l3Scrub::-webkit-slider-runnable-track{background:linear-gradient(90deg,var(--acc) var(--p,0%),#3a3c46 var(--p,0%))}#l3d #l3Scrub::-moz-range-progress{background:var(--acc)}
+#l3d .l3t{flex-direction:row-reverse;justify-content:space-between;min-height:36px;font-weight:500;font-size:13.5px}
+#l3d .l3t .k{flex:0 0 34px;height:20px;background:#3a3c46}#l3d .l3t .k::after{width:14px;height:14px;background:#d5d6de}
+#l3d .l3t input:checked+.k{background:var(--acc)}#l3d .l3t input:checked+.k::after{transform:translateX(14px)}
+#l3d .l3col{border-radius:9px;background:#111215;border:1px solid var(--line);padding:4px 11px 4px 5px;font-weight:500;font-size:13px}#l3d .l3col input{width:26px;height:26px;border-radius:6px}#l3d .l3col input::-webkit-color-swatch{border-radius:6px}
+#l3d .l3desc{border-radius:9px;background:#111215;padding:11px 13px}#l3d .l3desc b{font-size:13.5px;font-weight:650}#l3d .l3desc span{font-size:13px;color:var(--mute)}
+#l3d .l3note{font-size:12.5px;color:var(--mute);margin:7px 0 0;line-height:1.45}#l3d .l3c>h4+.l3note{margin:-5px 0 8px}
+#l3d .l3num,#l3d select.l3sel,#l3d .l3vr select,#l3d .l3txt input{min-height:36px;border-radius:8px;border:1px solid var(--line);background-color:#111215;font-size:13px}
+#l3d textarea{border-radius:9px!important;border-color:var(--line)!important;background:#111215!important}
+#l3d .l3prog{height:6px;background:#111215}#l3d .l3prog i{background:var(--acc)}
+#l3d .l3out video{border-radius:9px}
+#l3d .kf{border-radius:9px;background:#111215}#l3d .kf-lane{border-radius:6px}#l3d .kf-row>button{font-weight:550}
+#l3d .l3toast{border-radius:10px;background:var(--p3);border-color:#3a3c46;font-size:13.5px}
+#l3d .l3busy{font-weight:600}
+
+@media (max-width:1180px) and (min-width:900px){#l3d .l3side{width:400px;flex-basis:400px}}
+@media (max-width:899px){
+  #l3d .l3stage{padding:10px 10px 6px;gap:6px;height:min(48dvh,104vw)}
+  #l3d .l3side{flex-direction:column;width:auto;flex:1 1 auto}
+  #l3d .l3tabs{flex:none;flex-direction:row;padding:6px 8px;border-right:0;border-bottom:1px solid var(--line)}
+  #l3d .l3tabs button{flex:0 0 68px;min-height:50px}
+  #l3d .l3scroll{padding:12px 12px 70px}
+  #l3d .l3chips button{min-height:42px}#l3d .l3seg button{min-height:40px}#l3d .l3btn.sm{min-height:38px}#l3d .l3num,#l3d select.l3sel,#l3d .l3vr select,#l3d .l3txt input{min-height:42px;font-size:16px}
+  #l3d input[type=range]{height:36px}#l3d input[type=range]::-webkit-slider-thumb{width:22px;height:22px;margin-top:-9px}#l3d .l3t{min-height:44px}
+}
+@media (max-width:520px){#l3d .l3mark,#l3d .l3top .l3vr{display:none}#l3d .l3top{padding-left:10px;padding-right:10px;gap:2px}#l3d .toolseg button{padding:0 10px;font-size:12.5px;min-height:34px}#l3d .l3top .l3hist{width:36px;flex:0 0 36px}#l3d .l3chip{display:none}#l3d .l3top .acc .ic{display:none}}
+@media (max-width:360px){#l3d .toolseg button{padding:0 6px;font-size:11.5px}#l3d .l3top .l3hist{width:30px;flex-basis:30px}#l3d #l3Help{display:none}#l3d .l3top .acc{padding:0 9px}}
 `;
 
 /* ================================================================ logo image -> cut-out -> outline -> 3D */
@@ -972,6 +1091,13 @@ function flatGeo(shapes, hs, depthMul, chisel = false) {
   }
   return extrudeShapes(shapes, depth, bs, bt, Math.round(3 + sm * 6), 48, S.obj.two);
 }
+/* Carved: two flat faces that meet in a sharp line down the middle of every stroke */
+function carvedGeo(shapes, hs, depthMul) {
+  const D = Math.max(.02, S.obj.depth * depthMul), half = Math.max(.004, hs), body = D * .28, g = carveGeo(shapes, {half, slope: .3 + 1.7 * Math.min(.5, D), body, lip: Math.min(half * .16, .012) * (.35 + S.obj.smooth), cap: half * 2.4, step: clamp(half * .28, .0055, .014)});
+  if (!g.attributes.position.count) return null; projUV(g); const u = g.attributes.uv1, p = g.attributes.position, [a, n] = g.userData.wall;
+  for (let i = a; i < a + n; i++) u.setXY(i, (p.getX(i) + p.getY(i)) * .5, p.getZ(i) / (body * 2) + .5);
+  return g;
+}
 /* Round (inflated) body: inside the outline h solves a Poisson equation (h = 0 on the edge), and the
    surface height is sqrt(2h): across any stroke that is a circle, so letters become round tubes and
    big areas become soft pillows. The edge follows the traced outline exactly (marching squares). */
@@ -1118,7 +1244,8 @@ const LETTER_ANIMS = [
 const LETTER_CYC = {jump: 3, spin: 2, flip: 2, domino: 2, punch: 2, drop: 1, pop: 1, type: 1, zoom: 1, vortex: 1, explode: 1, wave: 3, twist: 2, spread: 2};
 const COMPLEX = /[\u0590-\u109f\u1780-\u17ff]/;
 const letterName = id => LETTER_ANIMS.flatMap(g => g[1]).find(a => a[0] === id) || ['none', 'None', 'The letters stay together.'];
-function lettersOn() { return !!(S.anim.letters && S.anim.letters.id !== 'none'); }
+const lettersIn = s => !!(s.anim && s.anim.letters && s.anim.letters.id !== 'none') || revealLetters(s.reveal);
+function lettersOn() { return lettersIn(S); }
 /* finds the letters of a text part: small bits (dots, accents) go with their letter, and letters that touch are cut
    apart where the least metal joins them. Returns a label for every pixel and the letters in reading order. */
 function allParts() { const P = SEG.parts, m = (i, f) => f(...P.map(p => p.bbox[i])); return {n: P.reduce((a, p) => a + p.n, 0), bbox: [m(0, Math.min), m(1, Math.min), m(2, Math.max), m(3, Math.max)]}; }
@@ -1147,6 +1274,14 @@ function findGlyphs(k) {
   const mx = px.reduce((m, i) => Math.max(m, dt[i]), 0), rim = i => dt[i] > 2 && dt[i] < 2 + mx * .16;   /* the very edge is skipped: cut-outs often leave a pale fringe there */
   let rf = 0, ro = 0, nf = 1, no = 1; for (const i of px) if (far(i, fc) < far(i, oc)) { nf++; if (rim(i)) rf++; } else { no++; if (rim(i)) ro++; } if (rf / nf > ro / no) [fc, oc] = [oc, fc];
   const two = Math.hypot(fc[0] - oc[0], fc[1] - oc[1], fc[2] - oc[2]) > 60, face = i => far(i, fc) < far(i, oc);
+  /* letters drawn with a cut through them (stencil and carved styles): pieces that lie over each other and only leave a hairline gap are one letter. Only in flat artwork: letters rendered in 3D often overlap like this and are separate */
+  const rows = new Map(), row = b => { if (!rows.has(b.id)) { const a = new Int32Array((b.y1 - b.y0 + 1) * 2); for (let y = b.y0; y <= b.y1; y++) { let l = W, r = -1; for (let x = b.x0; x <= b.x1; x++) if (L[y * W + x] === b.id) { l = Math.min(l, x); r = x; } a[(y - b.y0) * 2] = l; a[(y - b.y0) * 2 + 1] = r; } rows.set(b.id, a); } return rows.get(b.id); };
+  const hair = (a, b) => { const A = row(a), C = row(b); let g = 1e9; for (let y = Math.max(a.y0, b.y0); y <= Math.min(a.y1, b.y1); y++) { const i = (y - a.y0) * 2, j = (y - b.y0) * 2; if (A[i + 1] < 0 || C[j + 1] < 0) continue; g = Math.min(g, Math.max(C[j] - A[i + 1], A[i] - C[j + 1])); } return g; };
+  for (let again = !two; again;) {
+    again = false; B.sort((p, q) => p.n - q.n);
+    for (let i = 0; i < B.length && !again; i++) { const a = B[i], w = a.x1 - a.x0 + 1; let best = null, bo = .34; for (const b of B) { if (b === a || b.n < a.n) continue; const o = (Math.min(a.x1, b.x1) - Math.max(a.x0, b.x0) + 1) / w, v = Math.min(a.y1, b.y1) - Math.max(a.y0, b.y0); if (o < bo || v < (a.y1 - a.y0) * .5 || hair(a, b) > Math.max(3, mh * .045)) continue; bo = o; best = b; }
+      if (best) { for (let y = a.y0; y <= a.y1; y++) for (let x = a.x0; x <= a.x1; x++) if (L[y * W + x] === a.id) L[y * W + x] = best.id; best.x0 = Math.min(best.x0, a.x0); best.x1 = Math.max(best.x1, a.x1); best.y0 = Math.min(best.y0, a.y0); best.y1 = Math.max(best.y1, a.y1); best.n += a.n; rows.delete(best.id); B.splice(i, 1); again = true; } }
+  }
   /* the cheapest path from top to bottom. First along the outline colour; then through the thinnest metal, only in clearly wide pieces */
   const seam = (b, m, col) => {
     const h = b.y1 - b.y0 + 1, lo = b.x0 + m, n = b.x1 - m - lo + 1; if (n < 3) return null; let c0 = new Float32Array(n), c1 = new Float32Array(n); const from = new Int8Array(n * h);
@@ -1160,7 +1295,10 @@ function findGlyphs(k) {
     if (!c) continue;
     const nb = {id: next++, x0: W, x1: 0, y0: H, y1: 0, n: 0}, ob = {id: b.id, x0: W, x1: 0, y0: H, y1: 0, n: 0};
     for (let y = c.h - 1, x = c.e; y >= 0; y--) { for (let xx = b.x0; xx <= b.x1; xx++) { const i = (y + b.y0) * W + xx; if (L[i] !== b.id) continue; const t = xx > x + c.lo ? nb : ob; L[i] = t.id; if (M[i]) { t.n++; t.x0 = Math.min(t.x0, xx); t.x1 = Math.max(t.x1, xx); t.y0 = Math.min(t.y0, y + b.y0); t.y1 = Math.max(t.y1, y + b.y0); } } x += c.from[y * c.n + x]; }
-    if (nb.n && ob.n) { B[q] = ob; B.push(nb); q--; }
+    /* a real letter is tall and has some weight. If one side is only a swash, a serif or a thin tail, the cut is undone */
+    const ok = o => two ? o.n : o.n && o.y1 - o.y0 + 1 >= Math.min(h, mh) * .4 && o.n >= b.n * .13 && o.x1 - o.x0 + 1 >= h * .16;
+    if (ok(nb) && ok(ob)) { B[q] = ob; B.push(nb); q--; }
+    else for (let y = b.y0; y <= b.y1; y++) for (let x = b.x0; x <= b.x1; x++) { const i = y * W + x; if (L[i] === nb.id) L[i] = b.id; }
   }
   return out(B);
 }
@@ -1266,7 +1404,8 @@ function buildUnit(u, budget) {
   } else {
     const tr = whole ? TRACE : traceField(TRACE.F, fd.v, fd.gw, fd.gh, fd.ox, fd.oy, budget);
     if (!tr.shapes.length) return null;
-    add(new THREE.Mesh(flatGeo(tr.shapes, tr.halfStroke, it.depth, style === 'chisel'), [FACE_MAT, SIDE_MAT, BEVEL_MAT]), 'two');
+    if (style === 'carved') { const g = carvedGeo(tr.shapes, tr.halfStroke, it.depth); if (!g) return null; add(new THREE.Mesh(g, [FACE_MAT, SIDE_MAT, BEVEL_MAT]), 'carve'); }
+    else add(new THREE.Mesh(flatGeo(tr.shapes, tr.halfStroke, it.depth, style === 'chisel'), [FACE_MAT, SIDE_MAT, BEVEL_MAT]), 'two');
   }
   s.style = style;
   s.box.setFromObject(inner, true);
@@ -1296,13 +1435,14 @@ function placeLinks(s, shift01) {
 function segMat(s, kind) {
   /* a part can use its own material; otherwise it shares the logo's */
   const id = s.it.mat;
-  if (!id) return kind === 'face' ? FACE_MAT : kind === 'bevel' ? BEVEL_MAT : SIDE_MAT;
+  if (!id) return kind === 'face' ? FACE_MAT : kind === 'carve' ? CARVE_MAT || (CARVE_MAT = makeMaterial('carve')) : kind === 'bevel' ? BEVEL_MAT : SIDE_MAT;
   const m = makeMaterial(kind, {id, ...matDef(id).p}); s.own.push(m); return m;
 }
 function assignSegMaterials() {
   for (const s of SEGS) {
     s.own = s.own.filter(m => { if (s.ov && m === s.ov.material) return true; disposeMat(m); return false; });
     if (s.matKind === 'two' && s.mesh) s.mesh.material = [segMat(s, 'face'), segMat(s, 'side'), segMat(s, 'bevel')];
+    else if (s.matKind === 'carve' && s.mesh) s.mesh.material = [segMat(s, 'carve'), segMat(s, 'side'), segMat(s, 'bevel')];
     else if (s.matKind === 'one' && s.mesh) s.mesh.material = segMat(s, 'face');
     else if (s.matKind === 'chain') {
       /* chain links and beads are real metal: the logo's metal if it has one, else the part's own colour */
@@ -1318,9 +1458,10 @@ function assignSegMaterials() {
 const SEG_ANIMS = [['none', 'Stay', 'Moves together with the logo.'], ['float', 'Float', 'Bobs up and down on its own.'], ['popout', 'Pop out', 'Comes toward the camera and goes back.'],
   ['spin', 'Spin', 'Turns round like a coin.'], ['roll', 'Roll', 'Turns in place like a wheel. Good for rings and stars.'], ['swing', 'Swing', 'Hangs from its top and swings. Good for chains.'],
   ['wobble', 'Wobble', 'Tilts a little in 3D.'], ['orbit', 'Circle', 'Moves round in a small circle.'], ['pulse', 'Pulse', 'Pops on the beat.'], ['shake', 'Shake', 'Shakes on the beat.'],
-  ['appear', 'Pop in', 'Grows in at the start and shrinks away at the end of the loop.'], ['flow', 'Flow', 'A glint, the chain links or the beads run along the line.']];
-const SEG_STYLES = [['logo', 'Same as logo'], ['flat', 'Flat'], ['chisel', 'Chisel'], ['round', 'Round'], ['tube', 'Tube'], ['chain', 'Chain links'], ['beads', 'Beads']];
-const SEG_CYC = {float: 2, popout: 1, spin: 1, roll: 1, swing: 2, wobble: 2, orbit: 1, flow: 2};
+  ['appear', 'Pop in', 'Grows in at the start and shrinks away at the end of the loop.'], ['flow', 'Flow', 'A glint, the chain links or the beads run along the line.'],
+  ['around', 'Circle the logo', 'Flies round the logo, in front and behind.'], ['groove', 'Dance', 'Rocks and bounces to the beat.'], ['somersault', 'Flip', 'Flips over, then rests.'], ['drift', 'Drift', 'Glides along a slow figure eight and turns with it.'], ['hit', 'Beat hit', 'Jumps at the camera on the beat.']];
+const SEG_STYLES = [['logo', 'Same as logo'], ['flat', 'Flat'], ['chisel', 'Chisel'], ['carved', 'Carved'], ['round', 'Round'], ['tube', 'Tube'], ['chain', 'Chain links'], ['beads', 'Beads']];
+const SEG_CYC = {float: 2, popout: 1, spin: 1, roll: 1, swing: 2, wobble: 2, orbit: 1, flow: 2, around: 1, somersault: 2, drift: 1};
 function segCycles(base, speed) { const c = base * S.ex.dur / 10 * speed; return S.ex.loop ? Math.max(1, Math.round(c)) : c; }
 function placeBase(s, it) {
   const d = THREE.MathUtils.degToRad, k = it.s ?? 1, b = s.base;
@@ -1336,6 +1477,7 @@ function animateSegs(p) {
       const want = it.follow === false ? FREE : LOGO_MESH; if (want && s.base.parent !== want) want.add(s.base);
       s.base.visible = !it.hide;
       if (s.mixer) animateModelClip(s, it, p);
+      if (s.lib && !it.hide) s.lib.update(p, libEnv(it, p, s.k * (it.s ?? 1) * (it.sx ?? 1)));
     }
     const g = s.group, a = it.amt, ph = (it.offset || 0) + (s.u.li || 0) * (it.letters ? it.stagger : 0);
     const n = segCycles(SEG_CYC[it.anim] || 1, it.speed || 1), w = TAU * (n * p + ph), pv = it.anim === 'swing' ? s.top : s.c;
@@ -1349,6 +1491,11 @@ function animateSegs(p) {
       case 'roll': g.rotation.z -= TAU * (n * p + ph); break;
       case 'swing': g.rotation.z += .32 * a * Math.sin(w); break;
       case 'wobble': g.rotation.x += .28 * a * Math.sin(w); g.rotation.y += .32 * a * Math.cos(w); break;
+      case 'around': { const sz = (it.s || 1) * .5, R = Math.max(Math.abs(s.base.position.x), LOGO_DIM.w / 2 + .15 + sz * .6), y = s.base.position.y, x0 = s.base.position.x < 0 ? Math.PI : 0; s.base.position.set(R * Math.cos(w + x0), y * .5 + .12 * a * Math.sin(w + 1), R * .85 * Math.sin(w + x0)); break; }
+      case 'groove': { const B = S.ex.loop ? Math.max(2, Math.round(beats() / 2) * 2) : beats(), v = Math.PI * (B * p + ph), d = Math.abs(Math.cos(v)); g.rotation.z += .16 * a * Math.sin(v); g.position.y += .09 * a * (d - .6); g.rotation.y += .25 * a * Math.sin(v); break; }
+      case 'somersault': { const u = fract(n * p + ph), e = easeIO(clamp(u / .5, 0, 1)); g.rotation.x -= TAU * e; g.position.z += .25 * a * Math.sin(Math.PI * e); break; }
+      case 'drift': g.position.x += .16 * a * Math.sin(w); g.position.y += .09 * a * Math.sin(2 * w); g.rotation.y += .5 * a * Math.cos(w); g.rotation.z -= .08 * a * Math.cos(w); break;
+      case 'hit': { const x = fract(beats() * p + ph), e = x < .05 ? x / .05 : Math.exp(-(x - .05) * 7) * (1 - sstep(.8, 1, x)); g.position.z += .4 * a * e; g.scale.multiplyScalar(1 + .12 * a * e); break; }
       case 'orbit': g.position.x += .08 * a * Math.cos(w); g.position.y += .08 * a * Math.sin(w); break;
       case 'pulse': case 'shake': {
         const B = beats() / (it.anim === 'shake' ? 2 : 1), ub = fract(B * p + ph), env = x => x < 0 ? 0 : x < .04 ? x / .04 : Math.exp(-(x - .04) * 9);
@@ -1359,36 +1506,42 @@ function animateSegs(p) {
       case 'appear': { const u = fract(p + ph), k = u < .15 ? easeOutBack(u / .15) : u > .9 ? 1 - easeIO((u - .9) / .1) : 1; g.scale.setScalar(Math.max(1e-4, k)); break; }
     }
     if (s.u.gn && lettersOn()) letterPose(s, p);
+    if (RV && !s.model) revealPose(S.reveal, RV, g, s.c, s.box.max.x - s.box.min.x, s.box.max.y - s.box.min.y, s.u.gi ?? SEGS.indexOf(s), s.u.gn || SEGS.length, S.reveal.order);
+    else if (RV && S.reveal.rest === 'after') g.scale.multiplyScalar(Math.max(1e-4, RV.rest));
     const flowing = it.anim === 'flow';
     if (s.ov) { s.ov.visible = flowing; if (flowing) s.ovTex.offset.x = -fract(n * p); }
     if (s.inst) { const want = flowing ? fract(n * p) : 0; if (want !== s.shift) { s.shift = want; placeLinks(s, want); } }
   }
   /* outline of the selected part, only while the Parts tab is open */
   if (SELBOX) {
-    const sel = !EXPORTING && TAB === 'parts' ? selectedUnits().filter(s => s.group.visible && s.base.visible) : [];
+    const sel = !EXPORTING && onStage() ? selectedUnits().filter(s => s.group.visible && s.base.visible) : [];
     SELBOX.visible = sel.length > 0;
     if (sel.length) { SELBOX.box.makeEmpty(); SCENE.updateMatrixWorld(true); for (const s of sel) SELBOX.box.expandByObject(s.group); SELBOX.box.expandByScalar(.02); }
   }
 }
 function pickSeg(e) {
-  const units = (segMode() ? SEGS : []).concat(MSEGS.filter(u => S.models[u.id]));
+  const units = (segMode() ? SEGS : []).concat(MSEGS.filter(u => S.models[u.id]), CUNITS);
   if (!units.length) return false;
   const r = UI.cv.getBoundingClientRect(), m = new THREE.Vector2(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
   SCENE.updateMatrixWorld(true); RAY.setFromCamera(m, CAM);
   const shown = o => { for (; o; o = o.parent) if (!o.visible) return false; return true; };
-  const h = RAY.intersectObjects(units.map(s => s.base), true).find(x => x.object.userData.seg && shown(x.object));
+  const h = RAY.intersectObjects(units.map(s => s.base), true).find(x => (x.object.userData.seg || x.object.userData.coil) && shown(x.object));
   if (!h) {
     /* a tap on empty space lets go of the selection (like clicking empty space in Blender) */
+    if (TAB === 'effect' && CSEL) { CSEL = ''; renderPane(); DIRTY = true; }
     if (TAB === 'parts' && (MSEL || SEG.sel >= 0)) { MSEL = ''; SEG.sel = -1; renderPane(); DIRTY = true; }
     return false;
   }
+  const cu = h.object.userData.coil; if (cu) { CSEL = cu.id; TAB = 'effect'; renderPane(); const c = UI.pane.querySelector('#l3Coil'); if (c) c.scrollIntoView({block: 'nearest'}); DIRTY = true; return true; }
   const u = h.object.userData.seg;
   if (u.model) { MSEL = u.id; SEG.sel = -1; } else { SEG.sel = u.u.k; MSEL = ''; }
-  TAB = 'parts'; renderPane(); DIRTY = true; return true;
+  TAB = u.model && u.lib ? 'models' : 'parts'; renderPane(); DIRTY = true; return true;
 }
-function itemOf(s) { return s.model ? S.models[s.id] : s.it; }
-function itemPath(s) { return s.model ? 'models.' + s.id : s.u.k < 0 ? '' : 'parts.items.' + s.pt.key; }
+const onStage = () => TAB === 'parts' || TAB === 'models' || TAB === 'effect';   /* the tabs where things can be moved on the stage */
+function itemOf(s) { return s.coil ? coilSet(s.id) : s.model ? S.models[s.id] : s.it; }
+function itemPath(s) { return s.coil ? 'fx.auraPos.' + s.id : s.model ? 'models.' + s.id : s.u.k < 0 ? '' : 'parts.items.' + s.pt.key; }
 function selectedUnits() {
+  if (TAB === 'effect') return CUNITS.filter(u => u.id === CSEL);
   if (MSEL) { const m = MSEGS.find(x => x.id === MSEL); return m && S.models[m.id] ? [m] : []; }
   if (segMode() && SEG.sel >= 0) return SEGS.filter(s => s.u.k === SEG.sel);
   return [];
@@ -1463,9 +1616,10 @@ function badNormals(n) {
   return false;
 }
 async function buildModel(rec) {
-  const {root, clips} = await parseModel(rec.files);
+  const lib = rec.lib ? await loadLib(rec.lib) : null, {root, clips} = lib ? {root: lib.root, clips: []} : await parseModel(rec.files);
+  if (lib) lib.set({}, libInfo());
   if (!root) throw new Error('no meshes');
-  const u = {model: true, id: rec.id, rec, own: [], c: new THREE.Vector3(), top: new THREE.Vector3(), u: {k: -9, li: 0}, clips, mixer: null, action: null, tris: 0};
+  const u = {model: true, id: rec.id, rec, own: [], c: new THREE.Vector3(), top: new THREE.Vector3(), u: {k: -9, li: 0}, clips, lib, mixer: null, action: null, tris: 0};
   root.traverse(o => {
     if (!o.isMesh) return;
     const g = o.geometry; if (!g.attributes.normal || badNormals(g.attributes.normal)) { g.deleteAttribute('normal'); g.computeVertexNormals(); }
@@ -1483,10 +1637,16 @@ async function buildModel(rec) {
   u.base.name = rec.name;
   const half = size.clone().multiplyScalar(k / 2); u.box0 = new THREE.Box3(half.clone().negate(), half); u.top.set(0, half.y, 0);
   if (clips.length) { u.mixer = new THREE.AnimationMixer(root); }
+  u.k = k; if (lib) { lib.update(0, libEnv({glow: 1, speed2: 1, rim: 1}, 0)); }
   u.thumb = modelThumb(u);
   return u;
 }
 function modelDefaults(u) {
+  if (u.lib) {
+    const m = LIB[u.rec.lib], q = m.spot({w: LOGO_DIM.w, h: LOGO_DIM.h, d: LOGO_DIM.d}), same = MSEGS.filter(o => o !== u && o.rec.lib === u.rec.lib && S.models[o.id]).length, f = v => +v.toFixed(2);
+    const at = {x: f((q.x || 0) + (same % 2 ? -2 * (q.x || .4) : 0)), y: f(q.y || 0), z: f(q.z || 0), s: f(q.s || 1), rx: q.rx || 0, ry: (q.ry || 0) * (same % 2 ? -1 : 1), rz: (q.rz || 0) * (same % 2 ? -1 : 1)};
+    return {name: T(m.n), ...PLACE0, ...at, home: at, anim: q.anim || 'none', amt: 1, speed: 1, offset: 0, mat: 'own', keep: true, hide: false, follow: q.follow !== false, play: true, clip: 0, aspeed: 1, c1: m.c1, c2: m.c2, text: S.text.on ? S.text.value.split('\n')[0].slice(0, 24) : m.text || '', glow: 1, speed2: 1, rim: m.rim ?? 1};
+  }
   const n = MSEGS.filter(m => S.models[m.id]).length, s = +clamp(LOGO_DIM.h * 1.15, .5, 1.3).toFixed(2), w = LOGO_DIM.w / 2 + s * .5 + .12, h = LOGO_DIM.h / 2 + s * .5 + .1;
   const spot = [[w, 0, 0], [-w, 0, 0], [0, h, 0], [0, -h, 0], [w, h, 0], [-w, h, 0]][n % 6];
   return {name: u.rec.name.replace(/\.[a-z0-9]+$/i, '').slice(0, 40), ...PLACE0, x: +spot[0].toFixed(2), y: +spot[1].toFixed(2), s, hx: +spot[0].toFixed(2), hy: +spot[1].toFixed(2), hs: s,
@@ -1500,12 +1660,18 @@ function animateModelClip(u, it, p) {
   const c = S.ex.dur * (it.aspeed || 1) / dur, n = S.ex.loop ? Math.max(1, Math.round(c)) : c;
   u.mixer.setTime(fract(n * p + (it.offset || 0)) * dur);
 }
+/* what the library models need to know: the beat, the length of the loop, and the logo for screens and labels */
+function libInfo() { return {logo: LOGO.tex || null, key: LOGO.name + '|' + (LOGO.w || 0) + '|' + (LOGO_TEX ? LOGO_TEX.uuid : ''), dim: LOGO_DIM}; }
+function libEnv(it, p, k) {
+  const B = beats(), ub = fract(B * p + 1e-6), D = S.ex.dur;
+  return {it, D, B, ub, kick: ub < .05 ? ub / .05 : Math.exp(-(ub - .05) * 7) * (1 - sstep(.85, 1, ub)), cyc: n => n > 0 ? segCycles(n, 1) : 0, dim: LOGO_DIM, k: k || 1};
+}
 function disposeModelMats(u) { for (const m of u.own) m.dispose(); u.own = []; }
 /* Own look = the model's own materials. Same as logo / any material: that look, in the model's own
    colours and textures (Keep colours) or in the material's colour. */
 function applyModelMaterial(u) {
   const it = S.models[u.id]; if (!it) return;
-  disposeModelMats(u);
+  disposeModelMats(u); if (u.lib) u.lib.set(it, libInfo());
   const id = it.mat === 'logo' ? (S.mat.id === 'original' ? 'own' : S.mat.id) : it.mat || 'own', cache = new Map();
   const conv = m => {
     if (cache.has(m)) return cache.get(m);
@@ -1521,7 +1687,7 @@ function applyModelMaterial(u) {
   });
   DIRTY = true;
 }
-function saveModelRecs() { IDB.set('models', MODEL_RECS.map(r => ({id: r.id, name: r.name, files: r.files}))); }
+function saveModelRecs() { IDB.set('models', MODEL_RECS.map(r => ({id: r.id, name: r.name, files: r.files, lib: r.lib || ''}))); }
 async function addModelFiles(list) {
   const files = [...list], main = files.find(isModelFile);
   if (!main) { toast(T('Choose a 3D model: GLB (best), glTF, OBJ or STL.'), 4500); return; }
@@ -1544,12 +1710,22 @@ async function duplicateModel(id) {
   const src = MSEGS.find(m => m.id === id), it = S.models[id]; if (!src || !it) return;
   busy(T('Loading 3D model…'));
   try {
-    const nid = 'm' + Date.now().toString(36) + Math.floor(Math.random() * 1296).toString(36), rec = {id: nid, name: src.rec.name, files: src.rec.files};
+    const nid = 'm' + Date.now().toString(36) + Math.floor(Math.random() * 1296).toString(36), rec = {id: nid, name: src.rec.name, files: src.rec.files, lib: src.rec.lib};
     const u = await buildModel(rec);
     S.models[nid] = {...deep(it), x: +((it.x || 0) + .35).toFixed(2), y: +((it.y || 0) - .2).toFixed(2), name: it.name + ' 2'};
     MSEGS.push(u); MODEL_RECS.push(rec); saveModelRecs(); LOGO_MESH.add(u.base); applyModelMaterial(u);
     MSEL = nid; placeFloor(); renderPane(); snapLater(); saveLater(); DIRTY = true;
   } catch (e) { console.error(e); toast(modelError(e), 5000); }
+  busy('');
+}
+/* a model from the built-in library */
+async function addLibModel(lid) {
+  if (!LIB[lid]) return; busy(T('Loading 3D model…'));
+  try {
+    const id = 'm' + Date.now().toString(36) + Math.floor(Math.random() * 1296).toString(36), rec = {id, name: LIB[lid].n, files: [], lib: lid}, u = await buildModel(rec);
+    snap(); S.models[id] = modelDefaults(u); MSEGS.push(u); MODEL_RECS.push(rec); saveModelRecs(); LOGO_MESH.add(u.base); applyModelMaterial(u);
+    MSEL = id; SEG.sel = -1; TAB = 'models'; placeFloor(); renderPane(); snapLater(); saveLater(); DIRTY = true; toast(T('Model added. Drag the handles to place it.'), 3500); busy(''); return id;
+  } catch (e) { console.error(e); toast(T('Could not load this model. Check that all the m-….glb files are next to index.html.'), 6500); }
   busy('');
 }
 function removeModel(id) {
@@ -1572,7 +1748,7 @@ async function restoreModels() {
   }
   for (const id of Object.keys(S.models)) if (!MODEL_RECS.some(r => r.id === id)) delete S.models[id];
   if (recs.length !== MODEL_RECS.length) saveModelRecs();
-  if (MSEGS.length) { placeFloor(); if (TAB === 'parts') renderPane(); DIRTY = true; }
+  if (MSEGS.length) { placeFloor(); if (onStage()) renderPane(); DIRTY = true; }
 }
 
 /* what the camera frames and where the floor goes: the logo and every model, as placed */
@@ -1625,7 +1801,7 @@ function setGizMode(m) {
 /* attach the handles to the selected part while the Parts tab is open */
 function syncGizmo() {
   if (!GIZ.tc) return;
-  const u = !EXPORTING && TAB === 'parts' && !PAINT.on ? selectedUnits()[0] : null, it = u && itemOf(u), on = !!(u && it && !it.hide);
+  const u = !EXPORTING && onStage() && !PAINT.on ? selectedUnits()[0] : null, it = u && itemOf(u), on = !!(u && it && !it.hide);
   if (on && GIZ.tc.object !== u.base) { GIZ.tc.attach(u.base); GIZ.unit = u; GIZ.tc.setMode(GIZ.mode); }
   else if (!on && GIZ.tc.object) { GIZ.tc.detach(); GIZ.unit = null; }
   GIZ.tc.enabled = on;
@@ -1647,16 +1823,23 @@ const placeUI = k => H.sub('Move, rotate, scale') +
   `<div class="l3row"><button type="button" class="l3btn sm ghost" data-act="resetPlace">${esc(T('Reset position'))}</button></div>`;
 const MODEL_MATS = () => [['own', 'Own look'], ['logo', 'Same as logo'], ...MATS.filter(m => m.id !== 'original').map(m => [m.id, m.n])];
 const modelSummary = it => `${T((SEG_ANIMS.find(a => a[0] === it.anim) || SEG_ANIMS[0])[1])} · ${T((MODEL_MATS().find(m => m[0] === it.mat) || ['', 'Own look'])[1])}`;
-function modelsPane() {
+const LIB_IDS = LIB_GROUPS.flatMap(g => g[1]), libPos = id => { const i = LIB_IDS.indexOf(id), rows = Math.ceil(LIB_IDS.length / 4); return `${(i % 4) * 100 / 3}% ${rows > 1 ? Math.floor(i / 4) * 100 / (rows - 1) : 0}%`; };
+/* settings that only the library models have */
+function libUI(u, it, k) {
+  const m = LIB[u.rec.lib], o = m.o || [];
+  return H.sub('Look') + H.note(m.d) + (o.includes('text') || m.text ? `<label class="l3txt"><span>${esc(T('Name on it'))}</span><input type="text" maxlength="24" data-set="${k}.text" value="${esc(it.text || '')}"></label>` : '') +
+    `<div class="l3row">${m.c1 ? H.col(k + '.c1') : ''}${m.c2 ? H.col(k + '.c2') : ''}</div>` + (o.includes('glow') ? H.sl(k + '.glow', 'Light and glow', 0, 2, .01, 'pct') : '') + H.sl(k + '.rim', 'Edge light', 0, 3, .01, 'pct') + (o.includes('spin') ? H.sl(k + '.speed2', m.sp || 'Its own motion', 0, 3, .05, 'x') : '');
+}
+function modelsPane(title = '3D models') {
   const list = MSEGS.filter(u => S.models[u.id]);
-  let h = H.card('3D models', H.note('Add a 3D model next to your logo: a GLB file works best (glTF, OBJ and STL work too). It gets the same motions and materials as the logo parts, and you can move, turn and size it on the stage.') +
+  let h = H.card(title, H.note('Add a 3D model next to your logo: a GLB file works best (glTF, OBJ and STL work too). It gets the same motions and materials as the logo parts, and you can move, turn and size it on the stage.') +
     (list.length ? `<div class="l3parts">${list.map(u => { const it = S.models[u.id]; return `<button type="button" data-model="${u.id}" class="${MSEL === u.id ? 'on' : ''}">${u.thumb ? `<img alt="" src="${u.thumb}">` : '<span class="l3cube"></span>'}<b>${esc(it.name)}</b><small>${esc(modelSummary(it))}</small></button>`; }).join('')}</div>` : '') +
     `<div class="l3row"><label class="l3btn sm" for="l3Model">${esc(T('Add 3D model'))}</label></div>`);
   const u = list.find(x => x.id === MSEL);
   if (u) {
     const it = S.models[u.id], k = 'models.' + u.id, an = SEG_ANIMS.find(a => a[0] === it.anim) || SEG_ANIMS[0];
     h += H.card(`${T('Model')}: ${it.name}`,
-      placeUI(k) +
+      (u.lib ? libUI(u, it, k) : '') + placeUI(k) +
       H.sub('Motion') + H.chips(k + '.anim', SEG_ANIMS.filter(a => a[0] !== 'flow').map(a => [a[0], a[1]])) + H.desc(an[1], an[2]) +
       (it.anim !== 'none' ? (it.anim !== 'spin' && it.anim !== 'roll' ? H.sl(k + '.amt', 'Amount', 0, 2, .01, 'pct') : '') + H.sub('Speed') + H.seg(k + '.speed', [[.5, 'Slow'], [1, 'Normal'], [2, 'Fast'], [3, 'Faster']]) + H.sl(k + '.offset', 'Timing', 0, 1, .01, 'pct') : '') +
       H.tg(k + '.follow', 'Moves with the logo\'s animation') +
@@ -1824,6 +2007,7 @@ function makePattern(id) {
 let R = null, SCENE, CAM, PIVOT, LOGO_GROUP, COILS, FLY_GROUP, PART_GROUP, SHADOW, REFL = null, KEY, RIM, FILL, SPOT, ENV_CACHE = {}, PMREM;
 let COMPOSER, RPASS, TAP, BOKEH, BLOOM, OUTP, FINAL, PRES, ACC = [], ACCQ, BG_TEX = null, BG_IMG = null, BG_FILE = null;
 let FACE_MAT = null, SIDE_MAT = null, BEVEL_MAT = null, LOGO_TEX = null, SIDE_TEX = null, FACE_NRM = null, FACE_TONE = null;
+let CARVE_MAT = null;
 const SIZE = {w: 2, h: 2, ss: 1};
 
 const VS = 'varying vec2 vUv;void main(){vUv=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}';
@@ -1916,6 +2100,11 @@ function initRenderer(cv) {
      highlight can be hundreds of times brighter than white and would otherwise flood a detailed logo. */
   BLOOM.materialHighPassFilter.fragmentShader = `uniform sampler2D tDiffuse;uniform float luminosityThreshold;varying vec2 vUv;
 void main(){vec3 c=max(texture2D(tDiffuse,vUv).rgb,0.);float v=max(c.r,max(c.g,c.b)),k=max(0.,v-luminosityThreshold);k=k/(1.+k*.62);gl_FragColor=vec4(c/max(v,1e-4)*k,1.);}`;
+  /* "Keep the letters clear": the glow stays round the logo, and less of it lies on top of the logo itself */
+  SAFE = {rt: new THREE.WebGLRenderTarget(2, 2, {type: THREE.UnsignedByteType, samples: 4}), m: new THREE.MeshBasicMaterial({color: '#ffffff', side: THREE.DoubleSide}), u: {tMask: {value: null}, uSafe: {value: 0}}};
+  const bm = BLOOM.blendMaterial; bm.uniforms.tMask = SAFE.u.tMask; bm.uniforms.uSafe = SAFE.u.uSafe;
+  bm.fragmentShader = 'uniform float opacity,uSafe;uniform sampler2D tDiffuse,tMask;varying vec2 vUv;void main(){vec4 t=texture2D(tDiffuse,vUv);float k=1.;if(uSafe>0.)k=1.-uSafe*.92*texture2D(tMask,vUv).r;gl_FragColor=opacity*k*t;}'; bm.needsUpdate = true;
+  const br = BLOOM.render.bind(BLOOM); BLOOM.render = (r, ...a) => { SAFE.u.uSafe.value = S.fx.bloomSafe * (RV ? clamp(RV.x * 3 - 2, 0, 1) : 1); if (SAFE.u.uSafe.value > .004) glowMask(r); br(r, ...a); };
   OUTP = new OutputPass();
   FINAL = new ShaderPass(FinalShader);
   [RPASS, TAP, BOKEH, BLOOM, OUTP, FINAL].forEach(p => COMPOSER.addPass(p));
@@ -1925,6 +2114,15 @@ void main(){vec3 c=max(texture2D(tDiffuse,vUv).rgb,0.);float v=max(c.r,max(c.g,c
   return true;
 }
 
+let SAFE = null;
+/* the outline of the logo in white, drawn small */
+function glowMask(r) {
+  const w = Math.max(2, SIZE.w | 0), h = Math.max(2, SIZE.h | 0); if (SAFE.rt.width !== w || SAFE.rt.height !== h) SAFE.rt.setSize(w, h);
+  const bg = SCENE.background, ov = SCENE.overrideMaterial, m = CAM.layers.mask, c = new THREE.Color(), a = r.getClearAlpha(), fog = SCENE.fog, su = r.shadowMap.autoUpdate; r.getClearColor(c);
+  for (const s of SEGS) s.group.traverse(o => o.layers.enable(9));
+  SCENE.background = null; SCENE.fog = null; SCENE.overrideMaterial = SAFE.m; CAM.layers.set(9); r.shadowMap.autoUpdate = false; r.setRenderTarget(SAFE.rt); r.setClearColor(0, 0); r.clear(); r.render(SCENE, CAM);
+  CAM.layers.mask = m; SCENE.background = bg; SCENE.overrideMaterial = ov; SCENE.fog = fog; r.shadowMap.autoUpdate = su; r.setClearColor(c, a); SAFE.u.tMask.value = SAFE.rt.texture;
+}
 /* Set the output size. `ss` renders the scene larger and filters it down (supersampling). */
 function setRenderSize(w, h, ss = 1) {
   SIZE.w = w; SIZE.h = h; SIZE.ss = ss;
@@ -1939,12 +2137,15 @@ function setRenderSize(w, h, ss = 1) {
 }
 
 /* ================================================================ environments and lighting */
-const LIGHTS = [['chrome', 'Chrome Studio'], ['studio', 'Studio'], ['dramatic', 'Dramatic'], ['sunset', 'Sunset'], ['neon', 'Neon'], ['moon', 'Moonlight'], ['spot', 'Spotlight'], ['party', 'Pastel Party'], ['stage', 'LED Stage'], ['spooky', 'Spooky'], ['garden', 'Golden Hour']];
+const LIGHTS = [['chrome', 'Chrome Studio'], ['studio', 'Studio'], ['dramatic', 'Dramatic'], ['sunset', 'Sunset'], ['neon', 'Neon'], ['moon', 'Moonlight'], ['spot', 'Spotlight'], ['party', 'Pastel Party'], ['stage', 'LED Stage'], ['spooky', 'Spooky'], ['garden', 'Golden Hour'], ['jewel', 'Cut Metal']];
 /* Each light set is a small studio: a sky gradient with a bright horizon band (the classic chrome
    line) and softboxes [x, y, z, width, height, colour, intensity, kind] with soft falloff, so
    chrome and glass show smooth gradients instead of flat white blocks. kind: 0 round, 1 strip,
    2 large front panel (bright above, dark below) that keeps metal faces readable from the front. */
 const LIGHT_DEF = {
+  /* for the Carved shape: every direction a face can lean to has its own tone, so all facets read, and none goes black */
+  jewel: {sky: ['#aab3c6', '#30343f', '#15171d'], hz: ['#ffffff', 1.2], panels: [[0, 6, 1.5, 10, 2.6, '#ffffff', 2.4, 1], [-5, 1.2, 2.6, 2.2, 7, '#ffffff', 2.7, 1], [5.2, .6, 2.2, .8, 7, '#cfdcff', 1.6, 1], [2.6, -4.6, 2.5, 6, 1.1, '#9fb4e6', .8, 1], [-3.5, 4.2, 4.5, 2.2, 2.2, '#ffffff', 2.2, 0], [0, .8, 8, 15, 10, '#eef2ff', .5, 2], [3.4, 3, -5, .8, 7, '#ffffff', 2, 1]],
+    key: ['#ffffff', 2], rim: ['#dfe8ff', 2.4], fill: ['#ffffff', '#1a1c24', .12], spot: 0},
   /* black room with thin bright strips: the high-contrast bands that make chrome look like real chrome */
   chrome: {sky: ['#0c0d10', '#020203', '#000000'], hz: ['#ffffff', 1.5], panels: [[0, 6.5, .5, 9, .9, '#ffffff', 3.3, 1], [-4.2, 1.4, 3.2, .7, 8, '#ffffff', 3.58, 1], [4.6, 1.6, 2.4, .6, 8, '#ffffff', 2.75, 1],
     [0, -1.8, 5.5, 8, .5, '#ffffff', 1.93, 1], [-3.2, 2.5, -5, .8, 7, '#ffffff', 2.48, 1], [3.4, 3, -5, .8, 7, '#ffffff', 2.2, 1], [1.6, 3.2, 6, 1.8, 1.8, '#ffffff', 1.65, 0], [-6, 4, -1, 2.4, 2.4, '#dfe6ff', 1.21, 0], [0, .9, 8, 15, 9, '#f4f6ff', .85, 2]],
@@ -2043,14 +2244,11 @@ function buildLedScene() {
   applyLighting(); updateBackground();
 }
 function applyLighting() {
-  const id = S.fx.light, L = LIGHT_DEF[id] || LIGHT_DEF.studio, k = S.fx.lightAmt;
+  const id = S.fx.light, L = LIGHT_DEF[id] || LIGHT_DEF.studio;
   SCENE.environment = LED.sc ? ledEnv() : envFor(id);
-  SCENE.environmentIntensity = k;
-  KEY.color.set(L.key[0]); KEY.intensity = L.key[1] * k;
-  RIM.color.set(L.rim[0]); RIM.intensity = L.rim[1] * k;
-  FILL.color.set(L.fill[0]); FILL.groundColor.set(L.fill[1]); FILL.intensity = L.fill[2] * k;
-  SPOT.intensity = L.spot * k;
+  KEY.color.set(L.key[0]); RIM.color.set(L.rim[0]); FILL.color.set(L.fill[0]); FILL.groundColor.set(L.fill[1]); lightLevels();
 }
+function lightLevels() { const L = LIGHT_DEF[S.fx.light] || LIGHT_DEF.studio, k = S.fx.lightAmt * LK[0]; SCENE.environmentIntensity = k; KEY.intensity = L.key[1] * k; RIM.intensity = L.rim[1] * S.fx.lightAmt * LK[1]; FILL.intensity = L.fill[2] * k; SPOT.intensity = L.spot * k; }
 
 /* ================================================================ logo materials and textures */
 function patternTex(id, which, rep) {
@@ -2134,6 +2332,14 @@ function makeMaterial(kind, ms = S.mat) {
     if (S.obj.two) { P.emissive.set(S.obj.side); P.emissiveIntensity = S.obj.glow * .07; }
     return P;
   }
+  if (kind === 'carve') {
+    const P = physMaterial(ms), m2 = matDef(ms.id), sol = S.obj.colorMode === 'solid';
+    if (!sol && LOGO_TEX) { P.map = LOGO_TEX; P.color.set('#ffffff'); P.emissiveMap = LOGO_TEX; P.emissive.set('#ffffff'); P.emissiveIntensity = m2.orig ? .3 : .12; if (m2.orig) { P.clearcoat = Math.max(P.clearcoat, .6); P.clearcoatRoughness = .05; } }
+    else P.color.set(sol ? S.obj.color : m2.base || '#ffffff');
+    if (ms.metal > .5) { P.envMapIntensity = 1.5; if (sol) P.color.lerp(new THREE.Color('#ffffff'), .22); }
+    if (S.tex.id !== 'none') { P.bumpMap = patternTex(S.tex.id, 'hei', S.tex.scale * 1.2); P.bumpScale = S.tex.relief * 4; }
+    return P;
+  }
   const m = matDef(ms.id), P = physMaterial(ms), sh = ms.shine;
   const solid = S.obj.colorMode === 'solid', tid = S.tex.id, rep = S.tex.scale;
   if (kind === 'face') {
@@ -2166,7 +2372,7 @@ function disposeMat(M) { if (!M) return; for (const k of ['map', 'bumpMap', 'emi
 function updateMaterials() {
   if (FACE_NRM) FACE_NRM.dispose(); if (FACE_TONE) FACE_TONE.dispose();
   FACE_NRM = faceNormalTex(); FACE_TONE = S.obj.colorMode === 'solid' ? faceToneTex() : null;
-  disposeMat(FACE_MAT); disposeMat(SIDE_MAT); disposeMat(BEVEL_MAT);
+  disposeMat(FACE_MAT); disposeMat(SIDE_MAT); disposeMat(BEVEL_MAT); disposeMat(CARVE_MAT); CARVE_MAT = null;
   FACE_MAT = makeMaterial('face'); SIDE_MAT = makeMaterial('side'); BEVEL_MAT = makeMaterial('bevel');
   assignSegMaterials();
   for (const u of MSEGS) { const it = S.models[u.id]; if (it && it.mat === 'logo') applyModelMaterial(u); }
@@ -2193,7 +2399,7 @@ function rebuildMesh() {
 
 /* ================================================================ background, floor, reflection */
 const FLOOR = {y: -1};
-function placeFloor() { computeFrame(); FLOOR.y = Math.min(-LOGO_DIM.h / 2, FRAME.min.y, -AURA_EXT.y + .2) - .38; SHADOW.position.y = FLOOR.y + .002; if (REFL) REFL.position.y = FLOOR.y; }
+function placeFloor() { coilExt(); computeFrame(); FLOOR.y = Math.min(-LOGO_DIM.h / 2, FRAME.min.y, -AURA_EXT.y + .2) - .38; SHADOW.position.y = FLOOR.y + .002; if (REFL) REFL.position.y = FLOOR.y; }
 const ReflectShader = {
   name: 'FadeReflector',
   uniforms: {color: {value: null}, tDiffuse: {value: null}, textureMatrix: {value: null}, uAmt: {value: .4}, uBlur: {value: .3}},
@@ -2234,10 +2440,12 @@ function gradientTex(b) {
 }
 const KEYS = {green: '#00b140', blue: '#0047bb', black: '#000000'};
 /* the colour to key out: while exporting, and on the stage while Green screen is chosen in the Export tab */
+/* the colour the glow in the picture has: the coils' own colour, the glowing sides, the LED scene, or the rim light */
+function glowTint() { const c = new THREE.Color(S.fx.auraOwn && Object.values(S.fx.coils).some(v => v > 0) ? S.fx.auraGlow : S.obj.two ? S.obj.side : S.led.id !== 'none' ? S.led.c1 || '#8a5bff' : (LIGHT_DEF[S.fx.light] || LIGHT_DEF.studio).rim[0]), h = {}; c.getHSL(h); return c.setHSL(h.h, Math.min(1, h.s), clamp(h.l, .10, .30)); }
 function keyId() { return OVR.green || (!EXPORTING && TAB === 'export' && S.ex.format === 'green') ? (KEYS[S.ex.key] ? S.ex.key : 'green') : ''; }
 let BG_KEY = '';
 function updateBackground() {
-  const b = S.bg, key = BG_KEY = keyId();
+  const b = OVR.clear ? {...S.bg, type: 'transparent', shadow: false, reflect: false} : S.bg, key = BG_KEY = OVR.clear ? '' : keyId();
   if (BG_TEX && BG_TEX !== BG_IMG) { BG_TEX.dispose(); }
   BG_TEX = null; SCENE.background = null;
   if (key) SCENE.background = key === 'black' ? new THREE.Color(0) : unTone(new THREE.Color(KEYS[key]));
@@ -2248,8 +2456,8 @@ function updateBackground() {
   } else if (b.type === 'image' && BG_IMG) { SCENE.background = BG_IMG; fitBgImage(); }
   /* fog follows the background colour */
   if (LED.sc) LED.sc.group.visible = !key && b.type !== 'transparent';
-  const fogCol = LED.sc ? LED.sc.bg : b.type === 'color' ? b.color : b.type === 'gradient' ? b.g2 : '#777780';
-  SCENE.fog = S.fx.fog > 0 && !key ? new THREE.FogExp2(fogCol, S.fx.fog * .09) : null; if (SCENE.fog && !LED.sc) unTone(SCENE.fog.color);
+  const fogCol = S.fx.fogGlow ? glowTint() : LED.sc ? LED.sc.bg : b.type === 'color' ? b.color : b.type === 'gradient' ? b.g2 : '#777780';
+  SCENE.fog = S.fx.fog > 0 && !key ? new THREE.FogExp2(fogCol, S.fx.fog * .09) : null; if (SCENE.fog && (!LED.sc || S.fx.fogGlow)) unTone(SCENE.fog.color);
   SHADOW.visible = b.shadow && !key;
   if (b.reflect && !key && b.type !== 'transparent') {
     if (!REFL) {
@@ -2266,7 +2474,7 @@ function fitBgImage() {
   const ia = BG_IMG.image.width / BG_IMG.image.height, ca = SIZE.w / SIZE.h;
   if (ia > ca) { BG_IMG.repeat.set(ca / ia, 1); BG_IMG.offset.set((1 - ca / ia) / 2, 0); } else { BG_IMG.repeat.set(1, ia / ca); BG_IMG.offset.set(0, (1 - ia / ca) / 2); }
 }
-const OVR = {green: false, opaque: false, freeze: false};   /* freeze: shapes that change every frame hold still for the Blender export */
+const OVR = {green: false, opaque: false, freeze: false, clear: false};   /* freeze: shapes that change every frame hold still for the Blender export */
 
 /* ================================================================ coils and aura (follow the object) */
 const COIL_LIST = AURA_GROUPS.flatMap(g => g[1]);
@@ -2280,23 +2488,65 @@ const COIL = {};
 function disposeTree(o) { o.traverse(x => { if (x.isInstancedMesh) x.dispose(); if (x.geometry) x.geometry.dispose(); if (x.material) [].concat(x.material).forEach(m => { for (const k of ['map', 'bumpMap', 'normalMap']) if (m[k]) m[k].dispose(); m.dispose(); }); }); }
 function ellipsePts(rx, rz, n, wob = 0, k = 0) { const a = []; for (let i = 0; i < n; i++) { const t = i / n * TAU; a.push(new THREE.Vector3(Math.cos(t) * rx, Math.sin(t * k) * wob, Math.sin(t) * rz)); } return a; }
 function buildCoils() {
-  while (COILS.children.length) { const c = COILS.children[0]; COILS.remove(c); disposeTree(c); }
+  for (const u of CUNITS) { if (GIZ.unit === u) { GIZ.tc.detach(); GIZ.unit = null; } u.base.removeFromParent(); disposeTree(u.base); } CUNITS.length = 0;
   for (const k in COIL) delete COIL[k];
   for (const k in AURA) { AURA[k].own.forEach(t => t.dispose()); delete AURA[k]; }
   const W = LOGO_DIM.w, H = LOGO_DIM.h, Dp = Math.max(LOGO_DIM.d, .15), c = S.fx.coils;
   const metalCol = () => { const m = matDef(S.mat.id); return S.obj.colorMode === 'solid' ? S.obj.color : m.side ? m.base : LOGO.edge; };
-  AURA_EXT.x = AURA_EXT.y = 0;
   const V = S.fx.auraVar, N = clamp(Math.round(V.places) || 1, 1, 4); let nth = 0;
-  for (const [id] of COIL_LIST) if (c[id] > 0 && hasAura(id)) { nth++; for (let j = 0; j < N; j++) try {
-    const seed = V.seed[id] | 0;
-    const A = buildAura(id, c[id], {W, H, D: Dp, metalId: S.fx.auraMetal, logoCol: metalCol(), logoMat: S.mat, glowCol: S.fx.auraOwn ? S.fx.auraGlow : '', sideCol: S.obj.two ? S.obj.side : '', mask: logoMask}, {seed: j ? (seed * 31 + j * 7919) | 0 : seed, move: V.move[id], wild: V.wild, place: V.place, scale: V.scale, motion: V.motion});
-    if (!A) continue; const k = j ? id + ' ' + (j + 1) : id; A.slot = j; A.of = N; A.lag = nth * .137; COILS.add(A.group); COIL[k] = A.group; AURA[k] = A; AURA_EXT.x = Math.max(AURA_EXT.x, A.ext[0]); AURA_EXT.y = Math.max(AURA_EXT.y, A.ext[1]);
-  } catch (e) { console.error(e); } }
-  tuneAura(COILS, S.fx.auraBright, S.fx.auraShine, S.fx.auraOwn ? S.fx.auraGlow : '');
+  for (const [id] of COIL_LIST) if (c[id] > 0 && hasAura(id)) {
+    nth++; const it = coilSet(id), fit = it.fit, slots = [], ext = {x: 0, y: 0}, inner = new THREE.Group(), move = new THREE.Group(), base = new THREE.Group();
+    for (let j = 0; j < N; j++) try {
+      const seed = V.seed[id] | 0, glowCol = it.own ? it.col : S.fx.auraOwn ? S.fx.auraGlow : '';
+      const A = buildAura(id, c[id], {W: W * fit, H: H * fit, D: Dp * fit, metalId: it.metal || S.fx.auraMetal, logoCol: metalCol(), logoMat: S.mat, glowCol, sideCol: S.obj.two ? S.obj.side : '', mask: logoMask, beats: beats()}, {seed: j ? (seed * 31 + j * 7919) | 0 : seed, move: V.move[id], wild: V.wild, place: V.place, scale: V.scale, motion: V.motion});
+      if (!A) continue; const k = j ? id + ' ' + (j + 1) : id; A.id = id; A.slot = j; A.of = N; A.lag = nth * .137; inner.add(A.group); COIL[k] = A.group; AURA[k] = A; slots.push(A); ext.x = Math.max(ext.x, A.ext[0]); ext.y = Math.max(ext.y, A.ext[1]);
+    } catch (e) { console.error(e); }
+    if (!slots.length) continue;
+    /* base = where the user puts it, move = its extra motion, inner = the object round its own middle */
+    base.name = 'Place ' + id; base.add(move); move.add(inner); const box0 = new THREE.Box3().setFromObject(inner), m = box0.getCenter(new THREE.Vector3()), up = AURA_INFO.sits.includes(id), u = {coil: true, id, base, group: move, inner, slots, ext, box0, c: {x: Math.abs(m.x) < .12 ? 0 : m.x, y: up ? box0.min.y : Math.abs(m.y) < .12 ? 0 : m.y}, u: {}};
+    inner.position.set(-u.c.x, -u.c.y, 0); inner.traverse(o => { o.userData.coil = u; }); COILS.add(base); CUNITS.push(u);
+    tuneAura(base, S.fx.auraBright * it.bright, S.fx.auraShine + it.glow, it.own ? it.col : S.fx.auraOwn ? S.fx.auraGlow : '');
+    placeBase(u, it);
+  }
+  if (CSEL && !CUNITS.some(u => u.id === CSEL)) CSEL = '';
   placeFloor(); DIRTY = true;
 }
+/* how far the coils reach, as the user placed them (the camera makes room for that) */
+function coilExt() {
+  AURA_EXT.x = AURA_EXT.y = 0;
+  for (const u of CUNITS) { const it = coilSet(u.id); if (it.hide || it.follow === false) continue; const q = THREE.MathUtils.degToRad(it.rz), cs = Math.abs(Math.cos(q)), sn = Math.abs(Math.sin(q)), kx = it.s * it.sx, ky = it.s * it.sy, w = Math.max(0, u.ext.x - Math.abs(u.c.x)) * kx, h = Math.max(0, u.ext.y - Math.abs(u.c.y)) * ky;
+    AURA_EXT.x = Math.max(AURA_EXT.x, Math.abs(u.c.x + it.x) + w * cs + h * sn); AURA_EXT.y = Math.max(AURA_EXT.y, Math.abs(u.c.y + it.y) + h * cs + w * sn); }
+}
+/* the settings of one coil; made the first time they are needed */
+const COIL0 = {fit: 1, metal: '', own: false, col: '#8a2bff', bright: 1, glow: 0, beat: 0, turn: 0, float: 0, enter: 'stay', follow: true};
+function coilSet(id) { const P = S.fx.auraPos; if (!P[id]) P[id] = {...PLACE0, ...COIL0}; else for (const k in COIL0) if (P[id][k] === undefined) P[id][k] = COIL0[k]; return P[id]; }
+const CUNITS = []; let CSEL = '';
+const COIL_ENTERS = [['stay', 'Always there'], ['grow', 'Grow in'], ['wrap', 'Wind on'], ['drop', 'Drop in'], ['whirl', 'Whirl in'], ['burst', 'Burst out']];
+function animateCoilPlaces(p) {
+  const B = beats();
+  for (const u of CUNITS) {
+    const it = coilSet(u.id), g = u.group, want = it.follow === false ? FREE : COILS; if (u.base.parent !== want) want.add(u.base);
+    u.base.visible = !it.hide; placeBase(u, it); g.position.set(0, 0, 0); g.rotation.set(0, 0, 0); g.scale.set(1, 1, 1);
+    if (it.turn) { const n = segCycles(Math.abs(it.turn), 1) * Math.sign(it.turn); g.rotation.y = TAU * n * p; }
+    if (it.float) { const n = segCycles(2, 1); g.position.y = .07 * it.float * Math.sin(TAU * n * p); g.rotation.z = .05 * it.float * Math.sin(TAU * n * p + 1.1); g.rotation.x = .06 * it.float * Math.sin(TAU * n * p + 2.3); }
+    if (it.beat) { const x = fract(B * p), e = x < .04 ? x / .04 : Math.exp(-(x - .04) * 8); g.scale.setScalar(1 + .16 * it.beat * e); }
+    let k = 1;
+    if (it.enter !== 'stay' && !OVR.freeze) {
+      /* comes in at the start and leaves at the end, so the loop still closes */
+      const D = S.ex.dur, a = clamp(p * D / Math.min(1.5, D * .2), 0, 1), z = S.ex.loop ? clamp((1 - p) * D / Math.min(.9, D * .12), 0, 1) : 1; k = Math.min(easeOutQ(a), easeOutQ(z));
+      const e = 1 - k, q = Math.max(1e-3, k);
+      if (it.enter === 'grow') g.scale.multiplyScalar(z < 1 ? q : Math.max(1e-3, easeOutBack(a)));
+      else if (it.enter === 'drop') { g.position.y += 2.6 * e * e; g.rotation.z += .5 * e; g.visible = k > .005; }
+      else if (it.enter === 'whirl') { g.rotation.y += TAU * 1.5 * e; g.scale.multiplyScalar(q); }
+      else if (it.enter === 'burst') g.scale.multiplyScalar(z < 1 ? q : Math.max(1e-3, a + 1.5 * Math.sin(a * Math.PI) * (1 - a)));
+    } else g.visible = true;
+    if (it.enter !== 'drop') g.visible = k > .004;
+    if (RV && S.reveal.rest === 'after') { g.scale.multiplyScalar(Math.max(1e-3, RV.rest)); if (RV.rest < .004) g.visible = false; }
+    for (const A of u.slots) if (A.draw) A.draw(it.enter === 'wrap' ? k : 1); else if (it.enter === 'wrap') g.scale.setScalar(Math.max(1e-3, k));
+  }
+}
 function animateCoils(p) {
-  const n = cycles(1, true);
+  const n = cycles(1, true); animateCoilPlaces(p);
   for (const k in AURA) { const A = AURA[k];
     if (A.of > 1) { /* several places in one video: each one grows out of the logo, stays a while and slips back in */
       const e = Math.min(.45, .55 * A.of / S.ex.dur), x = fract(p + .5 / A.of + (A.lag % (1 / A.of)) * .6) * A.of - A.slot, s = x < 0 || x >= 1 ? 0 : Math.min(1, sstep(0, e, x), sstep(1, 1 - e, x));
@@ -2324,23 +2574,24 @@ function animateAir(p) {
   if (!PARTS.length && !FLY.length) return;
   const e = {D: S.ex.dur, loop: S.ex.loop, W: LOGO_DIM.w, H: LOGO_DIM.h, Dp: Math.max(LOGO_DIM.d, .15), aspect: CAM.aspect, floor: FLOOR.y, dist: baseDist() / S.obj.zoom,
     px: Math.round(SIZE.h * SIZE.ss) / (2 * Math.tan(THREE.MathUtils.degToRad(CAM.fov) / 2)), size: S.fx.flySize, beats: beats(), lite: bgLite()};
-  for (const q of PARTS) q.update(p, {...e, set: S.fx.partSet}); for (const q of FLY) q.update(p, e);
+  for (const q of PARTS) q.update(p, {...e, set: q.id === 'smoke' && S.fx.fogGlow && !S.fx.partSet.own ? {...S.fx.partSet, own: true, color: '#' + glowTint().multiplyScalar(2.2).getHexString()} : S.fx.partSet}); for (const q of FLY) q.update(p, e);
 }
 
 /* ================================================================ animation */
 const OBJ_ANIMS = [
   ['Turn', [['spin', 'Spin', 'Turns round and round like a coin on a table.'], ['reverse', 'Reverse Spin', 'Spins the other way.'], ['turntable', 'Turntable', 'A slow product turn, seen slightly from above.'],
-    ['flip', 'Flip', 'Flips head over heels, then rests.'], ['roll', 'Roll', 'Rolls like a wheel.'], ['turnback', 'Turn Back', 'Turns to show its back, pauses, turns home.'], ['speedspin', 'Speed Ramp', 'Winds up, spins fast, then glides to a stop.'], ['showcase', 'Showcase', 'Turns to one side, holds, then shows the other side.'], ['tumble', 'Tumble', 'Rolls over in every direction, like in zero gravity.'], ['follow', 'Follow Pointer', 'Looks at your finger or mouse. In the video it sways gently.']]],
+    ['flip', 'Flip', 'Flips head over heels, then rests.'], ['roll', 'Roll', 'Rolls like a wheel.'], ['turnback', 'Turn Back', 'Turns to show its back, pauses, turns home.'], ['speedspin', 'Speed Ramp', 'Winds up, spins fast, then glides to a stop.'], ['showcase', 'Showcase', 'Turns to one side, holds, then shows the other side.'], ['slowmo', 'Slow-mo Front', 'Spins fast round the back and almost stops when you see the front, like a speed ramp.'], ['gyro', 'Gyro', 'Spins on a tilted axis, like a gyroscope.'], ['orbitflip', 'Twist Flip', 'A full turn and a flip in one move, then it rests.'], ['tumble', 'Tumble', 'Rolls over in every direction, like in zero gravity.'], ['follow', 'Follow Pointer', 'Looks at your finger or mouse. In the video it sways gently.']]],
   ['Float and sway', [['float', 'Float', 'Bobs up and down as if on water.'], ['spinfloat', 'Spin + Float', 'Slow spin while it floats.'], ['sway', 'Gentle Sway', 'Turns a little left and right.'], ['swing', 'Swing', 'Swings like a sign on a hook.'], ['wave', 'Wave', 'Wobbles on two axes.'], ['figure8', 'Figure Eight', 'Glides along a lying 8 and leans into the curves.'], ['circle', 'Fly Around', 'Flies in a circle, near and far.']]],
-  ['Bounce', [['bounce', 'Bounce', 'Jumps and lands with a squash.'], ['squash', 'Squash', 'Breathes in and out.'], ['jelly', 'Jelly', 'Wobbles like jelly, then settles.']]],
-  ['Beat', [['pulse', 'Pulse on beat', 'Pops on every beat. Set the BPM below.'], ['heartbeat', 'Heartbeat', 'A double beat: ba-dum.'], ['shake', 'Shake bursts', 'Short hard shakes on the beat.'], ['punch', 'Punch', 'Hits toward the camera on the beat and tilts left, then right.'], ['nod', 'Nod', 'Nods its head to the music.']]],
+  ['Bounce', [['bounce', 'Bounce', 'Jumps and lands with a squash.'], ['squash', 'Squash', 'Breathes in and out.'], ['jelly', 'Jelly', 'Wobbles like jelly, then settles.'], ['toss', 'Coin Toss', 'Is thrown up, spins in the air and lands.'], ['hang', 'Zero Gravity', 'Leaps up, hangs in slow motion, and drops.']]],
+  ['Beat', [['pulse', 'Pulse on beat', 'Pops on every beat. Set the BPM below.'], ['heartbeat', 'Heartbeat', 'A double beat: ba-dum.'], ['shake', 'Shake bursts', 'Short hard shakes on the beat.'], ['punch', 'Punch', 'Hits toward the camera on the beat and tilts left, then right.'], ['nod', 'Nod', 'Nods its head to the music.'], ['snap', 'Beat Snap', 'Snaps to a new angle on every beat.'], ['whip', 'Beat Spin', 'A whip-fast full turn on every fourth beat.'], ['glitch', 'Glitch', 'Jumps and stretches like a broken signal on the beat.'], ['groove', 'Groove', 'Rocks from side to side and bounces to the beat.']]],
 ];
 const CAM_ANIMS = [['still', 'Still', 'The camera holds its place. Drag on the stage to choose the angle.'], ['orbit', 'Orbit', 'Circles all the way round the object.'], ['slow', 'Slow Orbit', 'Drifts a little to each side.'],
   ['push', 'Push In', 'Moves slowly closer, then resets.'], ['pull', 'Pull Out', 'Starts close and moves back.'], ['drift', 'Drift', 'Floats like a hand-held camera.'], ['dolly', 'Dolly Zoom', 'The famous vertigo effect: the background stretches.'],
-  ['tilt', 'Tilt', 'Looks up and down.'], ['crane', 'Crane Up', 'Rises above the object and comes back.']];
+  ['tilt', 'Tilt', 'Looks up and down.'], ['crane', 'Crane Up', 'Rises above the object and comes back.'],
+  ['cuts', 'Beat Cuts', 'Cuts to another angle every two beats, like a music video. Set the BPM in Object motion.'], ['closeups', 'Close-ups', 'Glides over the logo very near, then pulls back to show all of it.'], ['hero', 'Hero Low', 'A low camera that sweeps from one side to the other, looking up.'], ['rush', 'Rush In', 'Races in on the beat and drifts back.'], ['spiral', 'Spiral', 'Circles round while it rises and sinks.']];
 const animName = id => { for (const [, l] of OBJ_ANIMS) for (const a of l) if (a[0] === id) return a; return ['none', 'None', 'The object stands still.']; };
 const camName = id => CAM_ANIMS.find(a => a[0] === id) || CAM_ANIMS[0];
-const BASE_CYC = {spin: 1.5, reverse: 1.5, turntable: 1, flip: 2, roll: 1, turnback: 1, follow: 2, float: 2, spinfloat: 1, sway: 2, swing: 2, wave: 2, bounce: 5, squash: 4, jelly: 2, speedspin: 2, showcase: 1, tumble: 1, figure8: 2, circle: 1};
+const BASE_CYC = {spin: 1.5, reverse: 1.5, turntable: 1, flip: 2, roll: 1, turnback: 1, follow: 2, float: 2, spinfloat: 1, sway: 2, swing: 2, wave: 2, bounce: 5, squash: 4, jelly: 2, speedspin: 2, showcase: 1, tumble: 1, figure8: 2, circle: 1, slowmo: 2, gyro: 2, orbitflip: 2, toss: 3, hang: 2};
 /* whole cycles per loop when "perfect loop" is on, so the last frame meets the first */
 function cycles(base, coil = false) { const c = base * S.ex.dur / 10 * (coil ? 1 : S.anim.speed); return S.ex.loop ? Math.max(1, Math.round(c)) : c; }
 function beats() { const b = S.anim.bpm * S.ex.dur / 60; return S.ex.loop ? Math.max(1, Math.round(b)) : b; }
@@ -2369,6 +2620,15 @@ function objPose(t, o) {
     case 'tumble': o.ry += TAU * n * p; o.rx += TAU * n * p; o.rz += .25 * a * Math.sin(TAU * n * p); break;
     case 'figure8': { const w = TAU * n * p; o.px += .3 * a * Math.sin(w); o.py += .12 * a * Math.sin(2 * w); o.ry += .55 * a * Math.cos(w); o.rz -= .1 * a * Math.cos(w); break; }
     case 'circle': { const w = TAU * n * p; o.px += .42 * a * Math.sin(w); o.pz += .8 * a * (Math.cos(w) - 1); o.py += .07 * a * Math.sin(2 * w); o.ry += .6 * a * Math.sin(w); o.rz -= .09 * a * Math.sin(w); break; }
+    case 'slowmo': o.ry += TAU * (n * p - .152 * Math.sin(TAU * n * p)); o.rx += .05 * a * Math.sin(TAU * n * p); o.pz += .25 * a * Math.cos(TAU * n * p); break;
+    case 'gyro': { const w = TAU * n * p, w2 = TAU * Math.max(1, Math.round(n / 2)) * p; o.ry += w; o.rx += .34 * a * Math.cos(w2); o.rz += .26 * a * Math.sin(w2); break; }
+    case 'orbitflip': { const e = easeIO(clamp(u / .6, 0, 1)), h = Math.sin(Math.PI * e); o.ry += TAU * e; o.rx += TAU * easeIO(clamp((u - .06) / .6, 0, 1)); o.pz -= .5 * a * h; break; }
+    case 'toss': { const v = clamp((u - .08) / .72, 0, 1), l = u < .08 ? Math.sin(Math.PI * u / .08) : u > .8 ? Math.exp(-(u - .8) * 22) * Math.sin((u - .8) * 40) : 0; o.py += (4 * v * (1 - v) * .62 * clamp(1.15 / CAM.aspect, .45, 1) - .05 * l) * a; o.rx -= TAU * 2 * v; o.sy *= 1 - .13 * a * l; o.sx *= 1 + .06 * a * l; break; }
+    case 'hang': { const up = 1 - Math.pow(1 - clamp(u / .18, 0, 1), 3), dn = Math.pow(clamp((u - .72) / .13, 0, 1), 2.4), h = up * (1 - dn), l = u > .85 ? Math.exp(-(u - .85) * 26) * Math.sin((u - .85) * 46) : 0, q = clamp((u - .05) / .72, 0, 1); o.py += (.42 * h * clamp(1.15 / CAM.aspect, .45, 1) - .06 * l) * a; o.ry += .55 * a * h * Math.sin(TAU * q); o.rx += .28 * a * h * Math.sin(Math.PI * q); o.sy *= 1 - .14 * a * l; break; }
+    case 'snap': { const B = Math.max(1, S.ex.loop ? Math.max(4, Math.round(beats() / 4) * 4) : beats()), x = B * p + 1e-6, i = Math.floor(x), v = j => [[-.55, .10], [.42, -.12], [-.22, -.16], [.62, .08]][((j % 4) + 4) % 4], e = easeOutBack(clamp(fract(x) / .2, 0, 1)), A = v(i - 1), C = v(i); o.ry += a * lerp(A[0], C[0], e); o.rx += a * lerp(A[1], C[1], e); break; }
+    case 'whip': { const m = Math.max(1, Math.round(beats() / 4)), x = m * p, i = Math.floor(x + 1e-9), v = fract(x), e = v < .3 ? easeIO(v / .3) : 1; o.ry += TAU * (i + e) + .16 * a * (v > .3 ? Math.exp(-(v - .3) * 14) * Math.sin((v - .3) * 38) : 0) * (1 - v); o.pz += .3 * a * Math.sin(Math.PI * Math.min(1, v / .3)); break; }
+    case 'glitch': { const B = beats(), x = B * p + 1e-6, bi = Math.floor(x), ub = fract(x); if (ub < .3) { const z = bi * 31 + Math.floor(ub * 26), h = j => (hsh(z, j) - .5) * (hsh(z, 9) < .7 ? 1 : 0) * a; o.px += .2 * h(1); o.py += .1 * h(2); o.pz += .4 * h(3); o.sx *= 1 + .4 * h(4); o.sy *= 1 + .25 * h(5); o.ry += .5 * h(6); } break; }
+    case 'groove': { const B = S.ex.loop ? Math.max(2, Math.round(beats() / 2) * 2) : beats(), w = Math.PI * B * p, d = Math.abs(Math.cos(w)); o.rz += .10 * a * Math.sin(w); o.px += .07 * a * Math.sin(w); o.py += .07 * a * (d - .6); o.ry += .22 * a * Math.sin(w); o.sy *= 1 + .04 * a * (d - .5); break; }
     case 'punch': { const B = beats(), ub = fract(B * p), bi = Math.floor(B * p + 1e-6), e = ub < .05 ? ub / .05 : Math.exp(-(ub - .05) * 6) * (1 - sstep(.8, 1, ub)), sd = bi % 2 ? 1 : -1; o.pz += .55 * a * e; o.rz += .07 * a * sd * e; o.ry += .16 * a * sd * e; break; }
     case 'nod': { const B = beats(), ub = fract(B * p), e = ub < .22 ? easeIO(ub / .22) : 1 - easeIO((ub - .22) / .78); o.rx += .2 * a * e; o.py -= .05 * a * e; o.rz += .035 * a * Math.sin(TAU * Math.max(1, Math.round(B / 4)) * p); break; }
     case 'pulse': case 'heartbeat': case 'shake': {
@@ -2392,6 +2652,11 @@ function camPose(t, c) {
     case 'dolly': { const f = 32 + 22 * (.5 - .5 * Math.cos(TAU * m * p)); c.dist *= Math.tan(THREE.MathUtils.degToRad(16)) / Math.tan(THREE.MathUtils.degToRad(f / 2)); c.fov = f; break; }
     case 'tilt': c.el += .38 * Math.sin(TAU * m * p); break;
     case 'crane': c.el += .5 * ramp; c.oy += .25 * ramp; break;
+    case 'cuts': { const B = beats(), N = S.ex.loop ? Math.max(1, Math.round(B / 2)) : B / 2, i = Math.floor(N * p + 1e-6), x = fract(N * p + 1e-6), V = [[0, 0, 1, 0], [-.75, .12, .62, .22], [.55, -.28, .85, 0], [.2, .5, .78, 0], [.95, .05, .58, -.25], [-.4, -.2, .7, .1], [0, .08, .5, 0], [-1.05, .25, .9, 0]], q = V[i % V.length], W = LOGO_DIM.w; c.az += q[0] + .10 * (x - .5) * (i % 2 ? 1 : -1); c.el += q[1]; c.dist *= q[2] * (1 - .05 * x); c.ox += q[3] * W * .7; break; }
+    case 'closeups': { const W = LOGO_DIM.w, z = 1 - sstep(.60, .74, u) + sstep(.86, 1, u), v = u < .8 ? clamp(u / .70, 0, 1) : 0; c.ox += lerp(-.34, .30, v) * W * z; c.oy += .10 * LOGO_DIM.h * Math.sin(v * 5) * z; c.dist *= lerp(1, .40, z); c.az += lerp(-.55, .5, v) * z; c.el += .16 * Math.sin(v * 4) * z; break; }
+    case 'hero': { const w = Math.sin(TAU * m * p); c.az += .8 * w; c.el -= .30 + .05 * Math.cos(2 * TAU * m * p); c.dist *= .92; c.roll += .05 * w; break; }
+    case 'rush': { const N = Math.max(1, Math.round(beats() / 4)), v = fract(N * p), e = v < .12 ? easeIO(v / .12) : 1 - easeIO((v - .12) / .88); c.dist *= 1 - .36 * e; c.fov += 10 * Math.sin(Math.PI * clamp(v / .16, 0, 1)); c.az += .16 * (Math.floor(N * p) % 2 ? 1 : -1) * e; break; }
+    case 'spiral': c.az += TAU * m * p; c.el += .42 * Math.sin(TAU * m * p); c.dist *= 1 - .12 * Math.cos(TAU * m * p); break;
   }
 }
 /* "Make your own": keyframes on top of the presets */
@@ -2417,6 +2682,21 @@ function evalTrack(name, p) {
 /* ================================================================ one frame of the scene at time t */
 let DIRTY = true, EXPORTING = false;
 function baseDist() { return baseDistFor(CAM.aspect); }
+/* the reveal of the logo at this moment (null = it simply stands there) */
+let RV = null, RVFX = null, LK = [1, 1];
+function stepReveal(t, D) {
+  RV = null; if (S.reveal && REVEALS[S.reveal.id] && !OVR.freeze && !OVR.still) { const f = revealAt(S.reveal, t, D, S.ex.loop, LOGO_DIM); if (f.on) RV = f; }
+  const k = RV ? [RV.main, RV.rim] : [1, 1]; if (k[0] !== LK[0] || k[1] !== LK[1]) { LK = k; lightLevels(); }
+}
+function drawReveal() {
+  const on = !!RV, g = LOGO_GROUP, q = on && RV.g || {}; g.position.set(...(q.p || [0, 0, 0])); g.rotation.set(...(q.r || [0, 0, 0])); g.scale.set(...(q.s || [1, 1, 1])); g.visible = !on || RV.vis > 0;
+  if (S.reveal && REVEALS[S.reveal.id]) for (const s of SEGS) s.group.traverse(o => { if (Array.isArray(o.material)) o.material.forEach(patchReveal); else if (o.material) patchReveal(o.material); });
+  if (!on) { if (RVFX) RVFX.group.visible = false; applyReveal({...RV_OFF}, LOGO_DIM, RV0, '#fff', RVI); return; }
+  if (!RVFX) { RVFX = makeRevealFx(); PIVOT.add(RVFX.group); }
+  g.updateWorldMatrix(true, false); const bb = new THREE.Box3(); for (const s of SEGS) if (s.box) bb.union(s.box); if (!bb.isEmpty()) bb.getCenter(RV0); const col = new THREE.Color(revealColor(S.reveal));
+  applyReveal(RV, LOGO_DIM, RV0, col, g.matrixWorld); RVFX.draw(RV, LOGO_DIM, col);
+}
+const RV0 = new THREE.Vector3(), RVI = new THREE.Matrix4(), RV_OFF = {on: false, w: [0, 0, 0, 0], k: 1, y: 1, cell: 0, edge: .1, eAmt: 0, lines: 0, t: 0};
 function applyTime(t) {
   const D = S.ex.dur, p = ((t % D) + D) % D / D;
   const o = {rx: 0, ry: THREE.MathUtils.degToRad(S.obj.rot), rz: 0, px: 0, py: 0, pz: 0, sx: 1, sy: 1, sz: 1};
@@ -2431,6 +2711,7 @@ function applyTime(t) {
   }
   PIVOT.position.set(o.px, o.py, o.pz); PIVOT.rotation.set(o.rx, o.ry, o.rz, 'YXZ'); PIVOT.scale.set(o.sx, o.sy, o.sz);
   /* camera shake: sum of sines with whole cycles, so it loops */
+  stepReveal(p * D, D); if (RV && RV.shake > .002) { const e = RV.shake * S.reveal.shake, x = RV.t * 24, n = v => Math.sin(x * 2.1 + v * 7.3) + .6 * Math.sin(x * 3.7 + v * 3.1); c.ox += .045 * e * n(1); c.oy += .055 * e * n(2); c.roll += .02 * e * n(3); c.dist *= 1 - .03 * e; }
   const sh = S.fx.cam.shake;
   if (sh > 0) { const K = Math.round(D * 3); c.az += sh * .025 * (Math.sin(TAU * K * p) + .5 * Math.sin(TAU * (2 * K + 1) * p)); c.el += sh * .02 * Math.sin(TAU * (K + 2) * p + 1); c.roll += sh * .012 * Math.sin(TAU * (K - 1) * p); }
   const el = clamp(c.el, -1.35, 1.35);
@@ -2440,7 +2721,7 @@ function applyTime(t) {
   if (LED.sc) LED.sc.update(p, S.led.motion);
   if (WALL_TEX) WALL_TEX.offset.x = -fract(segCycles(1, 1) * p);
   SCENE.environmentRotation.y = LED.sc ? 0 : .5 * Math.sin(TAU * segCycles(1, 1) * p);
-  animateSegs(p); animateSweep(p); animateCoils(p); 
+  animateSegs(p); drawReveal(); animateSweep(p); animateCoils(p); 
   animateAir(p);
   /* contact shadow follows the footprint and height */
   PIVOT.updateMatrixWorld(true);
@@ -2448,7 +2729,7 @@ function applyTime(t) {
     const bb = new THREE.Box3().setFromObject(LOGO_MESH), w = bb.max.x - bb.min.x, d = bb.max.z - bb.min.z, lift = Math.max(0, bb.min.y - FLOOR.y);
     SHADOW.scale.set(w * 1.15 + .3 + lift * .5, Math.max(.35, d * 1.3 + .3 + lift * .5), 1);
     SHADOW.position.x = (bb.min.x + bb.max.x) / 2; SHADOW.position.z = (bb.min.z + bb.max.z) / 2;
-    SHADOW.material.opacity = S.bg.shadowAmt * clamp(1 - lift * .55, .25, 1);
+    SHADOW.material.opacity = S.bg.shadowAmt * clamp(1 - lift * .55, .25, 1) * (RV ? RV.vis * clamp(RV.k + .1, 0, 1) * clamp(RV.x * 3, 0, 1) : 1);
   }
   /* key light orbits a little with the camera so reflections stay alive */
   KEY.position.set(3 * Math.cos(c.az) + 5 * Math.sin(c.az), 4, 5 * Math.cos(c.az) - 3 * Math.sin(c.az));
@@ -2500,7 +2781,7 @@ function updatePost(p, c) {
   const bl = fx.bloom + (L.bloom || 0) * k; BLOOM.strength = bl * 1.05; BLOOM.radius = .3 + Math.min(.35, bl * .25); BLOOM.threshold = 1.35 - Math.min(.75, Math.max(0, bl - .35) * 1.1);
   BOKEH.enabled = fx.cam.dof > .01;
   if (BOKEH.enabled) { BOKEH.uniforms.focus.value = CAM.position.length(); BOKEH.uniforms.aperture.value = fx.cam.dof * .006; BOKEH.uniforms.maxblur.value = .004 + fx.cam.dof * .012; BOKEH.uniforms.aspect.value = CAM.aspect; }
-  const transp = !green && !OVR.opaque && (S.bg.type === 'transparent');
+  const transp = !green && !OVR.opaque && (OVR.clear || S.bg.type === 'transparent');
   TAP.enabled = transp; U.uUseAlpha.value = transp ? 1 : 0; U.tAlpha.value = TAP.rt.texture;
   if (SCENE.fog) SCENE.fog.density = fx.fog * .09;
 }
@@ -2614,7 +2895,21 @@ async function renderTextLogo() {
 
 /* ================================================================ UI */
 const UI = {};
-const TABS = [['object', 'Object'], ['parts', 'Parts'], ['led', 'LED Visual'], ['background', 'Background'], ['material', 'Material'], ['texture', 'Texture'], ['animation', 'Animation'], ['effect', 'Effect'], ['export', 'Export']];
+const TABS = [['object', 'Logo'], ['material', 'Material'], ['texture', 'Texture'], ['animation', 'Motion'], ['reveal', 'Reveal'], ['effect', 'Effects'], ['models', 'Models'], ['parts', 'Parts'], ['background', 'Backdrop'], ['led', 'LED'], ['export', 'Export']];
+/* line icons and a short intro for every section */
+const TAB_ICONS = {
+  object: '<path d="M4 8l8-4 8 4-8 4zM4 8v8l8 4 8-4V8M12 12v8"/>', material: '<circle cx="12" cy="12" r="8.5"/><path d="M7 11a5.2 5.2 0 0 1 4-4"/>',
+  texture: '<rect x="4" y="4" width="16" height="16" rx="2.5"/><path d="M4 14L14 4M4 20L20 4M10 20L20 10"/>', animation: '<path d="M3 17c3 0 3-10 7-10s3 10 11 10"/><circle cx="10" cy="7" r="2"/>',
+  reveal: '<path d="M12 3v18M12 6H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h6"/><path d="M16 8l4 4-4 4M20 12h-5"/>', effect: '<path d="M12 3v4M12 17v4M3 12h4M17 12h4M5.6 5.6l2.9 2.9M15.5 15.5l2.9 2.9M18.4 5.6l-2.9 2.9M8.5 15.5l-2.9 2.9"/>',
+  models: '<path d="M12 3l2.6 5.6 6.1.7-4.5 4.2 1.2 6L12 16.5l-5.4 3 1.2-6L3.3 9.3l6.1-.7z"/>', parts: '<rect x="4" y="4" width="7" height="7" rx="1.5"/><rect x="13" y="13" width="7" height="7" rx="1.5"/><path d="M13 7.5h4a2 2 0 0 1 2 2M11 16.5H7a2 2 0 0 1-2-2"/>',
+  background: '<rect x="3.5" y="5" width="17" height="14" rx="2"/><path d="M4 16l4.5-4.5 4 4 2.5-2.5 5 4"/><circle cx="15.5" cy="9" r="1.3"/>', led: '<rect x="3.5" y="5" width="17" height="11" rx="1.5"/><path d="M8 9h.01M12 9h.01M16 9h.01M8 12h.01M12 12h.01M16 12h.01M9 20h6"/>',
+  export: '<path d="M12 4v11M7.5 10.5L12 15l4.5-4.5M5 20h14"/>', help: '<circle cx="12" cy="12" r="9"/><path d="M9.6 9.3a2.5 2.5 0 1 1 3.5 2.7c-.8.4-1.1.9-1.1 1.700"/><path d="M12 16.8v.01"/>'};
+const icon = k => `<svg class="ic" viewBox="0 0 24 24" aria-hidden="true">${TAB_ICONS[k]}</svg>`;
+const TAB_HEAD = {
+  object: ['Your logo', 'Add a picture or type text, pick a look, then shape it.'], material: ['Material', 'What the logo is made of, and the light it reflects.'], texture: ['Texture', 'A pattern on the surface.'],
+  animation: ['Motion', 'How the logo, its letters and the camera move.'], reveal: ['Reveal', 'How the logo first appears, and how it leaves.'], effect: ['Effects', 'Glow, chains and wraps, particles and weather.'],
+  models: ['3D models', 'Ready-made objects that go with your logo.'], parts: ['Parts', 'Style and move each piece of the logo on its own.'], background: ['Backdrop', 'What sits behind the logo, and the floor.'],
+  led: ['LED visual', 'Moving visuals for big LED screens.'], export: ['Export', 'Choose a format and size, then save your video.']};
 let TAB = 'object', KSEL = null, ACTIVE = false, ROOT = null;
 const ICON = {play: '<svg width="18" height="18" viewBox="0 0 24 24"><path d="M7 4l13 8-13 8z" fill="currentColor"/></svg>', pause: '<svg width="18" height="18" viewBox="0 0 24 24"><rect x="5" y="4" width="5" height="16" rx="1.5" fill="currentColor"/><rect x="14" y="4" width="5" height="16" rx="1.5" fill="currentColor"/></svg>'};
 const fmtV = (v, f) => {
@@ -2646,6 +2941,17 @@ function varCard() {
     on.map(([id, l]) => `<div class="l3vr"><span>${esc(T(l))}</span><select data-vmove="${id}" aria-label="${esc(T(l) + ' ' + T('motion'))}">${AURA_MOVES.map(([v, n]) => `<option value="${v}"${(V.move[id] || 'auto') === v ? ' selected' : ''}>${esc(T(v === 'auto' && !V.seed[id] ? 'Standard' : n))}</option>`).join('')}</select><button type="button" class="l3btn sm" data-act="auraShuffle" data-id="${id}">${esc(T('Shuffle'))}</button></div>`).join('') +
     `<div class="l3row l3tg2">${H.tg('fx.auraVar.place', 'Place')}${H.tg('fx.auraVar.scale', 'Size')}${H.tg('fx.auraVar.motion', 'Motion')}</div>` + H.sl('fx.auraVar.wild', 'How different', .1, 1, .01, 'pct') + H.sub('Places in one video') + H.seg('fx.auraVar.places', [[1, 'One'], [2, 'Two'], [3, 'Three'], [4, 'Four']]) + H.note('With two or more, every object moves to a new place during the video and the loop still closes.');
 }
+/* everything about one coil: its size and place, look and motion */
+function coilCard() {
+  const on = COIL_LIST.filter(([id]) => S.fx.coils[id] > 0); if (!on.length) return '';
+  const h = H.sub('Tap one to change it') + `<div class="l3chips" id="l3Coil">${on.map(([id, l]) => `<button type="button" data-coil="${id}" class="${CSEL === id ? 'on' : ''}">${esc(T(l))}</button>`).join('')}</div>`;
+  if (!CSEL || !(S.fx.coils[CSEL] > 0)) return h + H.note('You can also tap an object on the stage. Then drag it, turn it or make it as small as you like.');
+  const id = CSEL, it = coilSet(id), k = 'fx.auraPos.' + id, wrap = AURA_INFO.wraps.includes(id);
+  return h + H.note(T(AURA_INFO.text[id] || '')) + placeUI(k) + H.sub('Shape') + H.sl('fx.coils.' + id, wrap ? 'Thickness' : 'Weight', .05, 1, .01, 'pct') + H.sl(k + '.fit', wrap ? 'Loose or tight' : 'Space round the logo', .5, 2, .01, 'pct') +
+    H.sub('Its own look') + H.chips(k + '.metal', [['', 'Same for all'], ...AURA_METALS]) + H.sl(k + '.bright', 'Brightness', .2, 2.5, .05, 'pct') + H.sl(k + '.glow', 'Glow', 0, 1.5, .01, 'pct') + H.tg(k + '.own', 'Its own glow colour') + (it.own ? `<div class="l3row">${H.col(k + '.col')}</div>` : '') +
+    H.sub('Its own motion') + H.chips(k + '.enter', COIL_ENTERS) + H.sl(k + '.beat', 'Jump on the beat', 0, 1, .01, 'pct') + H.sl(k + '.float', 'Float', 0, 1.5, .01, 'pct') + H.sl(k + '.turn', 'Turn round the logo', -3, 3, 1, 'x') + H.tg(k + '.follow', 'Moves with the logo') +
+    `<div class="l3row"><button type="button" class="l3btn sm ghost" data-act="coilReset">${esc(T('Standard settings'))}</button></div>`;
+}
 /* settings for the particles and flying objects that are switched on */
 function airCard(k, amounts) {
   if (!amounts) return '';
@@ -2662,11 +2968,13 @@ function shuffleAura(id) { const V = S.fx.auraVar; snap(); if (!V.place && !V.sc
 function shell() {
   ROOT.innerHTML = `
 <div class="l3top">
+  <svg class="l3mark" viewBox="0 0 30 30" aria-hidden="true"><rect x="3" y="2" width="18" height="24" rx="3" fill="#ff5d4a"/><rect x="9" y="5" width="18" height="24" rx="3" fill="none" stroke="#efeef3" stroke-width="2"/><path d="M15 12l7 5-7 5z" fill="#efeef3"/></svg>
   <div class="toolseg" role="tablist" aria-label="${esc(T('Tool'))}"><button type="button" data-tool="poster">${esc(T('PSD Poster'))}</button><button type="button" class="on" data-tool="3d">${esc(T('Logo 3D'))}</button></div>
   <div class="l3sp"></div>
+  <button type="button" class="l3btn ghost l3hist" id="l3Help" title="${esc(T('Help'))}" aria-label="${esc(T('Help'))}">${icon('help')}</button><span class="l3vr"></span>
   <button type="button" class="l3btn ghost sm l3hist" id="l3Undo" title="${esc(T('Undo'))} (Ctrl/Cmd+Z)" aria-label="${esc(T('Undo'))}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8.5 5L4 9.5 8.5 14M4 9.5h10a5.5 5.5 0 0 1 0 11H9"/></svg><span>${esc(T('Undo'))}</span></button>
   <button type="button" class="l3btn ghost sm l3hist" id="l3Redo" title="${esc(T('Redo'))} (Ctrl/Cmd+Shift+Z)" aria-label="${esc(T('Redo'))}" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15.5 5L20 9.5 15.5 14M20 9.5H10a5.5 5.5 0 0 0 0 11h5"/></svg><span>${esc(T('Redo'))}</span></button>
-  <button type="button" class="l3btn acc" id="l3ExpTop">${esc(T('Export'))}</button>
+  <span class="l3vr"></span><button type="button" class="l3btn acc" id="l3ExpTop">${icon('export')}${esc(T('Export'))}</button>
 </div>
 <div class="l3body">
   <section class="l3stage" id="l3Stage">
@@ -2680,11 +2988,11 @@ function shell() {
     </div>
     <div class="l3ctl"><button type="button" class="l3btn l3round" id="l3Play" aria-label="${esc(T('Play or pause'))}"></button><input type="range" id="l3Scrub" min="0" max="1000" value="0" aria-label="${esc(T('Time'))}"><span class="l3time" id="l3Time"></span></div>
   </section>
-  <aside class="l3side"><div class="l3scroll" id="l3Scroll">
+  <aside class="l3side"><nav class="l3tabs" id="l3Tabs" aria-label="${esc(T('Sections'))}">${TABS.map(([id, l]) => `<button type="button" data-tab="${id}">${icon(id)}<span>${esc(T(l))}</span></button>`).join('')}</nav><div class="l3scroll" id="l3Scroll">
+    <header class="l3pt" id="l3Head"></header>
     <div class="l3seg" role="group" id="l3Src"><button type="button" data-src="image">${esc(T('Image'))}</button><button type="button" data-src="text">${esc(T('Type text'))}</button></div>
     <div id="l3SrcBox"></div>
-    <div class="l3presets" id="l3Presets"></div>
-    <nav class="l3tabs" id="l3Tabs">${TABS.map(([id, l]) => `<button type="button" data-tab="${id}">${esc(T(l))}</button>`).join('')}</nav>
+    <div class="l3lh">${esc(T('Quick looks'))}</div><div class="l3presets" id="l3Presets"></div>
     <div id="l3Pane"></div>
   </div></aside>
 </div>
@@ -2703,7 +3011,7 @@ function renderSrc() {
   const text = !!S.text.on;
   UI.src.querySelectorAll('button').forEach(b => b.classList.toggle('on', (b.dataset.src === 'text') === text));
   if (!text) {
-    UI.srcBox.innerHTML = `<div class="l3file"><img alt="" src="${LOGO.thumb || ''}"><div style="flex:1"><label class="l3btn wide" for="l3File">${esc(T('Choose File'))}</label><div class="nm">${esc(LOGO.name || T('Sample logo'))}${LOGO.vector && !S.text.on ? ' <span class="l3vec">SVG</span>' : ''}</div><div class="l3hint">${esc(T('PNG, JPG or SVG. An SVG logo gives the sharpest 3D edges.'))}</div></div></div>`;
+    UI.srcBox.innerHTML = `<div class="l3file"><img alt="" src="${LOGO.thumb || ''}"><div style="flex:1"><label class="l3btn wide" for="l3File">${esc(T('Choose a logo'))}</label><div class="nm">${esc(LOGO.name || T('Sample logo'))}${LOGO.vector && !S.text.on ? ' <span class="l3vec">SVG</span>' : ''}</div><div class="l3hint">${esc(T('PNG, JPG or SVG. An SVG logo gives the sharpest 3D edges.'))}</div></div></div>`;
     return;
   }
   const tx = S.text, groups = [...new Set(FONTS.map(f => f[2]))];
@@ -2727,15 +3035,20 @@ function renderSrc() {
 /* pictures of the looks: looks.jpg, 4 across and 5 down, in the order of PRESETS. Without that file only the names show. */
 function renderPresets() {
   UI.presets.innerHTML = Object.entries(PRESETS).map(([id, p], i) => `<button type="button" class="l3look" data-preset="${id}"><i style="background-position:${i % 4 / 3 * 100}% ${Math.floor(i / 4) / 4 * 100}%"></i>${esc(T(p.n))}</button>`).join('') +
-    `<button type="button" class="l3btn sm" data-preset="random">${esc(T('Randomize'))}</button><button type="button" class="l3btn sm ghost" data-act="saveStyle">${esc(T('Save my style'))}</button><label class="l3btn sm ghost" for="l3Style">${esc(T('Load style'))}</label>${lsGet('l3d.myStyle') ? `<button type="button" class="l3btn sm ghost" data-act="myStyle">${esc(T('My style'))}</button>` : ''}<button type="button" class="l3btn sm ghost" data-act="resetAll">${esc(T('Reset'))}</button>`;
+    `<button type="button" class="l3btn sm" data-preset="random">${esc(T('Surprise me'))}</button><button type="button" class="l3btn sm ghost" data-act="saveStyle">${esc(T('Save my style'))}</button><label class="l3btn sm ghost" for="l3Style">${esc(T('Load style'))}</label>${lsGet('l3d.myStyle') ? `<button type="button" class="l3btn sm ghost" data-act="myStyle">${esc(T('My style'))}</button>` : ''}<button type="button" class="l3btn sm ghost" data-act="resetAll">${esc(T('Reset'))}</button>`;
 }
-function renderTabs() { UI.tabs.querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.tab === TAB)); }
+function renderTabs() {
+  UI.tabs.querySelectorAll('button').forEach(b => { const on = b.dataset.tab === TAB; b.classList.toggle('on', on); b.setAttribute('aria-current', on); if (on && UI.tabs.scrollWidth > UI.tabs.clientWidth) UI.tabs.scrollLeft = b.offsetLeft - UI.tabs.clientWidth / 2 + b.offsetWidth / 2; });
+  if (ROOT.dataset.tab === TAB) return;
+  ROOT.dataset.tab = TAB; UI.scroll.scrollTop = 0; const [t, d] = TAB_HEAD[TAB]; UI.scroll.querySelector('#l3Head').innerHTML = `<h2>${esc(T(t))}</h2><p>${esc(T(d))}</p>`;
+}
 function edgeNote() {
   return H.note(S.obj.edge === 'auto' ? (LOGO.soft ? 'A glow or shadow was found around the logo. It is left out of the 3D shape so the letters stay apart.' : 'No glow or shadow found: the whole cut-out becomes 3D.') : S.obj.edge === 'solid' ? 'Only the solid part of the logo becomes 3D. Soft glow, shadows and faint edges are left out.' : 'Everything that is at least half visible becomes 3D, glow and shadow included.');
 }
 function renderPane() {
   renderTabs(); if (SCENE && keyId() !== BG_KEY) updateBackground();
   const f = PANES[TAB]; UI.pane.innerHTML = f ? f() : '';
+  const h4 = UI.pane.querySelector('.l3c > h4'); if (h4 && h4.textContent.trim().toLowerCase() === T(TAB_HEAD[TAB][0]).toLowerCase()) h4.classList.add('dup');   /* the section title says it already */
   if (TAB === 'material') matThumbs();
   if (TAB === 'texture') { const todo = PATS.map(p => p[0]).filter(id => id !== 'none' && !PAT_CACHE[id]); const step = () => { const id = todo.shift(); if (!id) return; makePattern(id); const el = UI.pane.querySelector(`[data-pat="${id}"]`); if (el) el.style.backgroundImage = `url(${PAT_CACHE[id].thumb})`; setTimeout(step, 16); }; setTimeout(step, 30); }
   if (TAB === 'animation' && S.anim.sub === 'custom') drawKeys();
@@ -2744,6 +3057,12 @@ function renderPane() {
 }
 const segSummary = i => { const p = SEG.parts[i], it = S.parts.items[p.key] || {}; const st = (SEG_STYLES.find(x => x[0] === it.style) || SEG_STYLES[0])[1], an = (SEG_ANIMS.find(x => x[0] === it.anim) || SEG_ANIMS[0])[1]; return `${T(st)} · ${T(an)}`; };
 const PANES = {
+  models() {
+    const on = MSEGS.filter(u => S.models[u.id]);
+    let h = H.card('Model library', H.note('Detailed 3D models that go with your logo. Tap one to add it, then move, turn and size it here or on the stage.') +
+      LIB_GROUPS.map(([g, l]) => H.sub(g) + `<div class="l3lib">${l.map(id => `<button type="button" data-act="lib" data-id="${id}"><i style="background-image:url(models.jpg);background-position:${libPos(id)}"></i><span>${esc(T(LIB[id].n))}</span></button>`).join('')}</div>`).join(''));
+    return h + modelsPane(on.length ? 'On your stage' : 'Your own model');
+  },
   parts() {
     const P = SEG.parts, n = P.length;
     let h = H.card('Parts', (n > 1 ? H.note(`${n} ${T('parts found')}: ${P.map(p => p.name).join(', ')}.`) : H.note('This logo was found as one piece. If it has separate elements (a chain, an object, a ring), raise Split thin details or use Fix parts by hand.')) +
@@ -2755,7 +3074,7 @@ const PANES = {
       const pt = P[SEG.sel], k = 'parts.items.' + pt.key, it = getP(S, k), an = SEG_ANIMS.find(a => a[0] === it.anim) || SEG_ANIMS[0], line = ['tube', 'chain', 'beads'].includes(it.style);
       h += H.card(`${T('Part')}: ${pt.name}`,
         H.sub('3D shape') + H.chips(k + '.style', SEG_STYLES) + H.note(line ? 'Tube, Chain links and Beads follow the centre line of the part. They suit chains, wires, rings and swirls.' : 'Round makes the part soft and inflated. Tube, Chain links and Beads turn thin details into real 3D lines.') +
-        H.sub('Motion') + H.chips(k + '.anim', SEG_ANIMS.filter(a => a[0] !== 'flow' || line).map(a => [a[0], a[1]])) + H.desc(an[1], an[2]) +
+        H.sub('Motion') + H.chips(k + '.anim', SEG_ANIMS.filter(a => a[0] !== 'around' && (a[0] !== 'flow' || line)).map(a => [a[0], a[1]])) + H.desc(an[1], an[2]) +
         (it.anim !== 'none' ? (it.anim !== 'spin' && it.anim !== 'roll' && it.anim !== 'flow' ? H.sl(k + '.amt', 'Amount', 0, 2, .01, 'pct') : '') + H.sub('Speed') + H.seg(k + '.speed', [[.5, 'Slow'], [1, 'Normal'], [2, 'Fast'], [3, 'Faster']]) + H.sl(k + '.offset', 'Timing', 0, 1, .01, 'pct') : '') +
         (pt.letters.length > 1 && pt.kind === 'text' ? H.tg(k + '.letters', 'Letters move one by one') + (it.letters ? H.sl(k + '.stagger', 'Delay between letters', 0, .25, .01, 'pct') : '') : '') +
         H.sub('Thickness') + H.sl(k + '.depth', 'Thickness', .2, 3, .01, 'x') + placeUI(k) +
@@ -2769,7 +3088,7 @@ const PANES = {
     return H.card('Colour', H.seg('obj.colorMode', [['original', 'Original Color'], ['solid', 'Solid Color']]) + `<div class="l3row">${H.col('obj.color')}</div>` +
       H.note(S.obj.colorMode === 'original' ? (m.side ? 'The front keeps your logo colours. The sides use the material colour.' : 'The front keeps your logo colours. The sides use the logo\'s main colour.') : 'The whole shape is filled with this colour. Detail relief keeps the logo\'s lines visible.')) +
       H.card('Glowing sides', H.tg('obj.two', 'Sides in their own colour') + (S.obj.two ? (S.obj.shape === 'round' ? H.note('Choose Flat + bevel or Chisel to see the sides.') : '') + `<div class="l3row">${H.col('obj.side')}</div>` + H.sl('obj.glow', 'Glow', 0, 1, .01, 'pct') : '')) +
-      H.card('Shape', H.seg('obj.shape', [['flat', 'Flat + bevel'], ['chisel', 'Chisel', 'sharp cut metal'], ['round', 'Round', 'inflated, like a balloon']]) + H.sl('obj.depth', S.obj.shape === 'round' ? 'Puffiness' : 'Depth', .02, .8, .01) + H.sl('obj.smooth', 'Smoothness', 0, 1, .01, 'pct') + H.sl('obj.detail', 'Detail relief', 0, 1, .01, 'pct') + H.sl('obj.zoom', 'Zoom', .5, 2, .01, 'pct') + H.sl('obj.rot', 'Rotation', -180, 180, 1, 'deg')) +
+      H.card('Shape', H.seg('obj.shape', [['flat', 'Flat + bevel'], ['chisel', 'Chisel', 'sharp cut metal'], ['carved', 'Carved', 'a sharp ridge down every stroke'], ['round', 'Round', 'inflated, like a balloon']]) + H.sl('obj.depth', S.obj.shape === 'round' ? 'Puffiness' : 'Depth', .02, .8, .01) + H.sl('obj.smooth', 'Smoothness', 0, 1, .01, 'pct') + H.sl('obj.detail', 'Detail relief', 0, 1, .01, 'pct') + H.sl('obj.zoom', 'Zoom', .5, 2, .01, 'pct') + H.sl('obj.rot', 'Rotation', -180, 180, 1, 'deg')) +
       (S.text.on ? '' : H.card('Cut out', (LOGO.vector ? H.note('SVG vector logo: traced from a sharp high-resolution drawing, so edges and corners stay crisp.', 'ok') : '') +
         H.tg('obj.removeBg', 'Automatically remove background') + H.sl('obj.sens', 'Sensitivity', 1, 100, 1, 'int') +
         H.note(LOGO.hasAlpha ? 'This image already has a transparent background, so its own cut-out is used.' : 'This image has no transparency. The plain background around it (and inside letters) is removed by colour.', LOGO.hasAlpha ? 'ok' : '') +
@@ -2816,7 +3135,7 @@ const PANES = {
     if (a.sub === 'object') {
       h += H.card('Object motion', H.desc(on[1], on[2]) + `<div class="l3chips"><button type="button" data-pick="anim.obj" data-v="none" class="${a.obj === 'none' ? 'on' : ''}">${esc(T('None'))}</button></div>` +
         OBJ_ANIMS.map(([g, l]) => H.sub(g) + H.chips('anim.obj', l)).join(''));
-      h += H.card('Speed', H.sl('anim.speed', 'Speed', .25, 3, .05, 'x') + H.sl('anim.amt', 'Intensity', 0, 2, .05, 'pct') + (['pulse', 'heartbeat', 'shake', 'punch', 'nod'].includes(a.obj) ? H.sl('anim.bpm', 'Beat', 60, 180, 1, 'bpm') : '') +
+      h += H.card('Speed', H.sl('anim.speed', 'Speed', .25, 3, .05, 'x') + H.sl('anim.amt', 'Intensity', 0, 2, .05, 'pct') + (['pulse', 'heartbeat', 'shake', 'punch', 'nod', 'snap', 'whip', 'glitch', 'groove'].includes(a.obj) || ['cuts', 'rush'].includes(a.cam) ? H.sl('anim.bpm', 'Beat', 60, 180, 1, 'bpm') : '') +
         H.note(S.ex.loop ? 'Perfect loop is on: the speed snaps to whole turns so the end meets the start.' : 'Perfect loop is off (Export tab): motion may jump when the video repeats.'));
     } else if (a.sub === 'letters') {
       const nl = SEGS.filter(q => q.u.gn).length, bt = ['beat', 'bars', 'glitch'].includes(L.id);
@@ -2838,17 +3157,27 @@ const PANES = {
     }
     return h;
   },
+  reveal() {
+    const r = S.reveal, D = REVEALS[r.id], mv = ['gates', 'flips'].includes(r.id);
+    let h = H.card('Logo reveal', (D ? H.desc(D.n, D.d) : H.note('Choose how your logo arrives at the start of the video. It works together with every motion, material and effect.')) + `<div class="l3chips"><button type="button" data-pick="reveal.id" data-v="none" class="${D ? '' : 'on'}">${esc(T('None'))}</button></div>` +
+      REVEAL_GROUPS.map(([g, l]) => H.sub(g) + H.chips('reveal.id', l.map(i => [i, REVEALS[i].n]))).join(''));
+    if (!D) return h;
+    h += H.card('Timing', `<button type="button" class="l3btn sm" data-act="rvPlay">${ICON.play} ${esc(T('Play the reveal'))}</button>` + H.sl('reveal.dur', 'Length of the reveal', .8, 6, .1, 's') + (mv ? H.sub('Order') + H.chips('reveal.order', [['mid', 'From the middle'], ['ltr', 'Left to right'], ['rtl', 'Right to left'], ['random', 'Random']]) : ''));
+    h += H.card('How it leaves', H.chips('reveal.leave', [['reverse', 'Backwards'], ['fade', 'Dissolve'], ['flash', 'Flash away'], ['stay', 'Stays']]) + (r.leave === 'stay' ? H.note('The logo stays to the last frame. When the video repeats it cuts back to the start.') : H.sl('reveal.out', 'Length of the exit', .4, 4, .1, 's') + H.note('The first and last frame are both empty, so the video still loops.')));
+    return h + H.card('Look', H.sl('reveal.amt', 'Strength of the light', 0, 2, .05, 'pct') + H.sl('reveal.shake', 'Camera hit', 0, 2, .05, 'pct') + H.tg('reveal.own', 'Choose the light colour') + (r.own ? `<div class="l3row">${H.col('reveal.color')}</div>` : '') +
+      H.sub('Coils and 3D models') + H.seg('reveal.rest', [['after', 'Come after the logo'], ['there', 'Always there']]));
+  },
   effect() {
     const fx = S.fx, act = (base, list, extra = '') => { const on = list.filter(([v]) => getP(S, base + '.' + v) > 0); return on.map(([v, l]) => H.sl(base + '.' + v, l, .05, 1, .01, 'pct')).join('') + extra; };
     return H.card('One-click looks', H.chips('fx.look', LOOKS) + (fx.look !== 'clean' ? H.sl('fx.lookAmt', 'Look strength', 0, 1, .01, 'pct') : '')) +
-      H.card('Coils and aura', AURA_GROUPS.map(([g, l]) => H.sub(g) + H.togs('fx.coils', l)).join('') + (act('fx.coils', COIL_LIST) ? H.sub('Size') + act('fx.coils', COIL_LIST) + H.sub('Brightness and glow') + H.sl('fx.auraBright', 'Brightness', .3, 2.5, .05, 'pct') + H.sl('fx.auraShine', 'Glow', 0, 1.5, .01, 'pct') + varCard() + H.sub('Material') + H.chips('fx.auraMetal', AURA_METALS) + `<div style="margin-top:12px">${H.tg('fx.auraOwn', 'Choose the glow colour')}${fx.auraOwn ? `<div class="l3row">${H.col('fx.auraGlow')}</div>` : ''}</div>` : '') + H.note('You can choose more than one. They wrap or frame the logo and follow its animation. Bloom, looks, lighting and exposure work on them too, the same as on the logo. In the Blender export, wraps and lightning hold still and flames are left out.')) +
+      H.card('Coils and aura', AURA_GROUPS.map(([g, l]) => H.sub(g) + H.togs('fx.coils', l)).join('') + (act('fx.coils', COIL_LIST) ? coilCard() + H.sub('All of them: brightness and glow') + H.sl('fx.auraBright', 'Brightness', .3, 2.5, .05, 'pct') + H.sl('fx.auraShine', 'Glow', 0, 1.5, .01, 'pct') + varCard() + H.sub('Material') + H.chips('fx.auraMetal', AURA_METALS) + `<div style="margin-top:12px">${H.tg('fx.auraOwn', 'Choose the glow colour')}${fx.auraOwn ? `<div class="l3row">${H.col('fx.auraGlow')}</div>` : ''}</div>` : '') + H.note('You can choose more than one. They wrap or frame the logo and follow its animation. Bloom, looks, lighting and exposure work on them too, the same as on the logo. In the Blender export, wraps and lightning hold still and flames are left out.')) +
       H.card('Particles and weather', PART_GROUPS.map(([g, l]) => H.sub(g) + H.togs('fx.parts', l)).join('') + airCard('part', act('fx.parts', PART_LIST))) +
       H.card('Flying objects', FLY_GROUPS.map(([g, l]) => H.sub(g) + H.togs('fx.fly', l)).join('') + airCard('fly', act('fx.fly', FLY_LIST))) +
       H.card('Lighting', H.chips('fx.light', LIGHTS) + H.sl('fx.lightAmt', 'Light intensity', .2, 2, .01, 'pct')) +
       H.card('Colour grading', H.chips('fx.grade.preset', GRADES) + H.sl('fx.grade.exposure', 'Exposure', .3, 2, .01, 'pct') + H.sl('fx.grade.contrast', 'Contrast', -.6, .8, .01, 'dec2') + H.sl('fx.grade.saturation', 'Saturation', -1, 1, .01, 'dec2') +
         `<div class="l3row">${H.col('fx.grade.tint')}</div>` + H.sl('fx.grade.tintAmt', 'Tint', 0, 1, .01, 'pct')) +
       H.card('Camera effects', H.sl('fx.cam.dof', 'Depth of field', 0, 1, .01, 'pct') + H.sl('fx.cam.mblur', 'Motion blur', 0, 1, .01, 'pct') + H.sl('fx.cam.shake', 'Camera shake', 0, 1, .01, 'pct') + H.sl('fx.cam.ca', 'Chromatic aberration', 0, 1, .01, 'pct') + H.sl('fx.cam.flare', 'Lens flare', 0, 1, .01, 'pct')) +
-      H.card('Glow and atmosphere', H.sl('fx.bloom', 'Bloom / volume glow', 0, 1.5, .01, 'pct') + H.sl('fx.sweep', 'Shine sweep', 0, 1, .01, 'pct') + H.sl('fx.vignette', 'Vignette', 0, 1, .01, 'pct') + H.sl('fx.fog', 'Fog', 0, 1, .01, 'pct') + H.sl('fx.grain', 'Film grain', 0, .5, .01, 'pct'));
+      H.card('Glow and atmosphere', H.sl('fx.bloom', 'Bloom / volume glow', 0, 1.5, .01, 'pct') + H.sl('fx.bloomSafe', 'Keep the letters clear', 0, 1, .01, 'pct') + H.sl('fx.sweep', 'Shine sweep', 0, 1, .01, 'pct') + H.sl('fx.vignette', 'Vignette', 0, 1, .01, 'pct') + H.sl('fx.fog', 'Fog', 0, 1, .01, 'pct') + (fx.fog > 0 || fx.parts.smoke > 0 ? H.tg('fx.fogGlow', 'Fog takes the colour of the glow') : '') + H.sl('fx.grain', 'Film grain', 0, .5, .01, 'pct'));
   },
   export() {
     const e = S.ex, custom = e.size === 'custom';
@@ -2862,6 +3191,7 @@ const PANES = {
         <div class="l3prog"><i id="l3Bar"></i></div><p class="l3note" id="l3Stat">${esc(T('Ready.'))}</p>
         <div class="l3row"><button type="button" class="l3btn sm" data-act="png">${esc(T('Save PNG still'))}</button><button type="button" class="l3btn sm" data-act="loopCheck">${esc(T('Check loop'))}</button><button type="button" class="l3btn sm ghost" id="l3Cancel" hidden>${esc(T('Cancel'))}</button></div>
         <div class="l3out" id="l3Out"></div>`) +
+      H.card('All sizes at once', H.note('Makes one video after the other in every size you pick, and saves each one.') + `<div class="l3chips">${SIZES.filter(x => x[0] !== 'custom').map(([v, l]) => `<button type="button" data-act="manyT" data-v="${v}" class="${e.many.includes(v) ? 'on' : ''}">${esc(T(l))}</button>`).join('')}</div><button type="button" class="l3btn" id="l3Many" style="margin-top:12px" ${e.many.length ? '' : 'disabled'}>${esc(T('Export these sizes'))} (${e.many.length})</button>`) +
       H.card('Blender', `<p class="l3note">${esc(T('Open your 3D logo in Blender: logo.glb (every part its own object, with materials, the camera and the animation), studio.hdr (the same studio reflections) and setup_blender.py, which sets up lights, floor, glow and render settings for you.'))}</p>
         <button type="button" class="l3btn" data-act="blender">${esc(T('Export for Blender (.glb + script)'))}</button>`) +
       H.card('Project', `<p class="l3note">${esc(T('Save everything in one file: your logo, parts, 3D models and all settings. Open it later, or on another computer or phone, and keep editing.'))}</p>
@@ -2949,25 +3279,26 @@ async function runJobs() {
 function renderSrcThumb() { const im = UI.srcBox && UI.srcBox.querySelector('.l3file img'); if (im) im.src = LOGO.thumb; const nm = UI.srcBox && UI.srcBox.querySelector('.l3file .nm'); if (nm) nm.innerHTML = esc(LOGO.name) + (LOGO.vector && !S.text.on ? ' <span class="l3vec">SVG</span>' : ''); }
 function onChange(path) {
   const top = path.split('.')[0];
+  if (/^fx\.auraPos\.\w+\.(x|y|z|rx|ry|rz|s|beat|turn|float|enter|follow)$/.test(path)) { placeFloor(); DIRTY = true; saveLater(); return; }
   if (Object.keys(AURA).length && /^(mat\.|obj\.(color|side|two))/.test(path)) schedule('coils', 120);   /* they can share the logo's colours and material */
   if (path === 'obj.depth' || path === 'obj.smooth' || path === 'obj.shape' || path === 'obj.two') { schedule('geo', 90); schedule('mat', 60); }
   else if (path === 'obj.side' || path === 'obj.glow') schedule('mat', 60);
   else if (top === 'parts') { if (path === 'parts.split') schedule('detect', 250); else if (/\.(x|y|z|rx|ry|rz|s|sx|sy|sz|hide)$/.test(path)) schedule('frame', 250); else if (!/\.(anim|amt|speed|offset|stagger)$/.test(path)) schedule('geo', 90); }
   else if (top === 'models') {
     const u = MSEGS.find(x => path.startsWith('models.' + x.id + '.'));
-    if (u && /\.(mat|keep)$/.test(path)) applyModelMaterial(u);
+    if (u && /\.(mat|keep|c1|c2|text)$/.test(path)) { clearTimeout(onChange.mt); onChange.mt = setTimeout(() => applyModelMaterial(u), path.endsWith('text') ? 160 : 30); }
     else if (/\.(x|y|z|rx|ry|rz|s|sx|sy|sz|hide|follow)$/.test(path)) schedule('frame', 250);
   }
   else if (path === 'obj.removeBg' || path === 'obj.sens' || path === 'obj.edge') { schedule('cut', 200); }
   else if (path.startsWith('obj.color') || path === 'obj.colorMode' || path === 'obj.detail' || top === 'mat' || top === 'tex') { schedule('mat', 60); if (path === 'obj.detail' && (S.obj.shape === 'round' || Object.values(S.parts.items).some(i => i.style === 'round'))) schedule('geo', 150); }
-  else if (path === 'anim.letters.id') { const on = lettersOn(); if (on !== onChange.lt) { if (S.text.on) schedule('text', 0); else schedule('geo', 0); schedule('mat', 0); } onChange.lt = on; }
+  else if (path === 'anim.letters.id' || path === 'reveal.id') { if (path === 'reveal.id' && S.reveal.id !== 'none') { tNow = 0; playing = true; updPlay(); } const on = lettersOn(); if (on !== onChange.lt) { if (S.text.on) schedule('text', 0); else schedule('geo', 0); schedule('mat', 0); } onChange.lt = on; }
   else if (top === 'bg') schedule('bg', 30);
   else if (path === 'fx.light' || path === 'fx.lightAmt') schedule('light', 0);
   else if (path.startsWith('fx.coils') || path.startsWith('fx.aura')) schedule('coils', 90);
   else if (path.startsWith('fx.parts')) schedule('parts', 90);
   else if (path === 'fx.partSet' || path === 'fx.partSet.seed') schedule('parts', 60);
   else if (path.startsWith('fx.fly.') || /^fx\.flySet(\.(own|color|seed))?$/.test(path)) schedule('fly', 90);
-  else if (path === 'fx.fog') schedule('bg', 30);
+  else if (path === 'fx.fog' || path === 'fx.fogGlow') { schedule('bg', 30); if (path === 'fx.fogGlow') schedule('parts', 60); }
   else if (top === 'text') schedule('text', 220);
   else if (path === 'ex.size' || path === 'ex.w' || path === 'ex.h') { if (S.ex.size !== 'custom') { const [w, h] = S.ex.size.split('x').map(Number); S.ex.w = w; S.ex.h = h; } schedule('size', 30); }
   else if (path === 'ex.format' || path === 'ex.key') {
@@ -3004,7 +3335,7 @@ let saveT = 0;
 function saveLater() { clearTimeout(saveT); saveT = setTimeout(() => { const s = deep(S); lsSet('l3d.v1.state', JSON.stringify(s)); }, 400); }
 /* full refresh after a preset, undo or load; only re-trace the logo when the cut-out or text changed */
 function applyAll(before) {
-  const textChanged = !before || JSON.stringify(before.text) !== JSON.stringify(S.text) || (before.anim && before.anim.letters && before.anim.letters.id !== 'none') !== lettersOn();
+  const textChanged = !before || JSON.stringify(before.text) !== JSON.stringify(S.text) || lettersIn(before) !== lettersOn();
   const cutChanged = !before || before.obj.removeBg !== S.obj.removeBg || before.obj.sens !== S.obj.sens || before.obj.edge !== S.obj.edge;
   if (S.text.on && textChanged) JOBS.add('text'); else if (cutChanged || (before && before.text.on !== S.text.on)) JOBS.add('cut');
   ['geo', 'mat', 'models', 'led', 'bg', 'coils', 'parts', 'fly', 'light', 'size'].forEach(j => JOBS.add(j));
@@ -3139,7 +3470,7 @@ async function saveProject() {
     if (S.bg.type === 'image' && BG_FILE) bg = {name: BG_FILE.name, data: await b64(BG_FILE)};
     const uf = ((await IDB.get('fonts')) || []).find(f => f.id === S.text.font); if (uf) font = {id: uf.id, label: uf.label, data: await b64(new Blob([uf.buf]))};
     const pt = SEG.user, parts = pt ? {...pt, lab: await b64(new Blob([pt.lab])), type: pt.lab.constructor.name} : null, models = [];
-    for (const r of MODEL_RECS) if (S.models[r.id]) models.push({id: r.id, name: r.name, files: await Promise.all(r.files.map(async f => ({name: f.name, data: await b64(f.blob)})))});
+    for (const r of MODEL_RECS) if (S.models[r.id]) models.push({id: r.id, name: r.name, lib: r.lib || '', files: await Promise.all(r.files.map(async f => ({name: f.name, data: await b64(f.blob)})))});
     download(new Blob([JSON.stringify({app: 'logo3d', v: 1, settings: S, logo, parts, models, font, bg})], {type: 'application/json'}), cleanName(LOGO.name) + '.logo3d');
     toast(T('Project saved as a file'));
   } catch (e) { console.error(e); toast(T('Could not save the project.') + ' ' + (e.message || ''), 5000); }
@@ -3154,7 +3485,7 @@ async function openProject(file) {
     /* read everything first, so a damaged file leaves the open work alone */
     const set = cleanSettings(j.settings), recs = [];
     const lf = j.logo ? await unb64(j.logo.data, j.logo.name) : null, img = lf ? await decodeLogo(lf, lf.name) : null;
-    for (const r of j.models || []) if (/^[\w-]{1,60}$/.test(r.id)) recs.push({id: r.id, name: String(r.name), files: await Promise.all(r.files.map(async f => ({name: String(f.name), blob: await unb64(f.data, f.name)})))});
+    for (const r of j.models || []) if (/^[\w-]{1,60}$/.test(r.id)) recs.push({id: r.id, name: String(r.name), lib: LIB[r.lib] ? r.lib : '', files: await Promise.all((r.files || []).map(async f => ({name: String(f.name), blob: await unb64(f.data, f.name)})))});
     let user = null;
     if (j.parts) { const A = {Uint8Array, Int8Array, Int16Array, Uint16Array, Int32Array}[j.parts.type]; if (A) user = {...cleanSettings({...j.parts, lab: 0}), lab: new A(await (await unb64(j.parts.lab)).arrayBuffer())}; }
     if (j.font && /^user-[\w-]{1,40}$/.test(j.font.id) && !FONTS.some(f => f[0] === j.font.id)) {
@@ -3175,10 +3506,10 @@ async function openProject(file) {
 }
 
 /* ---------------------------------------------------------------- tips */
-function showTips() {
-  if (lsGet('l3d.tips') === '1') return;
-  const d = document.createElement('div'); d.className = 'l3tip'; d.id = 'l3Tip';
-  d.innerHTML = `<b>${esc(T('Make your logo 3D in four steps'))}</b><ol><li>${esc(T('Choose File: an SVG logo or a PNG with a transparent background works best. Or tap Type text.'))}</li><li>${esc(T('Pick a Material (Chrome, Gold, Glass…) or a quick look like Chrome Spin.'))}</li><li>${esc(T('Choose an Animation and Effects. Drag the stage to set the angle.'))}</li><li>${esc(T('Export: MP4, a transparent WebM or a PNG still.'))}</li></ol><button type="button" class="l3btn sm" data-act="tipsOk">${esc(T('Got it'))}</button>`;
+function showTips(again) {
+  if (!again && lsGet('l3d.tips') === '1') return;
+  const d = document.createElement('div'); d.className = again ? 'l3tip any' : 'l3tip'; d.id = 'l3Tip';
+  d.innerHTML = `<b>${esc(T('Make your logo 3D in four steps'))}</b><ol><li>${esc(T('Choose a logo: an SVG or a PNG with a transparent background works best. Or tap Type text.'))}</li><li>${esc(T('Pick a Material (Chrome, Gold, Glass…) or a quick look like Chrome Spin.'))}</li><li>${esc(T('Choose a Motion and Effects. Drag the stage to set the angle.'))}</li><li>${esc(T('Export: MP4, a transparent WebM or a PNG still.'))}</li></ol><p class="l3note" style="margin:0 0 10px">${esc(T('Keys: Space plays or pauses. With a model or part selected, G moves, R turns and S sizes it.'))}</p><button type="button" class="l3btn sm" data-act="tipsOk">${esc(T('Got it'))}</button>`;
   UI.scroll.insertBefore(d, UI.scroll.firstChild);
 }
 function hideTips() { const t = ROOT && ROOT.querySelector('#l3Tip'); if (t) t.remove(); lsSet('l3d.tips', '1'); }
@@ -3218,7 +3549,7 @@ function loop(now) {
   if (TAB === 'animation' && S.anim.sub === 'custom') movePlayheads();
 }
 function updPlay() { UI.play.innerHTML = playing ? ICON.pause : ICON.play; }
-function updateInfo() { if (UI.chip) UI.chip.textContent = infoText(); }
+function updateInfo() { if (UI.chip) UI.chip.textContent = T('Drag to turn · Scroll to zoom'); }
 
 DEF.text = {on: false, ...TXT_DEF};
 S.text = deep(DEF.text);
@@ -3283,6 +3614,16 @@ async function updExportUI() {
     o.dataset.shown = 1;
     o.innerHTML = `${/zip$/.test(EXP.file) ? '' : `<video src="${EXP.url}" controls loop muted playsinline autoplay></video>`}<div class="l3row"><button type="button" class="l3btn acc" data-act="dl">${esc(T('Download'))}</button>${navigator.canShare ? `<button type="button" class="l3btn" data-act="share">${esc(T('Share'))}</button>` : ''}<span class="l3note">${esc(EXP.file)} · ${(EXP.blob.size / 1048576).toFixed(1)} MB</span></div>${H.note('On a phone, use Share to save the video to Photos.')}`;
   }
+}
+async function exportMany() {
+  if (EXP.busy) return; const keep = {size: S.ex.size, w: S.ex.w, h: S.ex.h}, todo = SIZES.map(x => x[0]).filter(v => S.ex.many.includes(v)), done = [];
+  for (const v of todo) {
+    const [w, h] = v.split('x').map(Number); Object.assign(S.ex, {size: v, w, h}); toast(`${T('Video')} ${done.length + 1} / ${todo.length} · ${w} × ${h}`);
+    await doExport(); if (EXP.cancel || !EXP.blob) break;
+    const a = document.createElement('a'); a.href = URL.createObjectURL(EXP.blob); a.download = EXP.file; document.body.appendChild(a); a.click(); a.remove(); done.push([EXP.file, a.href]); await sleep(400);
+  }
+  Object.assign(S.ex, keep); schedule('size', 0); renderPane(); const o = ROOT.querySelector('#l3Out');
+  if (o && done.length) { o.dataset.shown = 1; o.innerHTML = `<p class="l3note">${esc(T('Saved. If your browser stopped a download, tap the file here:'))}</p>` + done.map(([n, u]) => `<a class="l3btn sm" style="margin:4px 4px 0 0" href="${u}" download="${esc(n)}">${esc(n)}</a>`).join(''); setTimeout(() => done.forEach(q => URL.revokeObjectURL(q[1])), 900000); }
 }
 async function doExport() {
   if (EXP.busy || !LOGO_MESH) return;
@@ -3415,7 +3756,7 @@ function blenderClone() {
   const walls = new Map(), isWall = m => m && m.isShaderMaterial && m.uniforms && m.uniforms.uGrid;
   const wallMat = m => { if (!walls.has(m)) { const w = bakeLedWall(m); temp.push(w, w.emissiveMap); walls.set(m, w); } return walls.get(m); };
   let inLed = false;
-  const matName = m => { if (!m.name) m.name = m === FACE_MAT ? 'Logo face' : m === SIDE_MAT ? 'Logo sides' : m === BEVEL_MAT ? 'Logo bevel' : inLed ? 'LED prop' : 'Logo material'; return m; };
+  const matName = m => { if (!m.name) m.name = m === FACE_MAT ? 'Logo face' : m === SIDE_MAT ? 'Logo sides' : m === BEVEL_MAT ? 'Logo bevel' : m === CARVE_MAT ? 'Logo carved' : inLed ? 'LED prop' : 'Logo material'; return m; };
   const ok = o => o.visible && !skip.has(o) && !o.isLight && !o.isLine && !o.isPoints && !o.isSprite && !o.isCamera &&
     !(o.isMesh && [].concat(o.material).some(m => !m || (m.isShaderMaterial && !isWall(m)) || m.blending === THREE.AdditiveBlending));
   const m4 = new THREE.Matrix4();
@@ -3642,7 +3983,7 @@ function bind() {
     const b = e.target.closest('button,[data-act]'); if (!b || !ROOT.contains(b)) return;
     const d = b.dataset;
     if (d.tool) { if (d.tool === 'poster' && window.switchTool) window.switchTool('poster'); return; }
-    if (d.tab) { TAB = d.tab; renderPane(); UI.tabs.scrollIntoView({block: 'nearest'}); DIRTY = true; return; }
+    if (d.tab) { TAB = d.tab; renderPane(); UI.scroll.scrollTop = 0; DIRTY = true; return; }
     if (d.seg !== undefined) { SEG.sel = SEG.sel === +d.seg ? -1 : +d.seg; MSEL = ''; renderPane(); DIRTY = true; return; }
     if (d.model !== undefined) { MSEL = MSEL === d.model ? '' : d.model; SEG.sel = -1; renderPane(); DIRTY = true; return; }
     if (d.src) { const on = d.src === 'text'; if (on === !!S.text.on) return; snap(); const before = deep(S); S.text.on = on; if (!on && LOGO.imageSrc) { LOGO.src = LOGO.imageSrc; LOGO.name = LOGO.imageName; } applyAll(before); hideTips(); return; }
@@ -3652,11 +3993,14 @@ function bind() {
       if (d.pick.startsWith('text.')) renderSrc(); else renderPane();
       return;
     }
-    if (d.tog) { setP(S, d.tog, getP(S, d.tog) > 0 ? 0 : .6); onChange(d.tog); snapLater(); renderPane(); return; }
+    if (d.coil) { CSEL = CSEL === d.coil ? '' : d.coil; renderPane(); DIRTY = true; return; }
+    if (d.tog) { setP(S, d.tog, getP(S, d.tog) > 0 ? 0 : .6); if (d.tog.startsWith('fx.coils.')) CSEL = getP(S, d.tog) > 0 ? d.tog.slice(9) : ''; onChange(d.tog); snapLater(); renderPane(); return; }
     if (d.mat) { const m = matDef(d.mat); S.mat.id = m.id; Object.assign(S.mat, m.p); if (m.side && S.obj.colorMode === 'solid') S.obj.color = m.base; onChange('mat.id'); snapLater(); renderPane(); return; }
     if (d.preset) { applyPreset(d.preset); return; }
     if (d.ktr) { KSEL = {tr: d.ktr, i: null}; renderPane(); return; }
     if (b.id === 'l3Go') { doExport(); return; }
+    if (b.id === 'l3Many') { exportMany(); return; }
+    if (b.id === 'l3Help') { if (ROOT.querySelector('#l3Tip')) hideTips(); else { showTips(true); UI.scroll.scrollTop = 0; } return; }
     if (b.id === 'l3ExpTop') { TAB = 'export'; renderPane(); doExport(); return; }
     if (b.id === 'l3Cancel') { EXP.cancel = true; return; }
     if (b.id === 'l3Play') { playing = !playing; updPlay(); return; }
@@ -3666,8 +4010,12 @@ function bind() {
     const a = d.act; if (!a) return;
     if (a === 'tipsOk') hideTips();
     else if (a === 'giz') setGizMode(d.v);
-    else if (a === 'gizDone') { MSEL = ''; SEG.sel = -1; if (TAB === 'parts') renderPane(); DIRTY = true; }
-    else if (a === 'resetPlace') { const u = selectedUnits()[0], it = u && itemOf(u); if (it) { snap(); Object.assign(it, PLACE0, u.model ? {x: it.hx ?? 0, y: it.hy ?? 0, s: it.hs ?? 1} : {}); placeFloor(); renderPane(); saveLater(); DIRTY = true; } }
+    else if (a === 'manyT') { const m = S.ex.many, v = d.v, i = m.indexOf(v); S.ex.many = i < 0 ? [...m, v] : m.filter(q => q !== v); saveLater(); renderPane(); }
+    else if (a === 'rvPlay') { tNow = 0; playing = true; updPlay(); DIRTY = true; }
+    else if (a === 'gizDone') { CSEL = ''; MSEL = ''; SEG.sel = -1; if (onStage()) renderPane(); DIRTY = true; }
+    else if (a === 'resetPlace') { const u = selectedUnits()[0], it = u && itemOf(u); if (it) { snap(); Object.assign(it, PLACE0, it.home ? it.home : u.model ? {x: it.hx ?? 0, y: it.hy ?? 0, s: it.hs ?? 1} : {}); placeFloor(); renderPane(); saveLater(); DIRTY = true; } }
+    else if (a === 'coilReset') { snap(); S.fx.auraPos[CSEL] = {...PLACE0, ...COIL0}; onChange('fx.auraPos'); renderPane(); }
+    else if (a === 'lib') addLibModel(d.id);
     else if (a === 'modelDup') duplicateModel(MSEL);
     else if (a === 'modelDel') removeModel(MSEL);
     else if (a === 'paintParts') { playing = false; updPlay(); openPaint(); }
@@ -3784,8 +4132,9 @@ function bind() {
       if (e.key === 'Control' || e.key === 'Meta') snapGizmo(true);
       else if (e.ctrlKey || e.metaKey) return;
       else if (k === 'g' || k === 'r' || k === 's') { e.preventDefault(); setGizMode({g: 'translate', r: 'rotate', s: 'scale'}[k]); }
-      else if (e.key === 'Escape') { MSEL = ''; SEG.sel = -1; if (TAB === 'parts') renderPane(); DIRTY = true; }
-      else if ((e.key === 'Delete' || e.key === 'Backspace' || k === 'x') && MSEL) { e.preventDefault(); removeModel(MSEL); }
+      else if (e.key === 'Escape') { CSEL = ''; MSEL = ''; SEG.sel = -1; if (onStage()) renderPane(); DIRTY = true; }
+      else if ((e.key === 'Delete' || e.key === 'Backspace' || k === 'x') && TAB === 'effect' && CSEL) { e.preventDefault(); snap(); S.fx.coils[CSEL] = 0; CSEL = ''; onChange('fx.coils'); renderPane(); }
+      else if ((e.key === 'Delete' || e.key === 'Backspace' || k === 'x') && MSEL && TAB !== 'effect') { e.preventDefault(); removeModel(MSEL); }
     }
   });
   window.addEventListener('keyup', e => { if (e.key === 'Control' || e.key === 'Meta') snapGizmo(false); });
@@ -3828,7 +4177,24 @@ export async function mount(root) {
     models: () => MSEGS.map(u => ({id: u.id, name: S.models[u.id] && S.models[u.id].name, tris: Math.round(u.tris), clips: u.clips.length, on: !!S.models[u.id], thumb: u.thumb.length, parent: u.base.parent && u.base.parent.name, mats: (() => { const n = []; u.base.traverse(o => { if (o.isMesh) n.push([].concat(o.material).map(m => m.type + ':' + m.name).join('|')); }); return n.slice(0, 3); })()})),
     gizmo: () => ({attached: !!(GIZ.tc && GIZ.tc.object), mode: GIZ.tc && GIZ.tc.mode, axis: GIZ.tc && GIZ.tc.axis, bar: !ROOT.querySelector('#l3Giz').hidden}),
     screenOf: (id, k = -1) => { const u = id ? MSEGS.find(m => m.id === id) : SEGS.find(s => s.u.k === k); if (!u) return null; SCENE.updateMatrixWorld(true); const v = new THREE.Vector3().setFromMatrixPosition(u.base.matrixWorld).project(CAM), r = UI.cv.getBoundingClientRect(); return {x: r.left + (v.x + 1) / 2 * r.width, y: r.top + (1 - v.y) / 2 * r.height}; },
+    still: (t, w, h, ss = 1.5, type = 'image/jpeg') => { EXPORTING = true; setRenderSize(w, h, ss); renderFrame(t, 1, 30); const c = canvas(w, h); c.getContext('2d').drawImage(R.domElement, 0, 0); EXPORTING = false; layout(); return c.toDataURL(type, .93); },
+    coil: id => { CSEL = id || ''; TAB = 'effect'; renderPane(); DIRTY = true; }, cunits: () => CUNITS,
+    lib: addLibModel, LIB, LIB_IDS, segs: () => SEGS, msegs: () => MSEGS,
     select: (id, k = -1) => { MSEL = id || ''; SEG.sel = k; TAB = 'parts'; renderPane(); DIRTY = true; },
     frame: () => [FRAME.min.toArray().map(v => +v.toFixed(2)), FRAME.max.toArray().map(v => +v.toFixed(2))]};
 }
-export function setActive(on) { ACTIVE = on; if (on && R) { layout(); DIRTY = true; } }
+export function setActive(on) { ACTIVE = on; if (on && R) { if (OVR.clear) { OVR.clear = false; updateBackground(); } layout(); DIRTY = true; } }
+/* Used by PSD Poster: the 3D logo at one moment of its loop, on a see-through background.
+   u = place in the poster loop (0 to 1), D = its length in seconds, px = wanted width of the logo in pixels.
+   Returns the picture and how large it is, measured in logo widths. */
+export function posterFrame(u, D, px, ss = 1) {
+  if (!R || !LOGO_MESH || EXPORTING || EXP.busy || !ROOT.hidden) return null;   /* Logo 3D itself is open */
+  if (!OVR.clear) { OVR.clear = true; ACTIVE = false; updateBackground(); }
+  const F = FRAME.isEmpty() ? null : FRAME, ex = F ? Math.max(-F.min.x, F.max.x) : LOGO_DIM.w / 2, ey = F ? Math.max(-F.min.y, F.max.y) : LOGO_DIM.h / 2;
+  const asp = clamp((ex + .45) / (ey + .45), .6, 3), dist = baseDistFor(asp), W = 2 * (dist - LOGO_DIM.d / 2) * Math.tan(THREE.MathUtils.degToRad(16)) * asp / LOGO_DIM.w;
+  const w = clamp(Math.ceil(px * W / 64) * 64, 192, 2048), h = Math.round(w / asp), T3 = S.ex.dur, k = Math.max(1, Math.round(D / T3)); EXPORTING = true;
+  try { if (SIZE.w !== w || SIZE.h !== h || SIZE.ss !== ss) setRenderSize(w, h, ss); renderFrame(fract(u * k + 1e-9) * T3, 1, 30); } finally { EXPORTING = false; }
+  return {cv: R.domElement, w: W, h: W / asp};
+}
+export const logoName = () => LOGO.name || 'Logo 3D';
+export const logoRatio = () => LOGO_DIM.h / LOGO_DIM.w;

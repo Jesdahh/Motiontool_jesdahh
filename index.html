@@ -138,6 +138,8 @@ input[type=range]{accent-color:var(--acc);width:100%;height:28px}
 .sty b{display:block;font-size:13px;margin-top:6px}
 .sty small{display:block;color:var(--mute);font-size:12px;line-height:1.3}
 .nmh{margin:8px 0;border:1px solid var(--line);border-radius:10px;padding:8px 10px;font-size:13px}.nmh summary{cursor:pointer}.nmh summary b{font-weight:600;color:var(--mute);margin-left:6px}.nmh table{border-collapse:collapse;margin:6px 0 10px;width:100%}.nmh th,.nmh td{text-align:left;font-weight:400;padding:3px 8px 3px 0;vertical-align:top}.nmh th{color:var(--mute);white-space:nowrap}
+.new3{font-style:normal;font-size:9.5px;letter-spacing:.04em;padding:1px 5px;border-radius:6px;background:var(--acc,#ff5d4a);color:#1b0805;vertical-align:2px}
+.ck{display:flex;gap:8px;align-items:center;padding:5px 0;font-size:14px}
 h3.grp{margin:14px 0 0;font-size:12px;letter-spacing:.06em;text-transform:uppercase;color:var(--mute)}
 .shotrow{border-top:1px solid var(--line);padding-top:6px;margin-top:6px}.shotrow>b{font-size:12px;color:var(--mute)}
 .tl .shotm{position:absolute;top:0;height:4px;background:var(--ok);border-radius:2px;opacity:.85}
@@ -282,40 +284,244 @@ main{grid-template-rows:minmax(0,1fr) auto}
  .brand b{display:none}
 }
 @media (prefers-reduced-motion:reduce){#toast{transition:none}}
+/* =====================================================================
+   Look and feel: one quiet graphite surface for both tools, coral only for
+   the main action and for what is switched on. Layout and colours only.
+   ===================================================================== */
+:root{--bg:#0d0e10;--p1:#141518;--p2:#1b1c21;--p3:#26282f;--line:#2a2c33;--ink:#f1f1f4;--mute:#9c9eaa;--soft:rgba(255,93,74,.13);--r:10px;--sans:Inter,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+body{font:14px/1.45 var(--sans)}
+h2{font-size:14px;font-weight:650}h3{font-size:13.5px;font-weight:650;margin-bottom:4px}
+button svg,.btn svg{flex:none}
+.ic{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+*{scrollbar-width:thin;scrollbar-color:#3a3c46 transparent}
+
+/* header */
+header#top{position:relative;gap:6px;padding:0 12px;min-height:54px;flex-wrap:nowrap;z-index:12}
+.brand{margin:0 6px 0 2px;gap:0}.brand svg{width:26px;height:26px}
+.toolseg,.seg{gap:2px;padding:3px;border-radius:10px;background:var(--bg);border:1px solid var(--line)}
+.toolseg button,.seg button{min-height:30px;padding:0 13px;border-radius:7px;font-weight:600;font-size:13px;color:var(--mute)}
+.toolseg button:hover,.seg button:hover{color:var(--ink)}
+.toolseg button.on,.seg button.on{background:var(--p3);color:var(--ink);box-shadow:0 1px 2px rgba(0,0,0,.4)}
+#modeSeg{margin-left:8px}
+.btn{min-height:36px;padding:0 13px;border-radius:9px;font-weight:600;font-size:13px;gap:7px;transition:background .12s,border-color .12s}
+.btn:hover{border-color:#3a3c46}
+.btn.acc{color:#200a06}
+.btn.ghost{border-color:transparent;color:#c6c7d0}.btn.ghost:hover{background:var(--p2);color:var(--ink)}
+.btn.sm{min-height:32px;padding:0 11px;font-size:12.5px}
+.btn.icon{width:36px;padding:0}
+.vr{width:1px;height:20px;background:var(--line);margin:0 4px;flex:none}
+
+/* help, opens over the page */
+#readme{background:none;border:0;position:static}
+#readme summary{list-style:none;display:inline-flex;align-items:center;gap:7px;min-height:36px;padding:0 11px;border-radius:9px;font-size:13px;font-weight:600;color:#c6c7d0;user-select:none}
+#readme summary::-webkit-details-marker{display:none}
+#readme summary:hover,#readme[open] summary{background:var(--p2);color:var(--ink)}
+#readme .rm{position:absolute;right:12px;top:calc(100% + 6px);width:min(1040px,calc(100vw - 24px));max-height:min(74vh,720px);padding:20px 22px;background:#1a1b20;border:1px solid #33353e;border-radius:14px;box-shadow:0 24px 70px rgba(0,0,0,.6);font-size:13.5px;color:#c9cad3;gap:18px 32px;z-index:30}
+#readme .rm h3{color:var(--ink);font-size:14px}
+#readme kbd{font:600 11.5px/1 var(--sans);padding:3px 6px;border-radius:5px;background:var(--p3);border:1px solid #3a3c46;color:var(--ink)}
+
+/* layout */
+main{grid-template-columns:272px minmax(0,1fr) 420px}
+#stage{padding:12px 16px 10px;background:radial-gradient(90% 70% at 50% 40%,#17181c,var(--bg) 75%)}
+#right{flex-direction:row;overflow:hidden}
+#frame{border-radius:6px;box-shadow:0 24px 70px rgba(0,0,0,.55),0 0 0 1px rgba(255,255,255,.05)}
+
+/* the rail of sections */
+#tabs{flex:0 0 72px;flex-direction:column;gap:2px;padding:8px 6px;border:0;border-right:1px solid var(--line);position:static;overflow:auto;scrollbar-width:none}
+#tabs button{flex:0 0 auto;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:5px;min-height:56px;padding:6px 2px;border:0;border-radius:9px;font-size:11.5px;font-weight:550;color:var(--mute);transition:background .12s,color .12s}
+#tabs button .ic{width:20px;height:20px}
+#tabs button:hover{background:var(--p2);color:var(--ink)}
+#tabs button.on{background:var(--p3);color:var(--ink)}#tabs button.on .ic{color:var(--acc)}
+#pane{flex:1;overflow:auto;padding:14px 14px 40px;gap:10px}
+.pt h2{font-size:17px;font-weight:680;letter-spacing:-.01em}.pt p{margin:3px 0 2px;font-size:13px;color:var(--mute);max-width:46ch}
+h3.grp{margin:12px 0 -2px;font-size:13px;letter-spacing:0;text-transform:none;color:var(--ink);font-weight:650}
+
+/* cards and controls */
+.card{background:var(--p2);border-color:transparent;padding:11px 12px}
+.card.on{border-color:transparent;background:#1f2026}
+.card p{font-size:12.5px;line-height:1.4}
+.tog{flex-direction:row-reverse;justify-content:space-between;min-height:28px;font-weight:600;font-size:13.5px}
+.tog input,.chip input,.ck input{appearance:none;-webkit-appearance:none;margin:0;flex:none;cursor:pointer}
+.tog input{width:34px;height:20px;border-radius:99px;background:#3a3c46 radial-gradient(circle at 10px 50%,#d5d6de 0 7px,transparent 7.6px);transition:background-color .15s}
+.tog input:checked{background:var(--acc) radial-gradient(circle at 24px 50%,#fff 0 7px,transparent 7.6px)}
+.ck{gap:10px;font-size:13.5px;padding:6px 0;cursor:pointer}
+.ck input{width:18px;height:18px;border-radius:5px;border:1.5px solid #4a4c57;background:transparent;display:grid;place-items:center}
+.ck input:checked{background:var(--acc);border-color:var(--acc)}
+.ck input:checked::after{content:"";width:9px;height:5px;margin-top:-2px;border:solid #200a06;border-width:0 0 2px 2px;transform:rotate(-45deg)}
+.ctl{grid-template-columns:112px minmax(0,1fr) 40px;gap:10px;min-height:34px;margin:2px 0}
+.ctl.nout{grid-template-columns:112px minmax(0,1fr)}
+.ctl>span{color:#c9cad3}
+.ctl output{color:var(--ink);font-size:12.5px}
+.ctl select,.ctl input[type=text],.ctl input[type=number],#dAdd,#list select{appearance:none;-webkit-appearance:none;border:1px solid var(--line);border-radius:8px;background-color:#111215;font-size:13px;text-overflow:ellipsis}
+.ctl select,#dAdd{padding-right:26px;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' fill='none' stroke='%239c9eaa' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3 4.5l3 3 3-3'/%3E%3C/svg%3E");background-repeat:no-repeat;background-position:right 8px center}
+.ctl select{min-height:34px}
+.ctl select:hover,.ctl input:hover{border-color:#3f414c}
+.ctl input[type=color]{height:32px;background:#111215}
+input[type=range]{appearance:none;-webkit-appearance:none;background:transparent;height:26px;margin:0;cursor:pointer}
+input[type=range]::-webkit-slider-runnable-track{height:4px;border-radius:4px;background:linear-gradient(90deg,#d9dae2 var(--p,0%),#3a3c46 var(--p,0%))}
+input[type=range]::-moz-range-track{height:4px;border-radius:4px;background:#3a3c46}
+input[type=range]::-moz-range-progress{height:4px;border-radius:4px;background:#d9dae2}
+input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:16px;height:16px;margin-top:-6px;border-radius:50%;background:#fff;box-shadow:0 1px 4px rgba(0,0,0,.5);transition:box-shadow .12s}
+input[type=range]::-moz-range-thumb{width:16px;height:16px;border:0;border-radius:50%;background:#fff}
+input[type=range]:hover::-webkit-slider-thumb{box-shadow:0 0 0 5px rgba(255,255,255,.12)}
+#scrub::-webkit-slider-runnable-track{background:linear-gradient(90deg,var(--acc) var(--p,0%),#3a3c46 var(--p,0%))}
+#scrub::-moz-range-progress{background:var(--acc)}
+.roles button{min-height:32px;border-radius:8px;font-weight:550;font-size:12.5px;border-color:transparent}
+.roles button:hover{background:var(--p3)}
+.roles button.on{background:var(--soft);border-color:var(--acc);color:var(--ink)}
+.styles{gap:10px}
+.sty{padding:0;border-radius:10px;overflow:hidden;border-color:transparent;display:flex;flex-direction:column;transition:border-color .12s}
+.sty:hover{border-color:#454753}
+.sty canvas{border-radius:0}
+.sty b{font-weight:650;margin:8px 10px 0}
+.sty small{margin:2px 10px 10px;font-size:12px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.sty .new,.new3{background:var(--soft);color:var(--acc2);font-size:10.5px;letter-spacing:0;font-weight:600;padding:1px 6px}
+.nmh{border-color:var(--line)}
+.tl{background:#111215}
+
+/* layers */
+.ph{padding:14px 14px 6px}
+#list li{grid-template-columns:12px 38px minmax(0,1fr) 30px;gap:9px;padding:5px 6px;border-radius:9px}
+#list li.sel{background:var(--p3);border-color:transparent;box-shadow:inset 2px 0 0 var(--acc)}
+#list canvas{width:38px;height:38px;border-radius:6px}
+#list .grip{opacity:0;color:#777987}#list li:hover .grip,#list li.sel .grip{opacity:1}
+#list .nm{font-weight:600;font-size:13px}
+#list select{min-height:22px;margin:0 0 0 -4px;padding:0 4px;width:auto;max-width:100%;border-color:transparent;background-color:transparent;color:var(--mute);font-size:12px;cursor:pointer}
+#list select:hover,#list select:focus-visible{background-color:#111215;color:var(--ink)}
+#list option{background:#1b1c21;color:var(--ink)}
+.eye{width:30px;height:30px;border-color:transparent;border-radius:8px;color:#8c8e9a}.eye:hover{background:var(--p3);color:var(--ink)}
+.eye svg{width:17px;height:17px}
+#detail{padding:14px}
+
+/* the bar above the preview */
+#banner{background:var(--p1);border-color:var(--line);padding:8px 8px 8px 14px;gap:8px;flex-wrap:nowrap}
+#banner .bt{flex:1;overflow:hidden}
+#banner b{font-size:14px;font-weight:650}
+#banner .why{display:block;font-size:12.5px;color:var(--mute);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#checklist{gap:4px;padding:4px;border:1px solid var(--line);border-radius:12px;background:var(--p1)}
+#checklist button{flex:1 1 0;min-height:36px;border:0;border-radius:8px;background:transparent;font-weight:600;padding:0 8px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#checklist button:hover{background:var(--p2)}
+#checklist button span{width:20px;height:20px;font-size:11px}
+
+/* transport */
+#transport{gap:8px;flex-wrap:nowrap;max-width:820px;width:100%;margin:0 auto}
+#play{width:40px;height:40px;border-radius:50%;flex:none;background:var(--ink)}#play svg{width:18px;height:18px}
+#tlabel{font-weight:550;color:var(--mute);min-width:84px;text-align:right}
+.chip{min-height:32px;padding:0 11px;border-radius:8px;border-color:transparent;background:transparent;font-weight:600;font-size:12.5px;color:var(--mute);white-space:nowrap}
+.chip:hover{background:var(--p2);color:var(--ink)}
+.chip input{position:absolute;opacity:0;width:1px;height:1px}
+.chip:has(input:checked){background:var(--soft);color:var(--acc2)}
+.chip:has(input:focus-visible){outline:2px solid var(--acc);outline-offset:2px}
+.chip .ic{width:16px;height:16px}
+#fps{display:none}
+#srcNote{margin:0 auto;text-align:center;font-size:12.5px}
+
+/* timeline dock */
+#tlDock{--blue:#ff7d6b;background:#101114}
+#tlDock .dh{background:var(--p1);border-color:var(--line);padding:5px 12px;gap:8px}
+#dToggle{font-weight:650}
+.tc{font-weight:550;font-size:13.5px;color:var(--ink)}
+.ib.on{background:var(--soft);color:var(--acc)}
+#dAdd{min-height:30px;padding-left:10px;border-radius:8px;font-weight:600;font-size:12.5px;color:var(--ink)}
+.trow.ruler .thead,.trow.ruler .tlane,#insp,#insp .ih{background:var(--p1)}
+.trow.sep{background:var(--line)}.thead{background:#17181c;border-color:var(--line)}
+.clip{border-radius:6px}.thead .tid{font-family:var(--sans);font-weight:650;border-radius:5px}
+#insp .ih{letter-spacing:0;text-transform:none;font-weight:600}
+#insp .card{background:var(--p2)}
+
+/* windows */
+.modal{background:rgba(6,7,9,.72);backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px)}
+.mbox{background:#17181c;border-color:#33353e;border-radius:16px;box-shadow:0 30px 90px rgba(0,0,0,.6)}
+.mbox h2{font-size:21px;font-weight:680;letter-spacing:-.01em}
+.choices button{border-radius:12px;padding:16px;min-height:118px;transition:border-color .12s,background .12s}.choices button:hover{border-color:#4a4c57}
+.choices button b{font-size:16px;font-weight:650}.choices button.rec{background:var(--soft);border-color:var(--acc)}
+.badge{background:var(--acc);font-size:11.5px;font-weight:650}
+#toast{background:#26282f;color:var(--ink);border:1px solid #3a3c46;font-weight:600;font-size:13.5px;border-radius:10px;box-shadow:0 14px 40px rgba(0,0,0,.5)}
+
+@media (max-width:1320px) and (min-width:1181px){main{grid-template-columns:240px minmax(0,1fr) 380px}#banner #bbRand{display:none}}
+@media (max-width:1180px){.btn.opt .lb,#readme summary .lb{display:none}.btn.opt,#readme summary{width:36px;padding:0;justify-content:center}}
+/* tablet: preview and layers on the left, settings beside them */
+@media (min-width:761px) and (max-width:1180px){
+ body{overflow:hidden;height:100%}
+ main{grid-template-columns:minmax(0,1fr) min(384px,46vw);grid-template-rows:minmax(300px,1fr) clamp(150px,24vh,280px) auto;overflow:auto}
+ #stage{grid-area:1/1;position:static;align-self:stretch;max-height:none;overflow:hidden;padding:10px 12px 8px}
+ #view{flex:1;height:auto;min-height:120px}
+ #left{grid-area:2/1;overflow:auto;border-right:0;border-top:1px solid var(--line)}
+ #right{grid-area:1/2/3/3;overflow:hidden;border-left:1px solid var(--line);border-top:0}
+ #tlDock{grid-area:3/1/4/3}
+ #tabs{flex-basis:64px;padding:6px 4px}
+ #banner #bbRand,#srcNote{display:none}
+ #checklist button{text-align:center;padding:0 4px}#checklist button span{display:none}#checklist button.done{color:var(--ok)}
+ #transport{gap:4px}#tlabel{min-width:78px;font-size:12px}.chip{padding:0 8px}.chip span{display:none}
+ .ctl{grid-template-columns:96px minmax(0,1fr) 36px}.ctl.nout{grid-template-columns:96px minmax(0,1fr)}
+}
+@media (max-width:760px){
+ main{grid-template-columns:minmax(0,1fr)}
+ #right{flex-direction:column;overflow:visible}#pane{overflow:visible}
+ #tabs{flex:none;flex-direction:row;position:sticky;top:0;z-index:6;background:var(--p1);border-right:0;border-bottom:1px solid var(--line);padding:6px 10px}
+ #tabs button{flex:1 0 60px;min-height:52px}
+ #view{height:min(62vh,118vw)}
+ body header#top{flex-wrap:wrap;gap:6px;padding:8px 10px}
+ body header#top .btn{min-height:40px;padding:0 13px;font-size:13.5px}
+ body header#top .btn.icon,body header#top .btn.opt,#readme summary{width:38px;min-height:40px;padding:0}
+ header#top .sp,header#top .vr{display:none}
+ .brand{display:none}
+ header#top .toolseg{flex:1 1 auto}.toolseg button{flex:1;min-height:34px;padding:0 8px;font-size:12.5px}
+ body header#top label.btn,body header#top #bExportTop{padding:0 11px;font-size:13px}header#top label.btn .ic,#bExportTop .ic{display:none}
+ #modeSeg{margin:0;flex:1 1 128px}#modeSeg button{flex:1;min-height:32px;padding:0 6px}
+ header#top label.btn{order:1}#bExportTop{order:2}#modeSeg{order:3}header#top .tools{order:4;gap:0}
+ #banner{flex-wrap:wrap;padding:10px 12px}#banner .bt{flex:1 0 100%}#banner .btn{flex:1}
+ #checklist{flex-wrap:nowrap}#checklist button{min-height:40px;padding:0 2px;text-align:center}#checklist button span{display:none}#checklist button.done{color:var(--ok)}
+ #transport{flex-wrap:wrap}#transport .scrub{flex:1 1 calc(100% - 60px)}#transport .chip{flex:1;justify-content:center;min-height:40px;background:var(--p2)}#transport .chip:has(input:checked){background:var(--soft)}
+ #play{width:44px;height:44px}
+ .ctl select,.ctl input[type=text],.ctl input[type=number]{font-size:16px;min-height:42px}.ctl{min-height:42px}
+ #list li{grid-template-columns:12px 42px minmax(0,1fr) 42px}.eye{width:42px;height:42px}#list select{min-height:28px;font-size:13px}#list .grip{opacity:1}
+ input[type=range]{height:36px}input[type=range]::-webkit-slider-thumb{width:22px;height:22px;margin-top:-9px}
+ .roles button{min-height:40px}.btn.sm{min-height:38px}
+ #readme .rm{position:fixed;left:10px;right:10px;top:64px;width:auto;max-height:calc(100dvh - 84px)}
+}
+.tools{display:flex;align-items:center;gap:4px}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
 </style>
 </head>
 <body>
 <header id="top">
+  <div class="brand"><svg width="30" height="30" viewBox="0 0 30 30" aria-hidden="true"><rect x="3" y="2" width="18" height="24" rx="3" fill="#ff5d4a"/><rect x="9" y="5" width="18" height="24" rx="3" fill="none" stroke="#efeef3" stroke-width="2"/><path d="M15 12l7 5-7 5z" fill="#efeef3"/></svg></div>
   <div class="toolseg" role="tablist" aria-label="Tool"><button type="button" class="on" data-tool="poster" data-t="PSD Poster">PSD Poster</button><button type="button" data-tool="3d" data-t="Logo 3D">Logo 3D</button></div>
-  <div class="brand"><svg width="30" height="30" viewBox="0 0 30 30" aria-hidden="true"><rect x="3" y="2" width="18" height="24" rx="3" fill="#ff5d4a"/><rect x="9" y="5" width="18" height="24" rx="3" fill="none" stroke="#efeef3" stroke-width="2"/><path d="M15 12l7 5-7 5z" fill="#efeef3"/></svg><b data-t="Motion poster">Motion poster</b></div>
   <div class="seg" id="modeSeg" role="group" aria-label="Mode">
     <button type="button" id="mAuto" title="Let the tool animate everything for you" data-t="Auto">Auto</button>
     <button type="button" id="mMan" title="Choose roles, styles, motion and effects yourself" data-t="Manual">Manual</button>
   </div>
   <div class="sp"></div>
-  <label class="btn" for="fileIn" title="Open a PSD file, or several transparent PNG layers" data-t="Import PSD">Import PSD</label>
-  <input id="fileIn" type="file" accept=".psd,.psb,image/png,image/jpeg,image/webp" multiple hidden>
-  <button type="button" id="bRef" class="btn ghost" title="Compare the rebuild with your own flattened export" data-t="Reference">Reference</button>
-  <button type="button" id="bUndo" class="btn ghost" title="Undo (Ctrl+Z)" data-t="Undo">Undo</button>
-  <button type="button" id="bRedo" class="btn ghost" title="Redo (Ctrl+Shift+Z)" data-t="Redo">Redo</button>
-  <button type="button" id="bReset" class="btn ghost" title="Clear all saved settings for this poster" data-t="Reset">Reset</button>
-  <button type="button" id="bExportTop" class="btn acc" title="Render the 10-second loop and save it" data-t="Export video">Export video</button>
-</header>
-
-<details id="readme">
-  <summary data-t="How to use · read me">How to use · read me</summary>
+  <div class="tools">
+    <details id="readme">
+  <summary title="Help and shortcuts" aria-label="Help"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M9.6 9.3a2.5 2.5 0 1 1 3.5 2.7c-.8.4-1.1.9-1.1 1.7"/><path d="M12 16.8v.01"/></svg><span class="lb" data-t="Help">Help</span></summary>
   <div class="rm">
-    <div><h3>1. Import</h3><p>Click <b>Import PSD</b> or drop a .psd anywhere on the page. Every layer is read in your browser and nothing is uploaded. Hidden layers stay hidden until you switch them on. Clipping layers are merged into the layer they clip. You can also drop several full-size PNG layers at once (bottom layer first).</p></div>
-    <div><h3>2. Pick a mode</h3><p><b>Auto</b> guesses what each layer is, picks a style that suits the poster and starts playing straight away. Use <b>Try another style</b>, <b>Randomize</b> or <b>Customize</b> on the banner. <b>Manual</b> starts from the still poster with a 5-step checklist. You can flip the Auto / Manual switch at any time. Customize keeps what Auto made. Going back to Auto saves your manual settings so you can restore them.</p></div>
+    <div><h3>1. Add your poster</h3><p>Click <b>Open PSD</b> or drop a .psd anywhere on the page. Every layer is read in your browser and nothing is uploaded. Hidden layers stay hidden until you switch them on. Clipping layers are merged into the layer they clip. You can also drop several full-size PNG layers at once (bottom layer first).</p></div>
+    <div><h3>2. Pick a mode</h3><p><b>Auto</b> guesses what each layer is, picks a style that suits the poster and starts playing straight away. Use <b>Next style</b>, <b>Surprise me</b> or <b>Edit by hand</b> above the preview. <b>Manual</b> starts from the still poster with a 5-step checklist. You can flip the Auto / Manual switch at any time. Edit by hand keeps what Auto made. Going back to Auto saves your manual settings so you can restore them.</p></div>
     <div><h3>3. Roles</h3><p>Each layer has a role: Background, Subject/Person, Title, Small text, Logo, Shape/Block, Light overlay or Static. The role decides how a layer enters, moves and leaves. Fix any wrong guess in the layer list. Select a layer to give it its own entrance, delay, strength or pixel fixes.</p></div>
     <div><h3>Timeline editor</h3><p>Under the preview is a track timeline like After Effects, Premiere or CapCut. <b>CAM</b> is the camera track, <b>V</b> tracks are your layers (with thumbnails), <b>O</b> tracks are light overlays and <b>FX</b> tracks are effects. Drag a clip to move it and drag its ends to trim it. An effect trimmed to part of the loop fades in and out. Striped boxes are transitions and entrances: drag their right edge to make them faster or slower. Click any clip to edit it in the inspector. <b>+ Add</b> puts a camera shot, glitch hit or effect at the playhead. The magnet snaps to beats and cuts (hold Shift for free moves). Use the eye to hide a track, the lock to stop it moving, the slider to zoom, and drag the top edge to make the timeline taller.</p></div>
-    <div><h3>4. Styles and effects</h3><p>17 one-click styles: Calm Float, Club Pop, Glitch Reveal, Winter Snow, Neon Night, Minimal, Reel, Slice Cut, Heat Wipe, Liquid Chrome, Spotlight Reveal, Parallax Depth, Collage Cut, Retro VHS, Dreamy Bloom, Lineup and Celebration. Hover a style to see its preview move. The strength slider scales the whole style. Reel, Slice Cut, Heat Wipe and Lineup use camera shots: zoomed crops of the title, date, a face or each person in turn, linked by whips, cuts, blur dissolves, diagonal slices or bar wipes. Every transition ends before the loop point, so the first frame is clean.</p><p>Every effect can be switched on or off: light sweep, glints (click the preview to place them), particles (two layers), mist, light leaks, lightning, lightning arcs, shock rings, lens streaks, spotlight beams, film burn, bloom, motion blur, slices, bar wipe, pixel-stair dissolve, liquid ripple, parallax depth, kinetic letters, paper collage, halftone, VHS, fireworks and ribbons, glitch, chromatic pulse, flash, vignette, grain and a post look. Save your own style and export or import it as JSON.</p></div>
-    <div><h3>5. Export</h3><p>Pick a size and press <b>Export video</b>. The tool renders frame by frame at 30 fps, so the file matches the preview exactly. Fast moves get real motion blur: 3 to 4 sub-frames are blended for those frames. It saves MP4 (H.264) where the browser can encode it, otherwise WebM. Use <b>Loop check</b> to compare the last frame with the first.</p></div>
-    <div><h3>Photoshop gotchas</h3><ul><li>Layer effects such as stroke, glow and shadow are not rebuilt; color overlay and gradient overlay are. A layer that relies on effects shows a warning.</li><li>Fix a layer with <b>Replace with PNG</b>, <b>Force white</b> or <b>Force black</b>.</li><li>Open <b>Reference</b> and drop your flattened JPG or PNG to compare it with the rebuild.</li></ul></div>
+    <div><h3>4. Styles and effects</h3><p>Each style sets the motion and the effects together. Hover a style to see its preview move. The strength slider scales the whole style. Reel, Slice Cut, Heat Wipe and Lineup use camera shots: zoomed crops of the title, date, a face or each person in turn, linked by whips, cuts, blur dissolves, diagonal slices or bar wipes. Every transition ends before the loop point, so the first frame is clean.</p><p>Every effect can be switched on or off: light sweep, glints (click the preview to place them), particles (two layers), mist, light leaks, lightning, lightning arcs, shock rings, lens streaks, spotlight beams, film burn, bloom, motion blur, slices, bar wipe, pixel-stair dissolve, liquid ripple, parallax depth, kinetic letters, paper collage, halftone, VHS, fireworks and ribbons, glitch, chromatic pulse, flash, vignette, grain and a post look. Save your own style and export or import it as JSON.</p></div>
+    <div><h3>5. Export</h3><p>Pick a size and press <b>Export</b>. The tool renders frame by frame at 30 fps, so the file matches the preview exactly. Fast moves get real motion blur: 3 to 4 sub-frames are blended for those frames. It saves MP4 (H.264) where the browser can encode it, otherwise WebM. Use <b>Loop check</b> to compare the last frame with the first.</p></div>
+    <div><h3>3D logo in the poster</h3><p>Open <b>Effects</b> and use <b>3D logo in the poster</b> to swap a flat title or logo for the moving one you made in Logo 3D. The poster shows one 3D logo at a time: the one that is open in Logo 3D.</p></div>
+    <div><h3>Shortcuts</h3><p><kbd>Space</kbd> play or pause<br><kbd>Ctrl/Cmd Z</kbd> undo<br><kbd>Ctrl/Cmd Shift Z</kbd> redo</p></div>
+    <div><h3>Good to know about Photoshop files</h3><ul><li>Layer effects such as stroke, glow and shadow are not rebuilt; color overlay and gradient overlay are. A layer that relies on effects shows a warning.</li><li>Fix a layer with <b>Replace with PNG</b>, <b>Force white</b> or <b>Force black</b>.</li><li>Open <b>Compare</b> and drop your flattened JPG or PNG to compare it with the rebuild.</li></ul></div>
     <div><h3>Not supported yet</h3><ul><li>Adjustment layers, layer styles other than color and gradient overlay, vector masks, smart-filter effects, 16/32-bit colour accuracy.</li><li>Editing text, and Khmer text shaping (text is used as pixels from the PSD).</li><li>Audio tracks. Replaced PNG pixels are not remembered after a reload.</li></ul></div>
-    <div><h3>Ideas for next versions</h3><ul><li>Add an audio track and detect its beats to set the BPM.</li><li>Khmer interface and Khmer text editing.</li><li>Export several sizes in one go, GIF export and reusable templates.</li></ul></div>
   </div>
 </details>
+    <button type="button" id="bRef" class="btn ghost opt" title="Compare with your own flattened picture" aria-label="Compare"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M12 3v18"/></svg><span class="lb" data-t="Compare">Compare</span></button>
+    <button type="button" id="bReset" class="btn ghost opt" title="Start over: clear all saved settings for this poster" aria-label="Start over"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12a8 8 0 1 0 2.6-5.9L4 8.5"/><path d="M4 4v4.5h4.5"/></svg><span class="lb" data-t="Start over">Start over</span></button>
+    <span class="vr"></span>
+    <button type="button" id="bUndo" class="btn ghost icon" title="Undo (Ctrl/Cmd+Z)" aria-label="Undo"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M8.5 5L4 9.5 8.5 14M4 9.5h10a5.5 5.5 0 0 1 0 11H9"/></svg></button>
+    <button type="button" id="bRedo" class="btn ghost icon" title="Redo (Ctrl/Cmd+Shift+Z)" aria-label="Redo"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M15.5 5L20 9.5 15.5 14M20 9.5H10a5.5 5.5 0 0 0 0 11h5"/></svg></button>
+  </div>
+  <span class="vr"></span>
+  <label class="btn" for="fileIn" title="Open a PSD file, or several transparent PNG layers"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19V6a2 2 0 0 1 2-2h4l2 3h6a2 2 0 0 1 2 2v10a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1z"/><path d="M12 11v6M9 14h6"/></svg><span data-t="Open PSD">Open PSD</span></label>
+  <input id="fileIn" type="file" accept=".psd,.psb,image/png,image/jpeg,image/webp" multiple hidden>
+  <button type="button" id="bExportTop" class="btn acc" title="Make the video and save it"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11M7.5 10.5L12 15l4.5-4.5M5 20h14"/></svg><span data-t="Export">Export</span></button>
+</header>
+
+
 
 <main id="app">
   <aside id="left" aria-label="Layers">
@@ -331,9 +537,9 @@ main{grid-template-rows:minmax(0,1fr) auto}
     <div id="transport">
       <button type="button" id="play" title="Play / pause (space)" aria-label="Play or pause"></button>
       <div class="scrub"><input id="scrub" type="range" min="0" max="1000" value="0" aria-label="Scrub"><span id="tlabel">0.00 / 10.0 s</span></div>
-      <label class="chip" title="Repeat the loop"><input type="checkbox" id="cLoop" checked><span data-t="Loop">Loop</span></label>
-      <label class="chip" title="Show safe areas for phone apps"><input type="checkbox" id="cSafe"><span data-t="Safe area">Safe area</span></label>
-      <label class="chip" title="Show the flat poster from the PSD"><input type="checkbox" id="cBefore"><span data-t="Before">Before</span></label>
+      <label class="chip" title="Repeat the loop"><input type="checkbox" id="cLoop" checked><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M17 3l3 3-3 3"/><path d="M20 6H8a4 4 0 0 0-4 4v1M7 21l-3-3 3-3"/><path d="M4 18h12a4 4 0 0 0 4-4v-1"/></svg><span data-t="Loop">Loop</span></label>
+      <label class="chip" title="Show safe areas for phone apps"><input type="checkbox" id="cSafe"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 7h8v10H8z" stroke-dasharray="2.5 2.5"/></svg><span data-t="Safe area">Safe area</span></label>
+      <label class="chip" title="Show the still poster from Photoshop"><input type="checkbox" id="cBefore"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5" width="16" height="14" rx="2"/><path d="M4 16l4.5-4.5 4 4 2.5-2.5 5 4"/></svg><span data-t="Original">Original</span></label>
       <span id="fps"></span>
     </div>
     <p id="srcNote" class="mute sm"></p>
@@ -341,11 +547,11 @@ main{grid-template-rows:minmax(0,1fr) auto}
 
   <aside id="right" aria-label="Settings">
     <nav id="tabs">
-      <button type="button" data-tab="style" data-t="Style">Style</button>
-      <button type="button" data-tab="motion" data-t="Motion">Motion</button>
-      <button type="button" data-tab="fx" data-t="Effects">Effects</button>
-      <button type="button" data-tab="time" data-t="Timeline">Timeline</button>
-      <button type="button" data-tab="export" data-t="Export">Export</button>
+      <button type="button" data-tab="style"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l9-9M14.5 4l1 2.5L18 7.5l-2.5 1-1 2.5-1-2.5-2.5-1 2.5-1zM19 13l.7 1.8 1.8.7-1.8.7L19 18l-.7-1.8-1.8-.7 1.8-.7z"/></svg><span data-t="Style">Style</span></button>
+      <button type="button" data-tab="motion"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 17c3 0 3-10 7-10s3 10 11 10"/><circle cx="10" cy="7" r="2"/></svg><span data-t="Motion">Motion</span></button>
+      <button type="button" data-tab="fx"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v4M12 17v4M3 12h4M17 12h4M5.6 5.6l2.9 2.9M15.5 15.5l2.9 2.9M18.4 5.6l-2.9 2.9M8.5 15.5l-2.9 2.9"/></svg><span data-t="Effects">Effects</span></button>
+      <button type="button" data-tab="time"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 2M9 2.5h6"/></svg><span data-t="Timing">Timing</span></button>
+      <button type="button" data-tab="export"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11M7.5 10.5L12 15l4.5-4.5M5 20h14"/></svg><span data-t="Export">Export</span></button>
     </nav>
     <div id="pane"></div>
   </aside>
@@ -411,17 +617,24 @@ main{grid-template-rows:minmax(0,1fr) auto}
     document.querySelectorAll('header#top .toolseg button').forEach(b=>b.classList.toggle('on',(b.dataset.tool==='3d')===is3d));
     if(push!==false)history.replaceState(null,'',is3d?'#3d':location.pathname+location.search);
     document.title=is3d?'Logo 3D · Motion Poster':'PSD to Motion Poster';
-    if(!is3d){if(mod)mod.setActive(false);return null}
+    if(!is3d){if(mod)mod.setActive(false);window.dispatchEvent(new Event('poster-shown'));return null}
     if(!mod){
+      if(!loading){load3d();}
+      try{await loading}catch(e){return null}
+    }
+    mod.setActive(true);return mod;
+  }
+  /* starts the 3D engine; the poster can use it without leaving this page */
+  function load3d(){
+    const root=document.getElementById('l3d');if(mod)return Promise.resolve(mod);
       if(!loading){
         root.innerHTML='<div id="l3dLoad"><b>Loading Logo 3D…</b><span style="color:#a3a2ae">The 3D engine (about 2 MB) loads once, then it is cached.</span></div>';
         loading=import('./logo3d.js').then(async m=>{await m.mount(root);mod=m;return m}).catch(e=>{console.error(e);loading=null;
           root.innerHTML='<div id="l3dLoad"><b>Logo 3D could not start.</b><span style="color:#a3a2ae">Open the site from a web server (https:// or http://localhost) in a recent Chrome, Edge, Safari or Firefox.</span><button type="button" class="btn" onclick="switchTool(\'poster\')">Back to PSD Poster</button></div>';throw e});
       }
-      try{await loading}catch(e){return null}
-    }
-    mod.setActive(true);return mod;
+    return loading;
   }
+  window.load3d=()=>load3d().then(m=>{if(!document.body.classList.contains('tool-3d'))m.setActive(false);return m});
   window.switchTool=switchTool;
   document.addEventListener('click',e=>{const b=e.target.closest('header#top [data-tool]');if(b)switchTool(b.dataset.tool)});
   if(location.hash==='#3d')switchTool('3d',false);
@@ -1145,7 +1358,7 @@ function drawLayers(ctx,R){
     if(mistBack&&(i===firstSub||(firstSub<0&&role!=='bg'))){mistBack=false;drawMist(ctx,W,H,t,c,'back',u)}
     if(htBack&&i===firstFg){htBack=false;drawHalftone(ctx,W,H,c,u)}
     const tl=tm[L.id]||NOTM;
-    const kin=!o.flat&&kineticOn(L,c);
+    const kin=!o.flat&&!is3d(L,c)&&kineticOn(L,c);
     const lt=col&&col.step>0&&role!=='bg'?Math.floor(t*col.step+1e-6)/col.step:t;
     const st=o.flat?FLATST:layerState(L,lt,c,tl,B,P,fi,kin);
     if(st.a<=.002)return;
@@ -1161,7 +1374,8 @@ function drawLayers(ctx,R){
     if(st.bl<.999){const n=9,w=L.w/n;ctx.beginPath();for(let i=0;i<n;i++)ctx.rect(L.x+i*w,L.y-4,w*clamp(st.bl*1.6-i/n*.6)+.5,L.h+8);ctx.clip()}
     const bpx=st.blur>.3?st.blur*fit.s*z:0;
     let img=pickMip(L,fit.s*z*Math.max(Math.abs(st.sx),Math.abs(st.sy))*(bpx&&!CAN_FILTER?1/(1+bpx/3):1));
-    if(!o.flat){img=sweepSrc(L,img,t,c,B,tl,st.act);img=rippleSrc(L,img,t,c);img=pixelSrc(L,img,t,c);if(mate){const m2=mate;img=warpMate(L,m2,img,st,fi)}else img=warpSrc(L,img,st,fi)}
+    const i3=!o.flat&&is3d(L,c)?img3d(L,t,c,L.w*fit.s*z*Math.max(Math.abs(st.sx),Math.abs(st.sy))):null;if(i3)img=i3;
+    if(!o.flat&&!i3){img=sweepSrc(L,img,t,c,B,tl,st.act);img=rippleSrc(L,img,t,c);img=pixelSrc(L,img,t,c);if(mate){const m2=mate;img=warpMate(L,m2,img,st,fi)}else img=warpSrc(L,img,st,fi)}
     if(!img)return;
     ctx.globalAlpha=clamp(st.a*L.opacity);ctx.globalCompositeOperation=BLEND[L.blend]||'source-over';
     let shadow=false;
@@ -1176,7 +1390,7 @@ function drawLayers(ctx,R){
       for(const e of cps){ctx.save();ctx.globalAlpha=clamp(e.a*st.a*st.act);ctx.translate(mx+e.x,my+e.y);ctx.scale(e.s,e.s);ctx.translate(-mx,-my);drawImg(ctx,L,ti);ctx.restore()}ctx.shadowColor=sc0}}
     if(kin)drawKinetic(ctx,L,img,t,c,tl,B,fi);else drawImg(ctx,L,img);
     if(st.fl>.02){const s2=tinted(img,'#ffffff',1);ctx.save();ctx.shadowColor='rgba(0,0,0,0)';ctx.globalAlpha=clamp(st.a*L.opacity*st.fl);drawImg(ctx,L,s2);ctx.restore()}
-    if(deco&&f.outline.on&&!kin&&inTarget(role,f.outline.target)&&st.slc<.02&&L.w*L.h<PW*PH*.98){ctx.save();ctx.shadowColor='rgba(0,0,0,0)';if(Math.abs(st.bend)>1e-4&&!st.turn)ctx.transform(1,0,-st.bend*L.w/L.h*.72,1,st.bend*L.w/L.h*.72*(L.y+L.h),0);if(!st.turn&&!st.wave)drawOutline(ctx,L,t,c,fi,B,u,st.a*(f.outline.mode==='neon'?1:clamp(st.act)),role);ctx.restore()}
+    if(deco&&f.outline.on&&!kin&&!i3&&inTarget(role,f.outline.target)&&st.slc<.02&&L.w*L.h<PW*PH*.98){ctx.save();ctx.shadowColor='rgba(0,0,0,0)';if(Math.abs(st.bend)>1e-4&&!st.turn)ctx.transform(1,0,-st.bend*L.w/L.h*.72,1,st.bend*L.w/L.h*.72*(L.y+L.h),0);if(!st.turn&&!st.wave)drawOutline(ctx,L,t,c,fi,B,u,st.a*(f.outline.mode==='neon'?1:clamp(st.act)),role);ctx.restore()}
     if(bpx&&CAN_FILTER)ctx.filter='none';
     if(st.shade>.02&&ctx.globalCompositeOperation==='source-over'){const sc=tmp('shade',img.width,img.height),sx=sc.getContext('2d');sx.globalCompositeOperation='copy';sx.drawImage(img,0,0);sx.globalCompositeOperation='source-atop';sx.fillStyle='#000';sx.fillRect(0,0,sc.width,sc.height);padCopy(sc,img);ctx.globalAlpha=clamp(st.a*L.opacity*st.shade*.7);if(shadow){ctx.shadowColor='rgba(0,0,0,0)'}drawImg(ctx,L,sc)}
     if(masked)ctx.restore();
@@ -1188,6 +1402,28 @@ function drawLayers(ctx,R){
 /* draw a layer image; padded images (ripple) keep their content in the same place */
 const CAN_FILTER=(()=>{try{const x=document.createElement('canvas').getContext('2d');if(typeof x.filter!=='string')return false;x.filter='blur(2px)';return x.filter==='blur(2px)'}catch(e){return false}})();
 const padCopy=(d,s)=>{d._pad=s._pad||0;d._px=s._px;d._py=s._py;d._iw=s._iw;d._ih=s._ih;return d};
+/* A layer can show the logo from Logo 3D, live: it is drawn for exactly this moment of the loop, so preview and export match. */
+const D3={m:null,busy:false,fail:false,cv:null,key:''};
+const is3d=(L,c=S)=>!!lp(L,c).d3;
+function make3d(L,send){return window.load3d().then(async m=>{D3.m=m;D3.fail=false;if(send)await m.loadCanvas(L.full,L.name||'layer');LAYERS.forEach(x=>{if(x!==L&&is3d(x))lp(x).d3=0});setLayer(L,'d3',1);SEL=L.key;renderList();renderDetail();renderPane();toast(T(send?'The layer is 3D now. Press Edit in Logo 3D to choose its look and motion.':'Your logo from Logo 3D is in the poster now.'),5000)}).catch(e=>{console.error(e);toast(T('Logo 3D could not start in this browser.'),5000);renderDetail();renderPane()})}
+function card3d(){const c=LAYERS.filter(L=>['title','logo','small'].includes(roleOf(L))&&L.mips.length).sort((a,b)=>(roleOf(b)==='logo')-(roleOf(a)==='logo')||b.w*b.h-a.w*a.h),on=LAYERS.find(L=>is3d(L));if(!c.length&&!on)return'';
+  return`<div class="card"><h3>${esc(T('3D logo in the poster'))} <i class="new3">${esc(T('New'))}</i></h3>`+(on?`<p class="mute sm">${esc(on.name)} ${esc(T('shows your logo from Logo 3D, live.'))}</p><label class="ctl"><span>${esc(T('Size'))}</span><input type="range" id="d3Size" min="0.4" max="2.5" step="0.05" value="${lp(on).d3s??1}"><output>${fmt(lp(on).d3s??1)}</output></label><div class="row"><button type="button" class="btn sm acc" data-d3="edit">${esc(T('Edit in Logo 3D'))}</button><button type="button" class="btn sm" data-d3="flat">${esc(T('Back to the flat layer'))}</button></div>`
+   :`<p class="mute sm">${esc(T('Swap a flat title or logo for a moving 3D one.'))}</p><label class="ctl nout"><span>${esc(T('Layer'))}</span><select id="d3Layer">${c.map(L=>`<option value="${esc(L.key)}">${esc(L.name)}</option>`).join('')}</select></label><div class="row"><button type="button" class="btn sm acc" data-d3="make">${esc(T('Turn this layer into 3D'))}</button><button type="button" class="btn sm" data-d3="use">${esc(T('Put my Logo 3D here'))}</button></div>`)+'</div>'}
+document.addEventListener('input',e=>{if(e.target.id==='d3Size'){const L=LAYERS.find(l=>is3d(l));if(L){setLayer(L,'d3s',+e.target.value);e.target.parentElement.querySelector('output').textContent=fmt(+e.target.value)}}});
+document.addEventListener('click',e=>{const b=e.target.closest('[data-d3]');if(!b)return;const k=b.dataset.d3;if(k==='edit')return window.switchTool('3d');if(k==='flat'){const L=LAYERS.find(l=>is3d(l));if(L){setLayer(L,'d3',0);renderPane();renderDetail()}return}
+  const L=LAYERS.find(l=>l.key===$('#d3Layer').value);if(L){b.disabled=true;b.textContent=T('Loading Logo 3D…');make3d(L,k==='make')}});
+function need3d(){if(D3.m||D3.busy||D3.fail)return;D3.busy=true;window.load3d().then(m=>{D3.m=m;D3.busy=false;setTimeout(()=>{DIRTY=true;TM=null},600);DIRTY=true;renderDetail()}).catch(()=>{D3.busy=false;D3.fail=true;toast(T('Logo 3D could not start in this browser, so the flat layer is shown.'),6000)})}
+function img3d(L,t,c,px){
+  if(!D3.m){need3d();return null}
+  const o=lp(L,c),big=(o.d3s??1),lw=Math.min(L.w,L.h/Math.max(.05,D3.m.logoRatio())*1.0),D=c.tl.dur,want=Math.max(80,px*big*lw/L.w),key=[t.toFixed(4),D,Math.round(want),L.w,L.h,big].join();
+  let g=D3.last;if(!g||D3.key!==key||!EXP.busy&&D3.tick!==REV){const f=D3.m.posterFrame(t/D,D,want,EXP.busy?1.5:1);if(!f)return g?g.cv:null;
+    const cv=D3.cv||(D3.cv=canvas(2,2)),x=cv.getContext('2d');if(cv.width!==f.cv.width||cv.height!==f.cv.height){cv.width=f.cv.width;cv.height=f.cv.height;D3.mask=null}
+    if(!D3.mask){const m=D3.mask=canvas(cv.width,cv.height),q=m.getContext('2d'),W=m.width,H=m.height,e=.09;for(const[a,b,w,h]of[[W,0,W,H],[0,H,W,H]]){const gr=q.createLinearGradient(0,0,a,b);gr.addColorStop(0,'rgba(0,0,0,0)');gr.addColorStop(e,'#000');gr.addColorStop(1-e,'#000');gr.addColorStop(1,'rgba(0,0,0,0)');q.globalCompositeOperation=a?'copy':'destination-in';q.fillStyle=gr;q.fillRect(0,0,w,h)}}
+    x.globalCompositeOperation='copy';x.drawImage(f.cv,0,0);x.globalCompositeOperation='destination-in';x.drawImage(D3.mask,0,0);
+    /* the picture is wider than the layer: glow and spins need room */
+    const iw=cv.width/(f.w*big*lw/L.w);cv._iw=iw;cv._ih=iw*L.h/L.w;cv._px=(cv.width-iw)/2;cv._py=(cv.height-cv._ih)/2;D3.last=g={cv};D3.key=key;D3.tick=REV}
+  return g.cv;
+}
 function drawImg(ctx,L,img){const px=img._px??img._pad??0,py=img._py??img._pad??0;if(!px&&!py){ctx.drawImage(img,L.x,L.y,L.w,L.h);return}const kx=L.w/(img._px!==undefined?img._iw:img.width-2*px),ky=L.h/(img._py!==undefined?img._ih:img.height-2*py);ctx.drawImage(img,L.x-px*kx,L.y-py*ky,img.width*kx,img.height*ky)}
 
 /* ---------- WebGL effects ----------
@@ -2341,12 +2577,11 @@ function renderMode(){$('#mAuto').classList.toggle('on',S.mode==='auto');$('#mMa
 function renderBanner(){
   const b=$('#banner');if(S.mode!=='auto'||!LAYERS.length){b.hidden=true;return}
   b.hidden=false;const st=STYLES[S.style],r=RANKED.find(x=>x.id===S.style);
-  b.innerHTML=`<span class="sm mute">${esc(T('Auto-animated with:'))}</span><b>${esc(T(st?st.label:S.style))}</b><span class="sp"></span>
-   <button type="button" class="btn sm" id="bbNext">${esc(T('Try another style'))}</button><button type="button" class="btn sm" id="bbRand">${esc(T('Randomize'))}</button><button type="button" class="btn sm acc" id="bbCust">${esc(T('Customize'))}</button>
-   ${MANUAL_BACKUP?`<button type="button" class="btn sm ghost" id="bbRest">${esc(T('Restore my manual settings'))}</button>`:''}
-   <span class="why">${r&&r.why.length?esc(T('Picked because of')+' '+r.why.slice(0,3).join(', ')+'.'):esc(T('Picked as a good all-round fit for this poster.'))}</span>`;
+  b.innerHTML=`<div class="bt"><b>${esc(T(st?st.label:S.style))}</b><span class="why">${r&&r.why.length?esc(T('Picked because of')+' '+r.why.slice(0,3).join(', ')+'.'):esc(T('Picked as a good all-round fit for this poster.'))}</span></div>
+   <button type="button" class="btn sm" id="bbNext">${esc(T('Next style'))}</button><button type="button" class="btn sm" id="bbRand">${esc(T('Surprise me'))}</button><button type="button" class="btn sm" id="bbCust">${esc(T('Edit by hand'))}</button>
+   ${MANUAL_BACKUP?`<button type="button" class="btn sm ghost" id="bbRest">${esc(T('Restore my manual settings'))}</button>`:''}`;
 }
-const STEPS=[['roles','Check layer roles'],['style','Pick a style'],['motion','Tweak motion'],['fx','Add effects'],['export','Export']];
+const STEPS=[['roles','Layers'],['style','Style'],['motion','Motion'],['fx','Effects'],['export','Export']];
 function renderChecklist(){
   const c=$('#checklist');if(S.mode!=='manual'||!LAYERS.length){c.hidden=true;return}c.hidden=false;
   c.innerHTML=STEPS.map(([k,l],i)=>`<button type="button" data-step="${k}" class="${VISITED.has(k)?'done':''}"><span>${i+1}</span>${esc(T(l))}</button>`).join('');
@@ -2378,7 +2613,12 @@ function renderDetail(){
    <p class="mute sm">${esc(T('Use these when a layer looks wrong, for example a white logo that comes out black because its colour came from a Photoshop effect.'))}</p>
    <div class="row"><button type="button" class="btn sm" data-act="png">${esc(T('Replace with PNG'))}</button><button type="button" class="btn sm" data-act="white">${esc(T('Force white'))}</button><button type="button" class="btn sm" data-act="black">${esc(T('Force black'))}</button>${L.orig?`<button type="button" class="btn sm ghost" data-act="restore">${esc(T('Restore original'))}</button>`:''}</div>
    <h3 style="margin-top:12px">${esc(T('Logo 3D'))}</h3>
-   <div class="row"><button type="button" class="btn sm" data-act="to3d">${esc(T('Send this layer to Logo 3D'))}</button></div>`;
+   ${o.d3?`<p class="mute sm">${esc(T(D3.m?'This layer shows your logo from Logo 3D, live. Change it there and it changes here.':D3.fail?'Logo 3D could not start in this browser, so the flat layer is shown.':'Loading Logo 3D…'))}</p>
+   <label class="ctl"><span>${esc(T('Size'))}</span><input type="range" data-lk="d3s" data-k="num" min="0.4" max="2.5" step="0.05" value="${o.d3s??1}"><output>${fmt(o.d3s??1)}</output></label>
+   <div class="row"><button type="button" class="btn sm acc" data-act="edit3d">${esc(T('Edit in Logo 3D'))}</button><button type="button" class="btn sm" data-act="flat3d">${esc(T('Back to the flat layer'))}</button></div>`
+   :`<p class="mute sm">${esc(T('Show this layer as a moving 3D logo inside the poster.'))}</p>
+   <div class="row"><button type="button" class="btn sm acc" data-act="make3d">${esc(T('Turn this layer into 3D'))}</button><button type="button" class="btn sm" data-act="use3d">${esc(T('Put my Logo 3D here'))}</button></div>
+   <div class="row"><button type="button" class="btn sm ghost" data-act="to3d">${esc(T('Send this layer to Logo 3D'))}</button></div>`}`;
 }
 
 /* =====================================================================
@@ -2576,31 +2816,35 @@ function bindDock(){
   ins.addEventListener('click',e=>{const d=e.target.closest('[data-dact]');if(d){dockAct(d.dataset.dact);return}if(e.target.closest('[data-act]'))detailClick(e);else if(e.target.closest('button'))paneClick(e)});
 }
 function setTab(t){TAB=t;store.set('pmp.v1.tab',t);if(S.mode==='manual'){VISITED.add(t);store.set('pmp.v1.visited',[...VISITED]);renderChecklist()}renderPane()}
+const PANE_HEAD={style:['Style','One click sets the motion and the effects together. Hover a style to see it move.'],motion:['Motion','How each kind of layer comes in, moves and leaves. Pick a kind, then change it.'],fx:['Effects','Switch on what you like. Each one opens its own settings.'],time:['Timing','Length, tempo and the order things happen.'],export:['Export','Pick a size and save your video.']};
+const rangeFill=e=>e.style.setProperty('--p',((e.value-e.min)/((e.max-e.min)||1)*100).toFixed(1)+'%');
+document.addEventListener('input',e=>{if(e.target.type==='range')rangeFill(e.target)},true);
+new MutationObserver(l=>{for(const m of l)for(const n of m.addedNodes)if(n.querySelectorAll)n.querySelectorAll('input[type=range]').forEach(rangeFill)}).observe(document.body,{childList:true,subtree:true});
+document.addEventListener('pointerdown',e=>{const h=$('#readme');if(h.open&&!h.contains(e.target))h.open=false});
+document.addEventListener('keydown',e=>{if(e.key==='Escape')$('#readme').open=false});
 function renderPane(){
   stopThumb();
   $$('#tabs button').forEach(b=>b.classList.toggle('on',b.dataset.tab===TAB));
-  const p=$('#pane');p.innerHTML=({style:paneStyle,motion:paneMotion,fx:paneFx,time:paneTime,export:paneExport}[TAB]||paneStyle)();
+  const p=$('#pane'),hd=PANE_HEAD[TAB]||PANE_HEAD.style;p.scrollTop=0;p.innerHTML=`<header class="pt"><h2>${esc(T(hd[0]))}</h2><p>${esc(T(hd[1]))}</p></header>`+({style:paneStyle,motion:paneMotion,fx:paneFx,time:paneTime,export:paneExport}[TAB]||paneStyle)();
   if(TAB==='style')drawStyleThumbs();
   if(TAB==='export')updExportUI();
 }
 function paneStyle(){
   const my=store.get('pmp.v1.mystyles',[])||[];
-  return`<div><h3>${esc(T('Style presets'))}</h3><p class="mute sm">${esc(T('One click sets motion and effects together. You can tweak everything afterwards.'))}</p></div>
-  ${STYLE_GROUPS.map(([g,ids])=>`<h3 class="grp">${esc(T(g))}</h3><div class="styles">${ids.map(k=>`<button type="button" class="sty ${S.style===k?'on':''}" data-style="${k}"><canvas data-thumb="${k}" width="160" height="200"></canvas><b>${esc(T(STYLES[k].label))}${NEWSTYLES.has(k)?`<i class="new">${esc(T('New'))}</i>`:''}</b><small>${esc(T(STYLES[k].desc))}</small></button>`).join('')}</div>`).join('')}
+  return`${STYLE_GROUPS.map(([g,ids])=>`<h3 class="grp">${esc(T(g))}</h3><div class="styles">${ids.map(k=>`<button type="button" class="sty ${S.style===k?'on':''}" data-style="${k}"><canvas data-thumb="${k}" width="160" height="200"></canvas><b>${esc(T(STYLES[k].label))}${NEWSTYLES.has(k)?`<i class="new">${esc(T('New'))}</i>`:''}</b><small>${esc(T(STYLES[k].desc))}</small></button>`).join('')}</div>`).join('')}
   <h3 class="grp">${esc(T('No motion'))}</h3><div class="styles">
    <button type="button" class="sty ${S.style==='plain'?'on':''}" data-style="plain"><canvas data-thumb="plain" width="160" height="200"></canvas><b>${esc(T('Still poster'))}</b><small>${esc(T('No animation. Start from scratch.'))}</small></button></div>
   <div class="card">${sl('intensity','Strength',0,1.6,.05,'Scales every motion and effect of the style')}</div>
-  <div class="row"><button type="button" class="btn" id="bRandStyle">${esc(T('Randomize style'))}</button></div>
+  <div class="row"><button type="button" class="btn" id="bRandStyle">${esc(T('Surprise me'))}</button></div>
   <div class="card"><h3>${esc(T('My styles'))}</h3>
    <div class="row"><input type="text" id="myName" placeholder="${esc(T('Name this style'))}" style="flex:1;min-height:40px;background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:0 10px;font-size:16px"><button type="button" class="btn" id="bSaveStyle">${esc(T('Save my style'))}</button></div>
    ${my.length?my.map(s=>`<div class="row" style="align-items:center"><span style="flex:1;font-weight:700">${esc(s.name)}</span><button type="button" class="btn sm" data-my="${esc(s.id)}">${esc(T('Apply'))}</button><button type="button" class="btn sm ghost" data-mydel="${esc(s.id)}">${esc(T('Delete'))}</button></div>`).join(''):`<p class="mute sm">${esc(T('Saved styles stay in this browser.'))}</p>`}
-   <div class="row"><button type="button" class="btn sm" id="bExpJson">${esc(T('Export style JSON'))}</button><button type="button" class="btn sm" id="bImpJson">${esc(T('Import style JSON'))}</button></div></div>
+   <div class="row"><button type="button" class="btn sm" id="bExpJson">${esc(T('Save styles to a file'))}</button><button type="button" class="btn sm" id="bImpJson">${esc(T('Load styles from a file'))}</button></div></div>
   <div class="card">${se('choice','When I import',[['ask','Ask every time'],['auto','Always auto-animate'],['manual','Always start manual']],'Remember my choice')}</div>`;
 }
 function paneMotion(){
   const r=S.roles[ROLE_TAB]||(S.roles[ROLE_TAB]=R('none','none','none','none')),b='roles.'+ROLE_TAB+'.';
-  return`<div><h3>${esc(T('Motion by role'))}</h3><p class="mute sm">${esc(T('Every layer with this role moves the same way, with an automatic stagger. Give single layers their own entrance in the layer panel.'))}</p></div>
-  <div class="roles">${ROLES.map(([k,l])=>`<button type="button" data-rtab="${k}" class="${k===ROLE_TAB?'on':''}">${esc(T(l))} <span class="mute">${LAYERS.filter(L=>roleOf(L)===k).length}</span></button>`).join('')}</div>
+  return`<div class="roles">${ROLES.map(([k,l])=>`<button type="button" data-rtab="${k}" class="${k===ROLE_TAB?'on':''}">${esc(T(l))} <span class="mute">${LAYERS.filter(L=>roleOf(L)===k).length}</span></button>`).join('')}</div>
   <div class="card"><h3>${esc(T('Entrance'))}</h3>${se(b+'enter','Type',ENTERS)}${se(b+'ease','Easing',EASES)}${sl(b+'dur','Duration (s)',.2,2,.05)}${sl(b+'delay','Start at (s)',0,3,.05,'When this role starts, before the stagger')}</div>
   <div class="card"><h3>${esc(T('Idle / living'))}</h3>${se(b+'idle','Type',IDLES)}${sl(b+'idleAmt','Amount',0,3,.05)}${sl(b+'cycles','Cycles per loop',1,4,1,'Whole numbers keep the loop seamless')}</div>
   <div class="card"><h3>${esc(T('On the beat'))}</h3>${se(b+'beat','Type',BEATS)}${se(b+'beatEvery','Every',[[1,'Every beat'],[2,'Every 2nd beat'],[4,'Every 4th beat']],'',"num")}</div>
@@ -2616,7 +2860,7 @@ function paneMotion(){
 function fxCard(k,title,desc,inner,path='fx.'+k){const on=getP(S,path+'.on');return`<div class="card ${on?'on':''}">${tg(path+'.on',title)}<p>${esc(T(desc))}</p><div class="cb">${inner}</div></div>`}
 function paneFx(){
   const f=S.fx;
-  return`<div class="card">${se('look','Post look',LOOKS,'A colour grade over the whole frame')}</div>
+  return`${card3d()}<div class="card">${se('look','Colour look',LOOKS,'A colour grade over the whole frame')}</div>
   ${GX.ok()?'':`<div class="card"><p>${esc(T('This browser has WebGL turned off, so light, glass, fire and water effects are skipped here. Chrome or Edge on a computer shows everything.'))}</p></div>`}
   <h3 class="grp">${esc(T('Light and glow'))}</h3>
   ${fxCard('rays','Light rays','Beams of light that stream out from behind the picture.',sl('fx.rays.amt','Amount',0,1.5,.05)+co('fx.rays.color','Colour')+se('fx.rays.from','From',[['top','Above'],['side','The side'],['title','The title'],['people','The people'],['sweep','Moving across']]))}
@@ -2685,7 +2929,7 @@ function paneTime(){
    <p>${B.n} ${esc(T('beats per loop'))} · ${esc(T('one beat every'))} ${B.bl.toFixed(3)} s</p>
    ${se('tl.loop','Loop mode',[['intro','Intro + hold + outro'],['always','Always on (no intro)']])}
    ${sl('tl.introStart','Intro starts (s)',0,2,.05)}${sl('tl.stagger','Stagger (s)',0,.4,.01,'Delay between layers that share a role')}${sl('tl.outroLen','Outro length (s)',.4,2,.05)}
-   <div class="row" style="align-items:center">${sl('tl.seed','Seed',1,999,1,'Changes particles, glitches and phases')}<button type="button" class="btn sm" id="bSeed">${esc(T('New seed'))}</button></div></div>
+   <div class="row" style="align-items:center">${sl('tl.seed','Variation',1,999,1,'Changes particles, glitches and small timings')}<button type="button" class="btn sm" id="bSeed">${esc(T('Shuffle'))}</button></div></div>
   <div><h3>${esc(T('Timeline'))}</h3><p class="mute sm">${esc(T('Click to jump. Coral = entrance, purple = exit, green on top = camera transitions. Marks on top are glitch hits: click one to remove it.'))}</p>
    <div class="tl" id="tlv"><div class="beats">${Array.from({length:B.n},(_,i)=>`<i style="left:${i/B.n*100}%"></i>`).join('')}${planOf(S).filter(q=>q.tr!=='none').map(q=>{const T0=q.i===0?D:q.T;return`<span class="shotm" style="left:${(T0-q.td)/D*100}%;width:${Math.max(.4,q.td/D*100)}%" title="${esc(T('Shot'))}: ${esc(q.tr)}"></span>`}).join('')}${S.fx.glitch.on?(S.fx.glitch.at||[]).map((v,i)=>`<span class="gl" data-gl="${i}" style="left:${v/D*100}%" title="${v.toFixed(2)} s"></span>`).join(''):''}</div>${rows}<span class="ph" id="tlph"></span></div>
    <div class="row"><button type="button" class="btn sm" id="bAddGl">${esc(T('Add glitch at playhead'))}</button></div></div>`;
@@ -2695,10 +2939,13 @@ function paneExport(){
    ${se('ex.fps','Frame rate',[[24,'24 fps'],[25,'25 fps'],[30,'30 fps'],[60,'60 fps']],'','num')}${se('ex.quality','Quality',[['standard','Standard (smaller file)'],['high','High'],['max','Maximum']])}
    ${se('ex.format','Format',[['auto','MP4 if possible, else WebM'],['mp4','MP4 only'],['webm','WebM only']])}
    <label class="ctl nout"><span>${esc(T('File name'))}</span><input type="text" data-p="ex.name" data-k="str" value="${esc(S.ex.name)}"></label>
-   ${tg('ex.mb','Motion blur on fast moves (blends 3 to 4 sub-frames)')}
-   <div class="row"><button type="button" class="btn acc" id="bExport" style="flex:1;min-height:48px">${esc(T('Export'))} ${S.tl.dur}s ${esc(T('loop'))}</button><button type="button" class="btn" id="bCancel" hidden>${esc(T('Cancel'))}</button></div>
+   ${tg('ex.mb','Smooth motion blur on fast moves')}
+   <div class="row"><button type="button" class="btn acc" id="bExport" style="flex:1;min-height:48px">${esc(T('Export video'))} · ${S.tl.dur} s</button><button type="button" class="btn" id="bCancel" hidden>${esc(T('Cancel'))}</button></div>
    <div class="bar"><i id="exB"></i></div><p class="sm mute" id="exS">${esc(T('Renders frame by frame, so the file matches the preview.'))}</p><p class="sm" id="exCap">${esc(CAPS.msg)}</p>
    <div id="exOut"></div></div>
+  <div class="card"><h3>${esc(T('All sizes at once'))}</h3><p class="mute sm">${esc(T('Makes one video after the other in every size you pick, and saves each one.'))}</p>
+   ${SIZES.map(([v,l])=>`<label class="ck"><input type="checkbox" data-many="${v}" ${MANY.has(v)?'checked':''}> ${esc(T(l))}</label>`).join('')}
+   <div class="row"><button type="button" class="btn" id="bExpMany">${esc(T('Export these sizes'))}</button></div><div id="exMany"></div></div>
   <div class="card"><h3>${esc(T('Loop check'))}</h3><p class="mute sm">${esc(T('Compares the last frame with the first. A seamless loop changes no more at the loop point than between any two frames.'))}</p>
    <div class="row"><button type="button" class="btn sm" id="bLoopChk">${esc(T('Run loop check'))}</button></div><div id="lcOut"></div></div>`;
 }
@@ -2749,7 +2996,7 @@ function frame(now){
     const r0=performance.now();
     try{render(pctx,pv.width,pv.height,tNow,S,getTM(),{before:$('#cBefore').checked,mb:playing?PV_MB:3,fps:30})}catch(e){console.error(e)}
     PV_MS=PV_MS*.9+(performance.now()-r0)*.1;if(PV_MS>34&&PV_MB>0)PV_MB=PV_MB===3?2:0;else if(PV_MS<16&&PV_MB<3)PV_MB=PV_MB===0?2:3;
-    $('#scrub').value=Math.round(tNow/D*1000);$('#tlabel').textContent=`${tNow.toFixed(2)} / ${D.toFixed(1)} s`;
+    $('#scrub').value=Math.round(tNow/D*1000);$('#scrub').style.setProperty('--p',(tNow/D*100).toFixed(1)+'%');$('#tlabel').textContent=`${tNow.toFixed(2)} / ${D.toFixed(1)} s`;
     const ph=$('#tlph');if(ph)ph.style.left=`calc(${tNow/D*100}% )`;if(!DDRAG)dockHead();
     fpsN++;if(now-fpsT>1000){$('#fps').textContent=playing?`${fpsN} fps`:'';fpsN=0;fpsT=now}
   }
@@ -2795,7 +3042,7 @@ function afterLoad(skipped){
   // re-apply remembered pixel fixes
   LAYERS.forEach(L=>{const f=lp(L).fix;if(f==='white'||f==='black')fixPixels(L,f,true)});
   guessAll();TM=null;SEL=null;MANUAL_BACKUP=null;tNow=0;playing=true;updPlay();
-  $('#srcNote').textContent=IS_DEMO?T('Demo poster (made up). Import your own PSD to start.'):`${PSDNAME} · ${PW} × ${PH} px · ${LAYERS.length} ${T('layers')}${skipped&&skipped.length?` · ${skipped.length} ${T('skipped (adjustment or empty)')}`:''}`;
+  $('#srcNote').textContent=IS_DEMO?T('Sample poster. Open your own PSD to start.'):`${PSDNAME} · ${PW} × ${PH} px · ${LAYERS.length} ${T('layers')}${skipped&&skipped.length?` · ${skipped.length} ${T('skipped (adjustment or empty)')}`:''}`;
   const ch=S.choice||'ask';
   if(IS_DEMO){runAuto();return}
   if(ch==='auto'){runAuto();return}
@@ -2847,6 +3094,15 @@ async function makeEncoder(W,H,fps,bitrate,format){
 }
 function updExportUI(){const b=$('#bExport');if(!b)return;b.disabled=EXP.busy||!LAYERS.length||!CAPS.ok;const cp=$('#exCap');if(cp){cp.textContent=CAPS.msg;cp.style.color=CAPS.mp4?'var(--ok)':CAPS.ok?'var(--warn)':'var(--acc)'}$('#bCancel').hidden=!EXP.busy;
   const o=$('#exOut');if(o&&EXP.url&&!EXP.busy&&!o.dataset.shown){o.dataset.shown=1;o.innerHTML=`<video src="${EXP.url}" controls loop muted playsinline autoplay></video><div class="row"><button type="button" class="btn acc" id="bSave">${esc(T('Save video'))}</button>${navigator.canShare?`<button type="button" class="btn" id="bShare">${esc(T('Share'))}</button>`:''}<span class="mute sm" style="align-self:center">${esc(EXP.file)} · ${(EXP.blob.size/1048576).toFixed(1)} MB</span></div><p class="mute sm">${esc(T('On a phone, use Share to save the video to Photos, or long-press the video.'))}</p>`}}
+const MANY=new Set(store.get('pmp.v1.many')||['orig','1080x1080','1080x1920']);
+document.addEventListener('change',e=>{const m=e.target.dataset&&e.target.dataset.many;if(!m)return;e.target.checked?MANY.add(m):MANY.delete(m);store.set('pmp.v1.many',[...MANY])});
+async function exportMany(){
+  const todo=SIZES.map(x=>x[0]).filter(v=>MANY.has(v));if(EXP.busy||!LAYERS.length)return;if(!todo.length){toast(T('Pick at least one size.'));return}
+  const keep=S.ex.size,done=[];
+  for(const v of todo){S.ex.size=v;toast(`${T('Video')} ${done.length+1} / ${todo.length}`);await doExport();if(EXP.cancel||!EXP.blob)break;done.push([EXP.file,URL.createObjectURL(EXP.blob)]);await sleep(400)}
+  S.ex.size=keep;DIRTY=true;if(TAB==='export')renderPane();const o=$('#exMany');
+  if(o&&done.length){o.innerHTML=`<p class="mute sm">${esc(T('Saved. If your browser stopped a download, tap the file here:'))}</p>`+done.map(([n,u])=>`<a class="btn sm" style="margin:4px 4px 0 0" href="${u}" download="${esc(n)}">${esc(n)}</a>`).join('');setTimeout(()=>done.forEach(q=>URL.revokeObjectURL(q[1])),900000)}
+}
 async function doExport(){
   if(EXP.busy||!LAYERS.length)return;
   if(!CAPS.ok){toast(CAPS.msg,6000);return}
@@ -2997,7 +3253,7 @@ $('#refIn').addEventListener('change',e=>{loadRef(e.target.files[0]);e.target.va
 $('#refDiff').addEventListener('change',drawRef);
 $('#play').addEventListener('click',()=>{playing=!playing;if(playing&&tNow>=S.tl.dur-.01)tNow=0;updPlay()});
 $('#scrub').addEventListener('input',e=>{tNow=e.target.value/1000*S.tl.dur;playing=false;updPlay();DIRTY=true});
-['cBefore','cSafe'].forEach(id=>$('#'+id).addEventListener('change',()=>{drawSafe();DIRTY=true;$('#tag').hidden=!$('#cBefore').checked;$('#tag').textContent=T('Before: flat poster from the PSD')}));
+['cBefore','cSafe'].forEach(id=>$('#'+id).addEventListener('change',()=>{drawSafe();DIRTY=true;$('#tag').hidden=!$('#cBefore').checked;$('#tag').textContent=T('Original poster from the PSD')}));
 addEventListener('keydown',e=>{const tag=(e.target.tagName||'').toLowerCase();
   if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='z'){e.preventDefault();e.shiftKey?redo():undo();return}
   if(e.key===' '&&!['input','select','textarea','button'].includes(tag)){e.preventDefault();$('#play').click()}
@@ -3005,7 +3261,7 @@ addEventListener('keydown',e=>{const tag=(e.target.tagName||'').toLowerCase();
 
 $('#tabs').addEventListener('click',e=>{const b=e.target.closest('[data-tab]');if(b)setTab(b.dataset.tab)});
 $('#checklist').addEventListener('click',e=>{const b=e.target.closest('[data-step]');if(!b)return;const k=b.dataset.step;
-  if(k==='roles'){VISITED.add('roles');store.set('pmp.v1.visited',[...VISITED]);renderChecklist();const l=$('#left');l.scrollIntoView({behavior:'smooth',block:'nearest'});l.animate([{background:'#3a1712'},{background:'var(--p1)'}],{duration:900});if(!SEL&&LAYERS.length){SEL=ordered().slice(-1)[0].key;renderList();renderDetail()}}
+  if(k==='roles'){VISITED.add('roles');store.set('pmp.v1.visited',[...VISITED]);renderChecklist();const l=$('#left');l.scrollIntoView({behavior:'smooth',block:'nearest'});l.animate([{background:'#2a2024'},{background:'var(--p1)'}],{duration:900});if(!SEL&&LAYERS.length){SEL=ordered().slice(-1)[0].key;renderList();renderDetail()}}
   else setTab(k)});
 $('#banner').addEventListener('click',e=>{const id=e.target.id;
   if(id==='bbNext'){const i=RANKED.findIndex(r=>r.id===S.style);runAuto(RANKED[(i+1)%RANKED.length].id)}
@@ -3038,8 +3294,12 @@ function detailClick(e){const b=e.target.closest('[data-act]');if(!b)return;cons
   else if(a==='png'){PNG_FOR=L.key;$('#pngIn').click()}
   else if(a==='white'||a==='black')fixPixels(L,a);
   else if(a==='to3d'){const nm=L.name||'layer';window.switchTool('3d').then(m=>{if(m)m.loadCanvas(L.full,nm);else{L.full.toBlob(b=>{if(!b)return;const u=URL.createObjectURL(b),x=document.createElement('a');x.href=u;x.download=nm.replace(/[^a-z0-9-_]+/gi,'-')+'.png';x.click();setTimeout(()=>URL.revokeObjectURL(u),4000)},'image/png');toast(T('Logo 3D could not open here, so the layer was saved as a PNG. Open Logo 3D and choose that file.'),6000)}})}
+  else if(a==='make3d'||a==='use3d'){b.disabled=true;b.textContent=T('Loading Logo 3D…');make3d(L,a==='make3d')}
+  else if(a==='edit3d'){window.switchTool('3d')}
+  else if(a==='flat3d'){setLayer(L,'d3',0);renderDetail()}
   else if(a==='restore'){L.full=L.orig;L.orig=null;L.mips=buildMips(L.full);analyseLayer(L);setLayer(L,'fix',undefined);renderList();renderDetail()}}
 $('#detail').addEventListener('click',detailClick);
+addEventListener('poster-shown',()=>{D3.key='';DIRTY=true});
 $('#pngIn').addEventListener('change',async e=>{const f=e.target.files[0];e.target.value='';const L=LAYERS.find(l=>l.key===PNG_FOR);if(!f||!L)return;
   try{const bm=await createImageBitmap(f);if(!L.orig)L.orig=L.full;
     if(Math.abs(bm.width/bm.height-PW/PH)<.01&&bm.width>=PW*.5){const c=canvas(PW,PH);c.getContext('2d').drawImage(bm,0,0,PW,PH);const r=trimRec({cv:c,warns:[]});if(r.skip)throw 0;L.full=r.cv;L.x=r.x;L.y=r.y;L.w=r.w;L.h=r.h}
@@ -3086,6 +3346,7 @@ function paneClick(e){const t=e.target,b=t.closest('button');
     case'bDelShot':if(S.seq.shots.length>1){S.seq.shots.sort((a,b)=>a.at-b.at);S.seq.shots.pop();changed();renderPane()}break;
     case'bAddGl':S.fx.glitch.on=true;S.fx.glitch.at=(S.fx.glitch.at||[]).concat(+tNow.toFixed(2));changed();renderPane();break;
     case'bExport':doExport();break;
+    case'bExpMany':exportMany();break;
     case'bCancel':EXP.cancel=true;break;
     case'bSave':if(EXP.blob)saveBlob(EXP.blob,EXP.file);break;
     case'bShare':if(EXP.blob)shareBlob(EXP.blob,EXP.file);break;

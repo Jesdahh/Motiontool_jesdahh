@@ -5,19 +5,27 @@
    itself changes from frame to frame (Blender gets those as one frozen pose). */
 import * as THREE from 'three';
 import { mergeGeometries } from './BufferGeometryUtils.js';
+import { surface, detail } from './models3d.js';
 
 const TAU = Math.PI * 2, V3 = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v)), lerp = (a, b, t) => a + (b - a) * t, fract = x => x - Math.floor(x);
 const sstep = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
 const rnd = seed => { let s = seed >>> 0; return () => { s = (s + 0x6d2b79f5) >>> 0; let t = Math.imul(s ^ (s >>> 15), 1 | s); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; };
 
+/* what the slider does: from .5 up the usual sizes, below that all the way down to very thin */
+const size = (a, b, k) => a >= .5 ? b + k * a : (b + k * .5) * (.12 + 1.76 * a);
+
 export const AURA_GROUPS = [
-  ['Chains and wraps', [['chain', 'Chain'], ['cuban', 'Cuban Link'], ['snake', 'Snake'], ['thorns', 'Thorns + Roses'], ['barbed', 'Barbed Wire'], ['ribbon', 'Liquid Metal']]],
-  ['Around the logo', [['wings', 'Wings'], ['swords', 'Crossed Swords'], ['crown', 'Crown'], ['fangs', 'Fangs'], ['spikes', 'Tribal Spikes'], ['stars', 'Chrome Stars']]],
-  ['Light and energy', [['lightning', 'Lightning'], ['flames', 'Flames'], ['rings', 'Rings'], ['halo', 'Halo']]],
+  ['Chains and wraps', [['chain', 'Chain'], ['cuban', 'Cuban Link'], ['snake', 'Snake'], ['thorns', 'Thorns + Roses'], ['barbed', 'Barbed Wire'], ['ribbon', 'Liquid Metal'], ['tennis', 'Iced Tennis Chain'], ['pearls', 'Pearls + Stars'], ['cables', 'Cyber Cables']]],
+  ['Around the logo', [['wings', 'Wings'], ['swords', 'Crossed Swords'], ['crown', 'Crown'], ['fangs', 'Fangs'], ['spikes', 'Tribal Spikes'], ['stars', 'Chrome Stars'], ['orbit', 'Y2K Orbit']]],
+  ['Light and energy', [['lightning', 'Lightning'], ['flames', 'Flames'], ['rings', 'Rings'], ['halo', 'Halo'], ['eq', 'LED Equalizer'], ['hud', 'Sci-fi HUD'], ['lasers', 'Stage Lasers']]],
 ];
-export const AURA_METALS = [['auto', 'Natural'], ['silver', 'Silver'], ['gold', 'Gold'], ['black', 'Black chrome'], ['logo', 'Same as logo']];
-const METAL = {silver: ['#eef0f5', .1], gold: ['#ffc65c', .14], black: ['#3a3c46', .12]};
+export const AURA_INFO = {
+  wraps: ['chain', 'cuban', 'snake', 'thorns', 'barbed', 'ribbon', 'tennis', 'pearls', 'cables', 'orbit'], sits: ['crown', 'halo'],
+  text: {chain: 'Steel links that wind round the name.', cuban: 'A heavy necklace that hangs in front of the logo. Try the Iced material.', snake: 'A snake with real scales that crawls round the name.', thorns: 'A thorny vine with roses.', barbed: 'Twisted wire with sharp barbs.', ribbon: 'Liquid metal that circles the logo.', tennis: 'Cut stones in a silver setting. They flash as they move.', pearls: 'A pearl string with chrome stars.', cables: 'Rubber cables with light running through them.', wings: 'Metal wings that beat.', swords: 'Two swords that clash.', crown: 'A gold crown with stones.', fangs: 'A metal jaw that bites.', spikes: 'Sharp tribal blades behind the logo.', stars: 'Chrome stars that turn and twinkle.', orbit: 'Sharp chrome orbits with a star, the classic Y2K logo look.', lightning: 'Electric arcs round the outline.', flames: 'Fire that rises from the letters.', rings: 'Neon tubes that circle the logo.', halo: 'A ring of light.', eq: 'An LED equalizer round the logo that follows the beat.', hud: 'Turning sci-fi rings and markers behind the logo.', lasers: 'Laser beams that sweep behind the logo.'},
+};
+export const AURA_METALS = [['auto', 'Natural'], ['silver', 'Silver'], ['gold', 'Gold'], ['black', 'Black chrome'], ['rose', 'Rose gold'], ['iced', 'Iced'], ['worn', 'Worn steel'], ['holo', 'Holo'], ['logo', 'Same as logo']];
+const METAL = {silver: ['#eef0f5', .1], gold: ['#ffc65c', .14], black: ['#3a3c46', .12], rose: ['#f3a283', .12], iced: ['#eef2fa', .1], worn: ['#aeb3be', .3], holo: ['#eef1fa', .1]};
 
 /* ---------------------------------------------------------------- paths */
 /* a closed curve sampled at even steps, with a frame at every point: t along, n outwards, b across */
@@ -51,7 +59,7 @@ function wrapPath(c, m, turns, sag = 0, ph = 0) {
 
 /* ---------------------------------------------------------------- shuffle: other places, sizes and motions */
 export const AURA_MOVES = [['auto', 'Shuffled'], ['flow', 'Normal'], ['reverse', 'Reverse'], ['rock', 'Back and forth'], ['surge', 'Stop and go'], ['fast', 'Fast'], ['still', 'Hold still']];
-const WRAPS = ['chain', 'cuban', 'snake', 'thorns', 'barbed'], KINDS = ['wrap', 'frame', 'orbit', 'sash', 'side', 'wave'];
+const WRAPS = ['chain', 'cuban', 'snake', 'thorns', 'barbed', 'tennis', 'pearls', 'cables'], KINDS = ['wrap', 'frame', 'orbit', 'sash', 'side', 'wave'];
 /* everything that differs from the standard pose, drawn from one number, so the same number always gives the same look */
 function makeVar(id, o) {
   const sd = o.seed | 0, mv = o.move && o.move !== 'auto' ? o.move : ''; if (!sd && !mv) return null;
@@ -133,6 +141,14 @@ function bladeGeo(len, w, h, bend = () => 0, lift = () => 0, nu = 28) {
 function place(im, i, p, x, y, z, s = 1) { const m = place.m || (place.m = new THREE.Matrix4()); m.makeBasis(x, y, z); if (s !== 1) m.scale(place.v.setScalar(s)); m.setPosition(p); im.setMatrixAt(i, m); }
 place.v = V3();
 
+/* a puffy four-point star */
+let STAR = null;
+function starGeo() {
+  if (STAR) return STAR.clone();
+  const face = z => surf((u, v) => { const t = v * TAU, ct = Math.cos(t), st = Math.sin(t), rr = 1 / Math.pow(Math.pow(Math.abs(ct), .56) + Math.pow(Math.abs(st), .56), 1 / .56), k = Math.pow(u, .9); return V3(ct * rr * k, st * rr * k, z * .26 * Math.pow(1 - Math.pow(u, 1.4), .75) * (.25 + .75 * Math.pow(rr, .4))); }, 16, 96, z < 0);
+  STAR = mergeGeometries([face(1), face(-1)]); return STAR.clone();
+}
+
 /* ---------------------------------------------------------------- pictures for skins */
 function canvasOf(w, h, draw) { const c = document.createElement('canvas'); c.width = w; c.height = h; draw(c.getContext('2d'), w, h); return c; }
 function tile(c, srgb) { const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 8; if (srgb) t.colorSpace = THREE.SRGBColorSpace; return t; }
@@ -172,23 +188,23 @@ function headSkin() {
 /* ---------------------------------------------------------------- the objects */
 const B = {
   chain(c, a) {
-    const s = c.S * (.75 + a * .75), w = .0135 * s, r = .033 * s, half = .026 * s, m = r + w + .02, P = wrapPath(c, m, 0, c.H * .1, 1.9);
+    const s = c.S * size(a, .75, .75), w = .0135 * s, r = .033 * s, half = .026 * s, m = r + w + .02, P = wrapPath(c, m, 0, c.H * .1, 1.9);
     let n = Math.round(P.len / (2 * (half + r) - 2 * w)); n = Math.max(12, n - n % 2);
     const im = new THREE.InstancedMesh(linkGeo(half, r, w), c.metal('silver'), n), F = {p: V3(), t: V3(), n: V3(), b: V3()}, y = V3(), z = V3(), K = Math.SQRT1_2;
-    const set = q => { const sh = q * 2 * Math.max(2, Math.round(n / 24)); for (let i = 0; i < n; i++) { P.at((i + sh) / n, F); const e = i % 2 ? -K : K; y.copy(F.n).multiplyScalar(K).addScaledVector(F.b, e); z.crossVectors(F.t, y); place(im, i, F.p, F.t, y, z); } im.instanceMatrix.needsUpdate = true; im.boundingSphere = null; };
-    set(0); return {o: im, update: (p, k) => set(fract(p * k)), still: 1, ext: [c.W / 2 + m * 2, c.H / 2 + m * 2]};
+    const set = q => { const sh = q * 2 * Math.max(2, Math.round(n / 24)); for (let i = 0; i < n; i++) { P.at((i + sh) / n, F); const e = i % 2 ? -K : K; y.copy(F.n).multiplyScalar(K).addScaledVector(F.b, e); z.crossVectors(F.t, y); place(im, i, F.p, F.t, y, z, i < cut * n ? 1 : 1e-5); } im.instanceMatrix.needsUpdate = true; im.boundingSphere = null; };
+    let cut = 1; set(0); return {o: im, draw: k => { cut = k; }, update: (p, k) => set(fract(p * k)), still: 1, ext: [c.W / 2 + m * 2, c.H / 2 + m * 2]};
   },
   cuban(c, a) {
     /* a heavy necklace: hangs in front of the logo and closes behind it */
-    const s = c.S * (.8 + a * .7), w = .026 * s, r = .052 * s, half = .03 * s, X = c.W / 2 + .16 * s, drop = c.H / 2 + .2 * s + c.W * .07, Z = c.D / 2 + .16 * s;
+    const s = c.S * size(a, .8, .7), w = .026 * s, r = .052 * s, half = .03 * s, X = c.W / 2 + .16 * s, drop = c.H / 2 + .2 * s + c.W * .07, Z = c.D / 2 + .16 * s;
     const v = c.v, neck = !v || !v.path || v.path === 'wrap' || v.path === 'orbit', lo = v && v.place ? .72 + .55 * v.r() : 1, dy = drop * lo; if (v && neck) v.ext = [X + r, Math.max(dy, c.H / 2) + r * 1.5];
     const P = !neck ? variedPath(c, r * .7 + w * 1.4) : makePath(t => { const th = TAU * t, x = Math.sin(th), f = Math.cos(th); return V3(X * x, f > 0 ? -dy * Math.pow(f, .62) + c.H * .22 * (1 - f) : c.H * .22 + .12 * s * -f, Z * Math.sign(f) * Math.pow(Math.abs(f), .6)); }, p => V3(p.x * .25, p.y * .6 - .1, p.z * 3 + 1e-3));
     const pitch = (half + r) * 1.02, n = Math.round(P.len / pitch), im = new THREE.InstancedMesh(linkGeo(half, r, w, 1.5, 40, 12), c.metal('gold'), n), F = {p: V3(), t: V3(), n: V3(), b: V3()}, x = V3(), y = V3(), z = V3(), ca = Math.cos(.62), sa = Math.sin(.62);
-    const set = q => { for (let i = 0; i < n; i++) { P.at((i + q * Math.max(1, Math.round(n / 14))) / n, F); /* every link leans the same way and lies across its neighbour */ x.copy(F.t).multiplyScalar(ca).addScaledVector(F.n, sa * .62).addScaledVector(F.b, sa * .5).normalize(); z.copy(F.n).addScaledVector(x, -F.n.dot(x)).normalize(); y.crossVectors(z, x); place(im, i, F.p, x, y, z); } im.instanceMatrix.needsUpdate = true; im.boundingSphere = null; };
-    set(0); return {o: im, update: (p, k) => set(fract(p * k)), still: 1, ext: [X + r, drop + r * 1.5]};
+    const set = q => { for (let i = 0; i < n; i++) { P.at((i + q * Math.max(1, Math.round(n / 14))) / n, F); /* every link leans the same way and lies across its neighbour */ x.copy(F.t).multiplyScalar(ca).addScaledVector(F.n, sa * .62).addScaledVector(F.b, sa * .5).normalize(); z.copy(F.n).addScaledVector(x, -F.n.dot(x)).normalize(); y.crossVectors(z, x); place(im, i, F.p, x, y, z, i < cut * n ? 1 : 1e-5); } im.instanceMatrix.needsUpdate = true; im.boundingSphere = null; };
+    let cut = 1; set(0); return {o: im, draw: k => { cut = k; }, update: (p, k) => set(fract(p * k)), still: 1, ext: [X + r, drop + r * 1.5]};
   },
   snake(c, a) {
-    const s = c.S * (.75 + a * .7), rad = .062 * s, m = rad * 1.25 + .02, P = wrapPath(c, m, clamp(Math.round(c.W / c.H * .6), 1, 4), 0, 1.9), L = clamp(7.5 / P.len, .4, .72), g = new THREE.Group(), nat = c.metalId === 'auto';
+    const s = c.S * size(a, .75, .7), rad = .062 * s, m = rad * 1.25 + .02, P = wrapPath(c, m, clamp(Math.round(c.W / c.H * .6), 1, 4), 0, 1.9), L = clamp(7.5 / P.len, .4, .72), g = new THREE.Group(), nat = c.metalId === 'auto';
     const rep = Math.round(P.len * L / (rad * 3.6)), nm = tile(scaleNormal()); nm.repeat.set(rep * 9, 14);
     const skin = nat ? new THREE.MeshPhysicalMaterial({map: tile(snakeSkin(), true), metalness: .25, roughness: .34, clearcoat: .7, clearcoatRoughness: .22, iridescence: .3, envMapIntensity: 1.1}) : c.metal('silver').clone();
     if (skin.map) skin.map.repeat.set(rep, 1); skin.normalMap = nm; skin.normalScale = new THREE.Vector2(.75, .75); skin.name = 'Snake skin';
@@ -223,8 +239,8 @@ const B = {
     set(q0, .1); return {o: g, update: (p, k) => set(fract(p * k) + q0, p), still: 1, ext: [c.W / 2 + m * 2, c.H / 2 + m * 2]};
   },
   thorns(c, a) {
-    const s = c.S * (.75 + a * .7), rad = .021 * s, m = rad + .035, P = wrapPath(c, m, 0, 0, 1.1), g = new THREE.Group(), nat = c.metalId === 'auto', R = rnd(7);
-    const stem = nat ? new THREE.MeshPhysicalMaterial({color: '#27502a', roughness: .5, metalness: .1, clearcoat: .4}) : c.metal('black'), T = new LiveTube(900, 9); T.len = P.len;
+    const s = c.S * size(a, .75, .7), rad = .021 * s, m = rad + .035, P = wrapPath(c, m, 0, 0, 1.1), g = new THREE.Group(), nat = c.metalId === 'auto', R = rnd(7);
+    const stem = nat ? detail(new THREE.MeshPhysicalMaterial({color: '#2b4a22', roughness: .6, metalness: 0, clearcoat: .2, clearcoatRoughness: .5, envMapIntensity: .8}), 'bark', 2) : c.metal('black'), T = new LiveTube(900, 9); T.len = P.len;
     const kn = 46, two = [0, 1].map(k => { const t = new LiveTube(900, 8); t.len = P.len; t.set((u, o) => { P.at(u, o); const q = TAU * Math.round(P.len / .42) * u + k * Math.PI; o.p.addScaledVector(o.n, Math.cos(q) * rad * 1.1).addScaledVector(o.b, Math.sin(q) * rad * 1.1); return o; }, u => { const r = rad * (k ? .72 : 1) * (1 + .16 * Math.pow(Math.abs(Math.sin(kn * Math.PI * u)), 8)); return [r, r]; }); return t.geo; });
     g.add(new THREE.Mesh(mergeGeometries(two), stem)); T.geo.dispose();
     const F = {p: V3(), t: V3(), n: V3(), b: V3()}, x = V3(), y = V3(), z = V3();
@@ -237,11 +253,13 @@ const B = {
       petals.push(surf((u, v) => {
         const t = (v - .5) * 2, e = Math.sqrt(Math.max(0, 1 - Math.pow(Math.abs(t), 2.6))), top = u * (.72 + .28 * e), bulge = Math.sin(Math.min(1, u * 1.35) * Math.PI * .5), lean = (1 - open) * -.1 * u * u * Rk + open * (.1 * u + .3 * Math.pow(u, 3)), rr = .05 + Rk * bulge * (1 + .05 * t * t) + lean, q = ang + t * wd * (.55 + .45 * Math.sin(Math.PI * Math.min(1, u * .7 + .15)));
         return V3(Math.cos(q) * rr, hk * top - open * .26 * Math.pow(u, 4) - .22 * k, Math.sin(q) * rr);
-      }, 12, 12));
+      }, 20, 20));
     }
+    /* dark in the folds, brighter towards the rolled rims */
+    petals.forEach((q, i) => { const n = q.attributes.position.count, uv = q.attributes.uv, C = new Float32Array(n * 3); for (let j = 0; j < n; j++) { const u = uv.getX(j), e = .16 + .84 * Math.pow(u, 1.5) * (.55 + .45 * i / (NP - 1)) + .25 * sstep(.9, 1, u); C[j * 3] = e; C[j * 3 + 1] = e * (.6 + .5 * u * u); C[j * 3 + 2] = e * (.7 + .4 * u * u); } q.setAttribute('color', new THREE.BufferAttribute(C, 3)); });
     const rose = mergeGeometries(petals); petals.forEach(q => q.dispose());
-    const rM = nat ? new THREE.MeshPhysicalMaterial({color: '#c30f26', roughness: .42, sheen: 1, sheenColor: new THREE.Color('#ff7a86'), sheenRoughness: .4, side: THREE.DoubleSide}) : c.metal('silver'); rM.side = THREE.DoubleSide;
-    const leaf = bladeGeo(1, u => .3 * Math.pow(Math.sin(Math.PI * Math.pow(u, .8)), .8) + .002, () => .02, () => 0, u => .18 * u * u, 14), lM = nat ? new THREE.MeshPhysicalMaterial({color: '#2f6b31', roughness: .45, clearcoat: .4, side: THREE.DoubleSide}) : stem;
+    const rM = nat ? detail(new THREE.MeshPhysicalMaterial({color: '#d30a24', vertexColors: true, roughness: .5, sheen: .55, sheenColor: new THREE.Color('#ff4a5e'), sheenRoughness: .45, envMapIntensity: .75, side: THREE.DoubleSide}), 'petal') : c.metal('silver'); rM.side = THREE.DoubleSide;
+    const leaf = bladeGeo(1, u => .3 * Math.pow(Math.sin(Math.PI * Math.pow(u, .8)), .8) * (1 - .16 * fract(u * 11)) + .002, () => .02, () => 0, u => .22 * u * u - .1 * Math.sin(u * 9) * u, 66), lM = nat ? detail(new THREE.MeshPhysicalMaterial({color: '#1f4d22', roughness: .5, clearcoat: .35, clearcoatRoughness: .35, envMapIntensity: .8, side: THREE.DoubleSide}), 'leaf') : stem;
     const nr = clamp(Math.round(c.W / c.H * 1.3), 3, 6), ri = new THREE.InstancedMesh(rose, rM, nr), li = new THREE.InstancedMesh(leaf, lM, nr * 3), rs = .15 * s;
     /* roses sit where the vine runs along the top, bottom and ends, so the letters stay readable */
     const spots = []; for (let i = 0; i < 400; i++) { P.at(i / 400, F); spots.push([Math.abs(F.p.y) / (c.H / 2) + .55 * Math.abs(F.p.x) / (c.W / 2) + (F.p.z > 0 ? .1 : 0), i / 400, F.p.clone()]); } spots.sort((q, w) => w[0] - q[0]);
@@ -249,10 +267,13 @@ const B = {
     pick.forEach((q, i) => { P.at(q[1], F); y.set(F.p.x / c.W * .5, Math.sign(F.p.y) * .22, 1).normalize(); x.set(1, 0, 0).addScaledVector(y, -y.x).normalize(); z.crossVectors(x, y); const pp = F.p.clone(); pp.z = Math.max(pp.z, c.D * .3) + rad * 2.6; place(ri, i, pp, x, y, z, rs * (.85 + R() * .35)); for (let j = 0; j < 3; j++) { const an = j * 2.1 + R() + i, d = x.clone().multiplyScalar(Math.cos(an)).addScaledVector(z, Math.sin(an)), e = V3().crossVectors(y, d); place(li, i * 3 + j, pp, d, e, y, rs * 1.75); } });
     for (let i = pick.length; i < nr; i++) { place(ri, i, V3(), V3(), V3(), V3()); for (let j = 0; j < 3; j++) place(li, i * 3 + j, V3(), V3(), V3(), V3()); }
     g.add(ri, li);
-    return {o: g, update: (p, k) => { g.rotation.x = .02 * Math.sin(TAU * k * p); g.position.y = .008 * Math.sin(TAU * k * p + 1); }, ext: [c.W / 2 + m * 2 + rs * .6, c.H / 2 + m * 2 + rs]};
+    const vine = g.children[0].geometry, half = vine.index.count / 2; vine.setDrawRange(0, Infinity);
+    const M0 = [tm, ri, li].map(q => q.instanceMatrix.array.slice()), at = [i => i / nt, i => (pick[i] || [0, 1])[1], i => (pick[i / 3 | 0] || [0, 1])[1]], ord = vine.index.array.slice(); let was = 1;
+    const draw = k => { if (k === was) return; was = k; const w = Math.floor(900 * k) * 48, ix = vine.index.array; ix.set(ord); if (k < 1) { ix.fill(0, w, half); ix.fill(0, half + w); } vine.index.needsUpdate = true; [tm, ri, li].forEach((q, j) => { const A = q.instanceMatrix.array; A.set(M0[j]); for (let i = 0; i < q.count; i++) { const e = clamp((k - at[j](i)) / .06, 0, 1); if (k < 1 && e < 1) for (const n of [0, 1, 2, 4, 5, 6, 8, 9, 10]) A[i * 16 + n] *= Math.max(1e-4, e); } q.instanceMatrix.needsUpdate = true; }); };
+    return {o: g, draw, update: (p, k) => { g.rotation.x = .02 * Math.sin(TAU * k * p); g.position.y = .008 * Math.sin(TAU * k * p + 1); }, ext: [c.W / 2 + m * 2 + rs * .6, c.H / 2 + m * 2 + rs]};
   },
   barbed(c, a) {
-    const s = c.S * (.75 + a * .75), w = .0095 * s, m = .06 * s, P = wrapPath(c, m, 0, c.H * .05, 2), g = new THREE.Group(), steel = c.metal('silver', .26), tw = Math.round(P.len / (.13 * s));
+    const s = c.S * size(a, .75, .75), w = .0095 * s, m = .06 * s, P = wrapPath(c, m, 0, c.H * .05, 2), g = new THREE.Group(), steel = c.skin('silver', 'worn', 3, .26), tw = Math.round(P.len / (.13 * s));
     const st = [0, 1].map(() => { const t = new LiveTube(1500, 6); t.len = P.len; const q = new THREE.Mesh(t.geo, steel); q.frustumCulled = false; g.add(q); return t; });
     const coil = new THREE.CatmullRomCurve3(Array.from({length: 40}, (_, i) => { const u = i / 39, q = u * TAU * 2.6; return V3((u - .5) * w * 7, Math.cos(q) * w * 2.7, Math.sin(q) * w * 2.7); }));
     const parts = [new THREE.TubeGeometry(coil, 60, w * .95, 6)];
@@ -261,13 +282,13 @@ const B = {
     const set = q => {
       const sh = q * Math.max(1, Math.round(n / 12)) / n;
       st.forEach((t, j) => t.set((u, o) => { P.at(u + sh, o); const e = TAU * tw * u + j * Math.PI; o.p.addScaledVector(o.n, Math.cos(e) * w * 1.02).addScaledVector(o.b, Math.sin(e) * w * 1.02); return o; }, () => [w, w]));
-      for (let i = 0; i < n; i++) { P.at(i / n + sh, F); const e = i * 1.9; y.copy(F.n).multiplyScalar(Math.cos(e)).addScaledVector(F.b, Math.sin(e)); z.crossVectors(F.t, y); place(im, i, F.p, F.t, y, z); } im.instanceMatrix.needsUpdate = true; im.boundingSphere = null;
+      for (let i = 0; i < n; i++) { P.at(i / n + sh, F); const e = i * 1.9; y.copy(F.n).multiplyScalar(Math.cos(e)).addScaledVector(F.b, Math.sin(e)); z.crossVectors(F.t, y); place(im, i, F.p, F.t, y, z, i < cut * n ? 1 : 1e-5); } im.instanceMatrix.needsUpdate = true; im.boundingSphere = null; st.forEach(t => t.geo.setDrawRange(0, cut < 1 ? Math.floor(1500 * cut) * 36 : Infinity));
     };
-    g.add(im); set(0); return {o: g, update: (p, k) => set(fract(p * k)), still: 1, ext: [c.W / 2 + m * 2, c.H / 2 + m * 2]};
+    let cut = 1; g.add(im); set(0); return {o: g, draw: k => { cut = k; }, update: (p, k) => set(fract(p * k)), still: 1, ext: [c.W / 2 + m * 2, c.H / 2 + m * 2]};
   },
   ribbon(c, a) {
     /* two streams of liquid metal that circle the logo, thick and thin, with drops breaking off */
-    const g = new THREE.Group(), s = c.S * (.7 + a * .7), mt = c.metal('silver', .04), R0 = Math.max(c.W, c.H * 1.4) * .5 + .14, U = [];
+    const g = new THREE.Group(), s = c.S * size(a, .7, .7), mt = c.metal('silver', .04), R0 = Math.max(c.W, c.H * 1.4) * .5 + .14, U = [];
     const v = c.v, vp = v && v.place, NS = vp ? 1 + (v.r() * 3 | 0) : 2, lean = vp ? (v.r() - .5) * .7 * v.w : 0;
     for (let k = 0; k < NS; k++) {
       const til = Math.asin(Math.min(.9, (c.H / 2 + .1 * s) / R0)) * (k ? -1 : 1), Rr = R0 * (1 + k * .07), Rz = Math.max(c.D / 2 + .5, R0 * .62), e = new THREE.Euler(til * R0 / Rz * .82, 0, (k ? -.07 : .07) + lean), arc = vp ? .45 + .42 * v.r() : .74, T = new LiveTube(190, 18);
@@ -284,21 +305,21 @@ const B = {
   },
   wings(c, a) {
     /* three rows of blade feathers on a bent arm; the tips follow a little later than the shoulder */
-    const g = new THREE.Group(), mt = c.metal('silver'), sp = c.S * (.85 + a * .75) * clamp(c.H * 1.3, .85, 1.5) * clamp(.3 + c.W * .6, .5, 1), F = [];
+    const g = new THREE.Group(), mt = c.skin('silver', 'feather', 1, .16), bn = c.metal('silver'), sp = c.S * size(a, .85, .75) * clamp(c.H * 1.3, .85, 1.5) * clamp(.3 + c.W * .6, .5, 1), F = [];
     const feather = bladeGeo(1, u => .085 * Math.pow(Math.sin(Math.PI * Math.pow(clamp(u * .97 + .015, 0, 1), .62)), .7) + .001, u => .024 * (1 - u * .7), u => -.2 * u * u, u => .05 * u * u, 22);
     const bone = pts => new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 40, .03, 12);
     const v = c.v, vp = v && v.place, pose = vp ? v.r() * 4 | 0 : 0, two = vp && pose === 3, ry = vp ? [.05, .1, .45, .2][pose] * v.w + (v.r() - .5) * .2 * v.w : 0, rz = vp ? [.5, -.5, -1.05, .2][pose] * v.w + (v.r() - .5) * .3 * v.w : 0, sx = vp ? .3 + .2 * v.r() : .4, am = v && v.motion ? v.amp : 1;
     for (const [sd, lv] of two ? [[-1, 0], [1, 0], [-1, 1], [1, 1]] : [[-1, 0], [1, 0]]) {
       const root = new THREE.Group(), w = new THREE.Group(), q = lv ? .66 : 1; root.position.set(sd * c.W * sx, -c.H * .06 + c.H * ry - lv * c.H * .3, -c.D / 2 - .04 - lv * .05); root.scale.set(sd * sp * q, sp * q, sp * q); root.rotation.z = sd * (rz - lv * .55); root.add(w);
-      const arm = [V3(-.1, -.08, 0), V3(.16, .42, .01), V3(.46, .72, .02), V3(.84, .84, 0)], cv = new THREE.CatmullRomCurve3(arm); w.add(new THREE.Mesh(bone(arm), mt));
-      for (const q of [[.0, .042], [.33, .05], [.66, .046], [1, .034]]) { const b = new THREE.Mesh(new THREE.SphereGeometry(q[1], 16, 12), mt); b.position.copy(cv.getPoint(q[0])); w.add(b); }
+      const arm = [V3(-.1, -.08, 0), V3(.16, .42, .01), V3(.46, .72, .02), V3(.84, .84, 0)], cv = new THREE.CatmullRomCurve3(arm); w.add(new THREE.Mesh(bone(arm), bn));
+      for (const q of [[.0, .042], [.33, .05], [.66, .046], [1, .034]]) { const b = new THREE.Mesh(new THREE.SphereGeometry(q[1], 16, 12), bn); b.position.copy(cv.getPoint(q[0])); w.add(b); }
       [[13, .95, 0, -1.75, .42], [12, .66, .03, -1.78, .28], [10, .4, .055, -1.75, .2]].forEach(([n, len, dz, a0, a1], row) => { for (let i = 0; i < n; i++) { const u = (i + .5) / n, me = new THREE.Mesh(feather, mt); me.position.copy(cv.getPoint(.05 + u * .95)); me.position.z += dz - i * .0035; const l = len * (.62 + .5 * u); me.scale.set(l, 1.15 + .3 * len + (row ? .3 : 0), 1); me.userData = {a: lerp(a0, a1, Math.pow(u, 1.25)), u, row}; w.add(me); F.push(me); } });
       g.add(root); root.userData.w = w; root.userData.sd = sd;
     }
     return {o: g, update: (p, k) => { const n = 2 * k; g.children.forEach(r => { const f = Math.sin(TAU * n * p); r.userData.w.rotation.set(.05 * f * am, -.3 - .24 * f * Math.min(am, 1.5), .1 * f * am - .04); }); F.forEach(m => { const d = Math.sin(TAU * (n * p - .06 - m.userData.u * .13)); m.rotation.set(.12 * m.userData.row, 0, m.userData.a + .11 * am * d * (.4 + m.userData.u)); }); }, ext: vp ? [c.W * sx + sp * (rz < -.2 ? 1.98 : 1.76), Math.max(sp * (1.36 + Math.max(0, rz) * .9) + Math.abs(ry) * c.H, c.H / 2)] : [c.W * .4 + sp * 1.68, Math.max(sp * 1.36, c.H / 2)]};
   },
   swords(c, a) {
-    const g = new THREE.Group(), s = c.S * (.8 + a * .5), up = c.H + .95 * s, wd = clamp(c.W * .82, up * .75, up * 2), len = Math.hypot(up, wd), st = c.metal('silver', .08), hi = c.metalId === 'auto' ? c.metal('gold') : st, grip = new THREE.MeshPhysicalMaterial({color: '#2a1512', roughness: .55, clearcoat: .3}), gem = new THREE.MeshPhysicalMaterial({color: c.glow('#d0142c'), emissive: c.glow('#d0142c'), emissiveIntensity: .7, roughness: .05, clearcoat: 1}), w = .066 * s;
+    const g = new THREE.Group(), s = c.S * size(a, .8, .5), up = c.H + .95 * s, wd = clamp(c.W * .82, up * .75, up * 2), len = Math.hypot(up, wd), st = c.metal('silver', .08), hi = c.metalId === 'auto' ? c.metal('gold') : st, grip = new THREE.MeshPhysicalMaterial({color: '#2a1512', roughness: .55, clearcoat: .3}), gem = new THREE.MeshPhysicalMaterial({color: c.glow('#d0142c'), emissive: c.glow('#d0142c'), emissiveIntensity: .7, roughness: .05, clearcoat: 1}), w = .066 * s;
     const bl = len * .76, blade = bladeGeo(bl, u => w * (1 - .22 * u) * (1 - Math.pow(sstep(.84, 1, u), 1.5)) + 1e-4, u => .017 * s * (1 - .3 * u), () => 0, () => 0, 40);
     const fuller = new THREE.CapsuleGeometry(w * .16, bl * .56, 4, 10); fuller.rotateZ(Math.PI / 2); fuller.scale(1, 1, 1.25); fuller.translate(bl * .33, 0, 0);
     const gu = surf((u, v) => { const t = u * 2 - 1, q = v * TAU, r = w * (.3 + .3 * Math.pow(Math.abs(t), 4) - .1 * Math.abs(t)) * (1 - Math.pow(Math.abs(t), 22)); return V3(.03 * s + .075 * s * t * t + Math.cos(q) * r, t * w * 3.7, Math.sin(q) * r); }, 44, 14, false);
@@ -319,7 +340,7 @@ const B = {
     return {o: g, update: (p, k) => { const u = fract(p * 2 * k), hit = u < .3 ? sstep(0, .3, u) : u < .36 ? 1 - (u - .3) / .06 : -.12 * Math.exp(-(u - .36) * 14) * Math.cos((u - .36) * 60); g.children.forEach(o => { o.rotation.z = -Math.PI / 2 + o.userData.sd * (Math.PI / 2 - an + .13 * hit); }); g.position.y = .012 * Math.sin(TAU * k * p); }, ext: [Math.max(c.W / 2, Math.cos(an) * len * .56), Math.sin(an + .13) * len * .54 + .06]};
   },
   crown(c, a) {
-    const g = new THREE.Group(), R = clamp(c.W * .13, .17, .42) * (.75 + a * .55), gold = c.metal('gold', .24), P = 7, hgt = R * 1.28, sh = u => { const t = Math.abs(fract(u * P) * 2 - 1); return .44 + .56 * Math.pow(t, 1.7); }, rr = (u, y) => R * (1 + .24 * Math.pow(y, 1.5));
+    const g = new THREE.Group(), R = clamp(c.W * .13, .17, .42) * size(a, .75, .55), gold = c.metal('gold', .24), P = 7, hgt = R * 1.28, sh = u => { const t = Math.abs(fract(u * P) * 2 - 1); return .44 + .56 * Math.pow(t, 1.7); }, rr = (u, y) => R * (1 + .24 * Math.pow(y, 1.5));
     const shell = (d, fl) => surf((u, v) => { const y = v * sh(u), r = rr(u, y) - d; return V3(Math.cos(TAU * u) * r, y * hgt, Math.sin(TAU * u) * r); }, P * 28, 10, fl), th = R * .06, rim = surf((u, v) => { const y = sh(u), r = rr(u, y) - v * th; return V3(Math.cos(TAU * u) * r, y * hgt, Math.sin(TAU * u) * r); }, P * 28, 1, true);
     g.add(new THREE.Mesh(mergeGeometries([shell(0, false), shell(th, true), rim]), gold));
     for (const [y, t] of [[.02, .075], [.3, .05]]) { const o = new THREE.Mesh(new THREE.TorusGeometry(rr(0, y) + R * .01, R * t, 14, 90), gold); o.rotation.x = Math.PI / 2; o.position.y = y * hgt; g.add(o); }
@@ -335,7 +356,7 @@ const B = {
   fangs(c, a) {
     if (c.v && c.v.place && !c.v.turned) { c.v.turned = true; c.v.sd = 3 + (c.v.r() * 90 | 0); c.v.gap = 1 + c.v.r() * 1.1 * c.v.w; if (c.v.r() < .45) { const A = B.fangs({...c, W: c.H, H: c.W}, a), o = new THREE.Group(); A.o.rotation.z = Math.PI / 2; o.add(A.o); return {...A, o, ext: [A.ext[1], A.ext[0]]}; } }
     /* a metal jaw that frames the logo and bites */
-    const g = new THREE.Group(), mt = c.metal('silver'), s = c.S * (.8 + a * .6), rx = c.W / 2 + .2 * s, ry = c.H / 2 + .33 * s, R = rnd(c.v && c.v.sd || 3), gp = c.v && c.v.gap || 1, parts = {t: [], b: []};
+    const g = new THREE.Group(), mt = c.metal('silver'), s = c.S * size(a, .8, .6), rx = c.W / 2 + .2 * s, ry = c.H / 2 + .33 * s, R = rnd(c.v && c.v.sd || 3), gp = c.v && c.v.gap || 1, parts = {t: [], b: []};
     const tooth = (l, w) => surf((u, v) => { const q = v * TAU, k = Math.pow(1 - u, .62), pinch = 1 + .16 * Math.sin(Math.PI * clamp(u * 2.4, 0, 1)); return V3(Math.sin(q) * w * k * pinch, u * l, Math.cos(q) * w * .72 * k * pinch + .16 * l * u * u); }, 16, 16, false);
     for (const [id, sg] of [['t', 1], ['b', -1]]) {
       const n = clamp(Math.round(rx * 2 / (.16 * s)), 9, 19) | 1, j = new THREE.Group(), pt = []; let gm = [];
@@ -349,7 +370,7 @@ const B = {
   },
   spikes(c, a) {
     /* curved blades that grow out from behind the logo, mirrored left and right like a tribal tattoo */
-    const g = new THREE.Group(), mt = c.metal('silver', .14), v = c.v, vp = v && v.place, s = c.S * (.65 + a * .7), R = rnd(vp ? 11 + (v.r() * 9999 | 0) : 11), all = []; let ex = 0, ey = 0;
+    const g = new THREE.Group(), mt = c.metal('silver', .14), v = c.v, vp = v && v.place, s = c.S * size(a, .65, .7), R = rnd(vp ? 11 + (v.r() * 9999 | 0) : 11), all = []; let ex = 0, ey = 0;
     const row = clamp(Math.round(c.W / c.H * 1.6) + (vp ? Math.round((v.r() - .4) * 4) : 0), 3, 8), lw = vp ? .5 + v.r() * 1.1 : 1, tw = vp ? (v.r() - .5) * .9 * v.w : 0, big = vp ? v.r() : 0, am = v && v.motion ? v.amp : 1, wh = vp ? v.r() * 1.6 : .7;
     for (let i = 0; i < row; i++) for (const up of [1, -1]) {
       const u = (i + .5) / row, x0 = u * c.W * .47, an = up * (lerp(1.42, .16, Math.pow(u, .85)) + tw * (1 - u)) + (R() - .5) * (vp ? .4 : .16), l = s * lw * (.34 + .34 * (big > .5 ? 1 - u : Math.pow(u, 2)) + .2 * (i % 2) + R() * .08) + .1, w = s * (.066 + R() * .016), cur = (i % 2 ? 1 : -1) * up * l * .3;
@@ -365,51 +386,61 @@ const B = {
   },
   stars(c, a) {
     /* puffy four-point stars, big and small, that hang around the logo, turn and twinkle */
-    const g = new THREE.Group(), mt = c.metal('silver', .06), s = c.S * (.7 + a * .7), v = c.v, vp = v && v.place, R = rnd(vp ? 21 + (v.r() * 9999 | 0) : 21), lay = vp ? ['ring', 'ring', 'arc', 'corners', 'sky'][v.r() * 5 | 0] : 'ring', off = vp ? v.r() * TAU : .5, go = v && v.motion && lay === 'ring' && v.r() < .6 ? (v.r() < .5 ? -1 : 1) : 0, n = 9 + Math.round(a * 7) + (vp ? Math.round((v.r() - .3) * 8) : 0), X = c.W / 2 + .22 * s, Y = c.H / 2 + .2 * s;
+    const g = new THREE.Group(), mt = c.metal('silver', .06), s = c.S * size(a, .7, .7), v = c.v, vp = v && v.place, R = rnd(vp ? 21 + (v.r() * 9999 | 0) : 21), lay = vp ? ['ring', 'ring', 'arc', 'corners', 'sky'][v.r() * 5 | 0] : 'ring', off = vp ? v.r() * TAU : .5, go = v && v.motion && lay === 'ring' && v.r() < .6 ? (v.r() < .5 ? -1 : 1) : 0, n = 9 + Math.round(a * 7) + (vp ? Math.round((v.r() - .3) * 8) : 0), X = c.W / 2 + .22 * s, Y = c.H / 2 + .2 * s;
     const face = z => surf((u, v) => { const t = v * TAU, ct = Math.cos(t), st = Math.sin(t), rr = 1 / Math.pow(Math.pow(Math.abs(ct), .64) + Math.pow(Math.abs(st), .64), 1 / .64), k = Math.pow(u, .9); return V3(ct * rr * k, st * rr * k, z * .3 * Math.pow(1 - Math.pow(u, 1.4), .75) * (.3 + .7 * Math.pow(rr, .4))); }, 16, 96, z < 0), geo = mergeGeometries([face(1), face(-1)]), L = [];
     for (let i = 0; i < n; i++) { let an = TAU * (i + .35 * R()) / n + off; if (lay === 'arc') an = Math.PI * (.02 + .96 * (i + .5 * R()) / n) + (off > Math.PI ? Math.PI : 0); if (lay === 'corners') an = Math.atan2((i & 1 ? 1 : -1) * (off > 3 ? -1 : 1) * Y, (i & 1 ? 1 : -1) * X) + (R() - .5) * 1.1; const me = new THREE.Mesh(geo, mt), o = new THREE.Group(), sz = s * (i % 3 === 0 ? .25 : .085 + R() * .075), r = 1 + R() * (lay === 'ring' ? .12 : .4); o.position.set(Math.cos(an) * X * r, Math.sin(an) * Y * r, (R() - .35) * (c.D + .5)); if (lay === 'sky') { o.position.set((R() * 2 - 1) * X * 1.1, (R() * 2 - 1) * Y * 1.25, -c.D / 2 - .12 - R() * .5); } o.add(me); g.add(o); L.push({an, r, o, me, sz, ph: R(), sp: 1 + (R() * 2 | 0), y: o.position.y, x: o.position.x, sg: R() < .5 ? -1 : 1}); }
     return {o: g, update: (p, k) => L.forEach(q => { q.me.rotation.set(.35 * Math.sin(TAU * (k * p + q.ph * 2)), .95 * Math.sin(TAU * (q.sp * k * p + q.ph)), 0); q.o.rotation.z = .18 * Math.sin(TAU * (k * p + q.ph)); if (go) { const e = q.an + go * TAU * k * p; q.o.position.x = Math.cos(e) * X * q.r; q.y = Math.sin(e) * Y * q.r; } q.o.position.y = q.y + .045 * Math.sin(TAU * (k * p + q.ph)); q.me.scale.setScalar(q.sz * (1 + .18 * Math.sin(TAU * (2 * k * p + q.ph * 3)))); }), ext: lay === 'ring' ? [X * 1.12 + .14 * s, Y * 1.12 + .14 * s] : [X * 1.25 + .14 * s, Y * 1.3 + .14 * s]};
   },
   lightning(c, a) {
     /* jagged arcs that jump round the outline; a new shape about twelve times a second */
-    const g = new THREE.Group(), col = c.glow('#7fbcff'), s = c.S * (.7 + a * .6), n = 5 + Math.round(a * 6), PT = 32;
-    const core = new THREE.MeshStandardMaterial({color: '#000000', emissive: new THREE.Color('#ffffff').lerp(new THREE.Color(col), .3), emissiveIntensity: 5}), hull = new THREE.MeshBasicMaterial({color: new THREE.Color(col).multiplyScalar(1.6), transparent: true, opacity: .35, blending: THREE.AdditiveBlending, depthWrite: false});
-    core.name = 'Lightning'; const A = Array.from({length: n * 2}, (_, i) => { const t = new LiveTube(PT * 2, 5), h = new LiveTube(PT * 2, 6); t.len = h.len = 1; const m1 = new THREE.Mesh(t.geo, core), m2 = new THREE.Mesh(h.geo, hull); m1.frustumCulled = m2.frustumCulled = false; g.add(m1, m2); return {t, h, m1, m2}; });
+    const g = new THREE.Group(), col = c.glow('#7fbcff'), s = c.S * size(a, .7, .6), n = 5 + Math.round(a * 6), PT = 32;
+    const core = new THREE.MeshStandardMaterial({color: '#000000', emissive: new THREE.Color('#ffffff').lerp(new THREE.Color(col), .3), emissiveIntensity: 5}), hull = new THREE.ShaderMaterial({transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, uniforms: {uC: {value: new THREE.Color(col)}, uB: {value: 1}},
+      vertexShader: 'varying vec3 vN,vV;void main(){vec4 q=modelViewMatrix*vec4(position,1.);vN=normalMatrix*normal;vV=-q.xyz;gl_Position=projectionMatrix*q;}', fragmentShader: 'uniform vec3 uC;uniform float uB;varying vec3 vN,vV;void main(){float d=max(0.,dot(normalize(vN),normalize(vV)));gl_FragColor=vec4(uC*uB*(pow(d,4.)*.8+pow(d,14.)*2.),1.);}'});
+    core.name = 'Lightning'; const A = Array.from({length: n * 2}, (_, i) => { const t = new LiveTube(PT * 2, 5), h = new LiveTube(PT * 2, 12); t.len = h.len = 1; const m1 = new THREE.Mesh(t.geo, core), m2 = new THREE.Mesh(h.geo, hull); m1.frustumCulled = m2.frustumCulled = false; g.add(m1, m2); return {t, h, m1, m2}; });
     const per = d => { const X = c.W / 2 + .1, Y = c.H / 2 + .09, L = 4 * (X + Y); d = fract(d) * L; if (d < 2 * X) return V3(-X + d, Y, 0); d -= 2 * X; if (d < 2 * Y) return V3(X, Y - d, 0); d -= 2 * Y; if (d < 2 * X) return V3(X - d, -Y, 0); return V3(-X, -Y + d - 2 * X, 0); };
     let last = -1; const v = c.v, vp = v && v.place, sh = vp ? 1 + (v.r() * 9999 | 0) : 0, lay = vp ? ['round', 'strike', 'ends', 'strike', 'cage'][v.r() * 5 | 0] : 'round', from = vp ? (v.r() - .5) * c.W : 0;
     const spot = r => { const X = c.W / 2 + .1, Y = c.H / 2 + .09; if (lay === 'strike') { const x = (r() - .5) * c.W; return [V3(from + (r() - .5) * .5, Y + (.55 + .35 * r()) * s, -.1), V3(x, Y * (r() < .8 ? .95 : -.95), c.D * .3)]; } if (lay === 'ends') { const e = r() < .5 ? -1 : 1; return [V3(e * (X + (.3 + .3 * r()) * s), (r() * 2 - 1) * Y * 1.4, 0), V3(e * X * .98, (r() * 2 - 1) * Y * .8, 0)]; } const e = r() < .5 ? -1 : 1, x = (r() * 2 - 1) * X; return [V3(x, e * Y * 1.02, c.D * .2), V3(x + (r() - .5) * .5, -e * Y * 1.02, c.D / 2 + .1)]; };
     const jag = (r, A0, B0, amp) => { let q = [A0, B0]; for (let k = 0; k < 5; k++) { const o = [q[0]]; for (let i = 1; i < q.length; i++) { const m = q[i - 1].clone().lerp(q[i], .35 + r() * .3); m.x += (r() - .5) * amp; m.y += (r() - .5) * amp; m.z += (r() - .5) * amp; o.push(m, q[i]); } q = o; amp *= .58; } return q; };
-    const draw = (o, q, w) => { const N = q.length - 1, fr = (u, f) => { const i = Math.min(N - 1, Math.floor(u * N)), k = u * N - i; f.p.lerpVectors(q[i], q[i + 1], k); f.t.subVectors(q[i + 1], q[i]).normalize(); f.n.set(0, 0, 1).addScaledVector(f.t, -f.t.z).normalize(); f.b.crossVectors(f.t, f.n); return f; }; o.t.set(fr, u => { const e = w * (1 - .75 * u) + 6e-4; return [e, e]; }); o.h.set(fr, u => { const e = w * 4.2 * (1 - .7 * u) + 1e-3; return [e, e]; }); };
+    const draw = (o, q, w) => { const N = q.length - 1, fr = (u, f) => { const i = Math.min(N - 1, Math.floor(u * N)), k = u * N - i; f.p.lerpVectors(q[i], q[i + 1], k); f.t.subVectors(q[i + 1], q[i]).normalize(); f.n.set(0, 0, 1).addScaledVector(f.t, -f.t.z).normalize(); f.b.crossVectors(f.t, f.n); return f; }; o.t.set(fr, u => { const e = w * .62 * (1 - .75 * u) + 5e-4; return [e, e]; }); o.h.set(fr, u => { const e = w * 5.2 * (1 - .7 * u) + 1e-3; return [e, e]; }); };
     const set = (st, tot) => { const id = st % tot; if (id === last) return; last = id; for (let i = 0; i < n; i++) { const r = rnd(id * 131 + i * 977 + 5 + sh), main = A[i * 2], br = A[i * 2 + 1], on = r() < .72; main.m1.visible = main.m2.visible = br.m1.visible = br.m2.visible = on; if (!on) continue; const d = (i + r()) / n, sp = .09 + r() * .14, PP = lay === 'round' ? null : spot(r), P0 = PP ? PP[0] : per(d), P1 = PP ? PP[1] : per(d + sp * (r() < .5 ? -1 : 1)), out = P0.clone().normalize().multiplyScalar(.02 + r() * .1); if (!PP) { P0.add(out); P0.z = (r() - .3) * c.D; P1.z = (r() - .2) * (c.D + .1); } const q = jag(r, P0, P1, .3 * s), w = .0075 * s * (.7 + r() * .7); draw(main, q, w); const k = 8 + (r() * 14 | 0), e = q[k].clone().add(V3(q[k].x / c.W, q[k].y / c.H * 1.2, .2).normalize().multiplyScalar((.12 + r() * .22) * s)); draw(br, jag(r, q[k].clone(), e, .13 * s), w * .6); } };
     set(0, 9); return {o: g, update: (p, k, D) => { const tot = Math.max(8, Math.round(D * 12)); set(Math.floor(fract(p + 1e-6) * tot), tot); }, still: 1, ext: [c.W / 2 + (lay === 'ends' ? .7 : .22) * s, c.H / 2 + (lay === 'strike' ? 1.15 : .24) * s]};
   },
   flames(c, a) {
     /* fire that rises from the shape of the logo itself: the outline is dragged upwards through moving noise */
     const m = c.mask(); if (!m) return null; const fire = !c.glowSet && !c.two, base = new THREE.Color(c.glow('#ff6a12')), hi = fire ? new THREE.Color('#ffd070') : base.clone().lerp(new THREE.Color('#fff'), .62), g = new THREE.Group();
-    const v = c.v, vp = v && v.place, wind = vp ? (v.r() - .5) * 1.1 * v.w : 0, px = .3 + Math.abs(wind) * .5, up = (.5 + a * .55) * (vp ? .65 + v.r() * .9 : 1), tex = new THREE.CanvasTexture(m.canvas); tex.colorSpace = THREE.NoColorSpace; const w = m.w + px * 2, h = m.h + px * .4 + up;
+    const v = c.v, vp = v && v.place, wind = vp ? (v.r() - .5) * 1.1 * v.w : 0, px = .3 + Math.abs(wind) * .5, up = (.5 + a * .55) * (vp ? .65 + v.r() * .9 : 1), soft = canvasOf(Math.max(8, Math.round(m.canvas.width / 5)), Math.max(8, Math.round(m.canvas.height / 5)), (x, W, H) => { x.imageSmoothingQuality = 'high'; x.drawImage(m.canvas, 0, 0, W, H); }), tex = new THREE.CanvasTexture(soft); tex.colorSpace = THREE.NoColorSpace; const w = m.w + px * 2, h = m.h + px * .4 + up;
     const mat = new THREE.ShaderMaterial({transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
       uniforms: {tM: {value: tex}, uP: {value: 0}, uK: {value: 1}, uA: {value: a}, uLow: {value: base}, uHigh: {value: hi}, uSize: {value: new THREE.Vector2(w, h)}, uLogo: {value: new THREE.Vector4(px, px * .4, m.w, m.h)}, uUp: {value: up}, uSeed: {value: vp ? v.r() * 40 : 0}, uB: {value: 1}, uWind: {value: wind}},
       vertexShader: 'varying vec2 vQ;uniform vec2 uSize;void main(){vQ=uv*uSize;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
-      fragmentShader: `uniform sampler2D tM;uniform float uP,uK,uA,uUp,uSeed,uB,uWind;uniform vec3 uLow,uHigh;uniform vec2 uSize;uniform vec4 uLogo;varying vec2 vQ;
+      fragmentShader: `uniform sampler2D tM;uniform float uP,uK,uA,uUp,uSeed,uB,uWind,uFront;uniform vec3 uLow,uHigh;uniform vec2 uSize;uniform vec4 uLogo;varying vec2 vQ;
 float h(vec2 p){p=fract(p*vec2(123.34,456.21)+uSeed);p+=dot(p,p+45.32);return fract(p.x*p.y);}
 /* noise that repeats every P cells upwards, so scrolling by whole periods loops */
-float n(vec2 p,float P){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);float a=h(vec2(i.x,mod(i.y,P))),b=h(vec2(i.x+1.,mod(i.y,P))),c=h(vec2(i.x,mod(i.y+1.,P))),d=h(vec2(i.x+1.,mod(i.y+1.,P)));return mix(mix(a,b,f.x),mix(c,d,f.x),f.y);}
+float n(vec2 p,float P){vec2 i=floor(p),f=fract(p);f=f*f*f*(f*(f*6.-15.)+10.);float a=h(vec2(i.x,mod(i.y,P))),b=h(vec2(i.x+1.,mod(i.y,P))),c=h(vec2(i.x,mod(i.y+1.,P))),d=h(vec2(i.x+1.,mod(i.y+1.,P)));return mix(mix(a,b,f.x),mix(c,d,f.x),f.y);}
 float mk(vec2 q){vec2 u=(q-uLogo.xy)/uLogo.zw;if(u.x<0.||u.y<0.||u.x>1.||u.y>1.)return 0.;return texture2D(tM,u).r;}
 void main(){
-  float r1=uP*uK*12.,r2=uP*uK*24.;
-  float a=n(vec2(vQ.x*3.2,vQ.y*2.2-r1),12.),b=n(vec2(vQ.x*7.5+3.,vQ.y*4.6-r2),24.),c=n(vec2(vQ.x*15.,vQ.y*8.-r2),24.);
-  float wx=(a-.5)*.34+(b-.5)*.16,v=0.;
-  float tall=uUp*(.3+.9*a)*(.7+.6*b),j=h(gl_FragCoord.xy*.013);
-  for(int i=0;i<28;i++){float k=(float(i)+j)/28.;float s=mk(vQ-vec2(wx*k+uWind*k*k,k*tall));v=max(v,s*(1.-k));}
-  float body=b*.55+c*.45,f=clamp(v*1.75-(1.25-v)*(1.05-body)*1.15,0.,1.);
-  /* darker veins inside, brightest just above the letters */
-  float heat=f*(.3+.6*v)*(.1+1.5*body);
-  float edge=smoothstep(0.,.12,vQ.x)*smoothstep(0.,.12,uSize.x-vQ.x)*smoothstep(0.,.2,uSize.y-vQ.y);
-  vec3 col=mix(uLow*vec3(.5,.28,.25),uLow,smoothstep(.02,.4,heat));col=mix(col,uHigh*1.15,smoothstep(.42,.95,heat));
-  gl_FragColor=vec4(col*smoothstep(.02,.4,f)*edge*(.6+.5*uA)*uB,1.);
+  float r1=uP*uK*10.,r2=uP*uK*20.,r3=uP*uK*40.;vec2 q=vQ;
+  /* slow big sway, then smaller and faster curls on top of it */
+  float w1=n(vec2(q.x*2.1,q.y*1.5-r1),10.)-.5,w2=n(vec2(q.x*5.2+w1*1.8+7.,q.y*3.-r2),20.)-.5,w3=n(vec2(q.x*11.+w2*2.5+3.,q.y*5.5-r3),40.)-.5;
+  float bend=w1*.55+w2*.34+w3*.13,tall=uUp*(.42+1.15*n(vec2(q.x*2.6+20.,q.y*.7-r1),10.));
+  /* how far above the metal this point is: 1 on the letters, 0 at the tip of the tongue */
+  float v=0.;float jt=h(floor(gl_FragCoord.xy)*.0137)/40.;for(int i=0;i<40;i++){float k=float(i)/40.+jt;v=max(v,smoothstep(.12,.75,mk(q-vec2(bend*k*(1.1+k)+uWind*k*k,k*tall)))*(1.-k));}
+  /* long thin tongues: folded noise, stretched upwards */
+  float t1=1.-abs(2.*n(vec2(q.x*7.5+bend*5.,q.y*1.9-r2),20.)-1.),t2=1.-abs(2.*n(vec2(q.x*17.+bend*8.,q.y*4.2-r3),40.)-1.);
+  float tong=t1*.62+t2*.38,f=smoothstep(.0,.6,v*1.5-(1.02-v)*(1.5-tong*1.45)-.10);
+  float heat=f*(.04+.42*v*v+.85*tong*tong*(.25+.75*v)+.3*w3+.22*w2);
+  vec3 col=mix(uLow*vec3(.16,.03,.015),uLow*vec3(.78,.42,.3),smoothstep(.04,.34,heat));col=mix(col,uLow*1.05+uHigh*.12,smoothstep(.28,.56,heat));col=mix(col,uHigh*1.25,smoothstep(.54,1.05,heat));
+  float edge=smoothstep(0.,.12,q.x)*smoothstep(0.,.12,uSize.x-q.x)*smoothstep(0.,.25,uSize.y-q.y);
+  float hy=(q.y-uLogo.y)/uLogo.w;float low=uFront>.5?.5*(1.-smoothstep(.0,.6,hy))*smoothstep(.0,.16,hy)*smoothstep(.25,.9,tong):1.;
+  gl_FragColor=vec4(col*f*edge*low*(.7+.5*uA)*uB,1.);
 }`});
-    const q = new THREE.Mesh(new THREE.PlaneGeometry(w, h), mat); q.position.set(0, h / 2 - m.h / 2 - px * .4, -c.D / 2 - .03); q.renderOrder = 6; g.add(q);
-    g.userData.own = [tex]; return {o: g, update: (p, k, D) => { const K = Math.max(1, Math.round(D * .14)); g.children.forEach(q => { q.material.uniforms.uP.value = p; q.material.uniforms.uK.value = K; }); }, ext: [c.W / 2 + .15 + Math.abs(wind) * .4, c.H / 2 + up * .62]};
+    mat.uniforms.uFront = {value: 0}; const y = h / 2 - m.h / 2 - px * .4, q = new THREE.Mesh(new THREE.PlaneGeometry(w, h), mat); q.position.set(0, y, -c.D / 2 - .03); q.renderOrder = 6; g.add(q);
+    /* a second, lower fire that licks over the front of the letters */
+    const m2 = mat.clone(); for (const k in mat.uniforms) m2.uniforms[k] = {value: mat.uniforms[k].value}; m2.uniforms.uFront.value = 1; m2.uniforms.uSeed.value += 3.7; m2.uniforms.uUp.value = up * .55; const q2 = new THREE.Mesh(q.geometry.clone(), m2); q2.position.set(0, y, c.D / 2 + .05); q2.renderOrder = 7; g.add(q2);
+    /* sparks */
+    const NE = 46, R = rnd(91), sg = new THREE.PlaneGeometry(1, 1), sm = new THREE.ShaderMaterial({transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, uniforms: {uC: {value: hi.clone().lerp(base, .45)}, uB: {value: 1}}, vertexShader: 'varying vec2 vQ;varying float vA;void main(){vQ=uv*2.-1.;vA=instanceColor.r;gl_Position=projectionMatrix*modelViewMatrix*instanceMatrix*vec4(position,1.);}', fragmentShader: 'uniform vec3 uC;uniform float uB;varying vec2 vQ;varying float vA;void main(){float d=max(0.,1.-length(vQ));gl_FragColor=vec4(uC*uB*vA*(d*d*1.2+pow(d,8.)*5.),1.);}'}), em = new THREE.InstancedMesh(sg, sm, NE), E = Array.from({length: NE}, () => [R(), (R() - .5) * c.W, 1 + (R() * 2 | 0), R() * TAU, .012 + .02 * R() * R(), (R() - .5) * (c.D + .3), .5 + R()]), X = V3(1, 0, 0), Y = V3(0, 1, 0), Z = V3(0, 0, 1), col = new THREE.Color();
+    em.setColorAt(0, col); em.frustumCulled = false; em.renderOrder = 8; g.add(em);
+    const sparks = (p, K) => { E.forEach(([ph, x, sp, a0, r, z, hh], i) => { const u = fract(p * sp * K + ph), al = sstep(0, .08, u) * Math.pow(1 - u, 1.4) * (.6 + .4 * Math.sin(TAU * (u * 9 + a0))); place(em, i, V3(x + .09 * Math.sin(TAU * u * 1.4 + a0) * (.4 + u) + wind * u * u, -c.H * .3 + u * (c.H * .7 + up * hh * 1.35), z), X, Y, Z, r); em.setColorAt(i, col.setScalar(al)); }); em.instanceMatrix.needsUpdate = true; em.instanceColor.needsUpdate = true; };
+    g.userData.own = [tex]; return {o: g, update: (p, k, D) => { const K = Math.max(1, Math.round(D * .13)); for (const z of [q, q2]) { z.material.uniforms.uP.value = p; z.material.uniforms.uK.value = K; } sparks(p, K); }, ext: [c.W / 2 + .15 + Math.abs(wind) * .4, c.H / 2 + up * .7]};
   },
   rings(c, a) {
     /* open neon tubes that circle the logo; tilted so the front of each one passes above or below the name, never across it */
@@ -432,6 +463,77 @@ void main(){
     else { const r = c.W / 2 + .2, m = ring(r, w); m.scale.z = 1; m.rotation.x = Math.PI / 2; m.scale.y = Math.max(.45, (c.D / 2 + .3) / r); g.add(m); f = (p, k) => { g.position.y = -c.H / 2 - .06 + (c.H + .2) * (.5 - .5 * Math.cos(TAU * k * p)); }; ext = [r + .05, c.H / 2 + .2]; }
     return {o: g, update: f, ext};
   },
+  tennis(c, a) {
+    /* a row of cut stones, each in a small claw setting */
+    const s = c.S * size(a, .7, .8), r = .034 * s, m = r * 1.5 + .02, P = wrapPath(c, m, 0, c.H * .08, .7), g = new THREE.Group(), set0 = c.metalId === 'auto' || c.metalId === 'iced' ? new THREE.MeshPhysicalMaterial({color: '#e6e9f0', metalness: 1, roughness: .12, envMapIntensity: 1.3}) : c.metal('silver'), n = Math.max(20, Math.round(P.len / (r * 2.22)));
+    const cut = [], ring = (R, y, k, o) => Array.from({length: k}, (_, i) => V3(Math.cos(TAU * (i + o) / k) * R, Math.sin(TAU * (i + o) / k) * R, y)), T = ring(.56, .36, 8, 0), K = ring(.82, .2, 8, .5), G = ring(1, 0, 16, 0), G2 = ring(1, -.06, 16, 0), tip = V3(0, 0, -.8), tri = (...p) => p.forEach(q => cut.push(q.x, q.y, q.z));
+    for (let i = 0; i < 8; i++) { const j = (i + 1) % 8, q = i * 2; tri(V3(0, 0, .36), T[i], T[j]); tri(T[i], K[i], T[j]); tri(T[i], G[q], K[i]); tri(K[i], G[(q + 2) % 16], T[j]); tri(K[i], G[q], G[q + 1]); tri(K[i], G[q + 1], G[(q + 2) % 16]); }
+    for (let i = 0; i < 16; i++) { const j = (i + 1) % 16; tri(G[i], G2[i], G2[j]); tri(G[i], G2[j], G[j]); tri(G2[i], tip, G2[j]); }
+    const gem = new THREE.BufferGeometry(); gem.setAttribute('position', new THREE.Float32BufferAttribute(cut, 3)); gem.computeVertexNormals(); gem.scale(r, r, r); gem.translate(0, 0, r * .3);
+    const cup = [new THREE.LatheGeometry([[.5, -.7], [.98, -.3], [1.06, .02], [.98, .06], [.86, -.2]].map(q => new THREE.Vector2(q[0] * r, q[1] * r)), 22).rotateX(Math.PI / 2)]; for (let i = 0; i < 4; i++) { const q = TAU * (i + .5) / 4, k = new THREE.CapsuleGeometry(r * .12, r * .7, 3, 7); k.rotateX(Math.PI / 2); k.translate(Math.cos(q) * r * .97, Math.sin(q) * r * .97, r * .02); cup.push(k); } const bar = new THREE.BoxGeometry(r * .8, r * .7, r * .5); bar.translate(r * 1.1, 0, -r * .45); cup.push(bar);
+    const col = new THREE.Color(c.glowSet ? c.glow('#fff') : '#f4f8ff'), sm = new THREE.MeshPhysicalMaterial({color: col, metalness: .9, roughness: .03, iridescence: .6, iridescenceIOR: 1.9, envMapIntensity: 2.8, flatShading: true}), im = new THREE.InstancedMesh(gem, sm, n), ic = new THREE.InstancedMesh(mergeGeometries(cup.map(q => { const o = q.index ? q.toNonIndexed() : q; o.deleteAttribute('uv'); return o; })), set0, n), F = {p: V3(), t: V3(), n: V3(), b: V3()}, z = V3(), tw = new THREE.Color(), R = rnd(17), ph = Array.from({length: n}, () => [R(), 1 + (R() * 3 | 0)]);
+    let on = 1; const put = (q, p) => { const st = Math.max(1, Math.round(n / 16)); for (let i = 0; i < n; i++) { P.at((i + q * st) / n, F); z.crossVectors(F.t, F.n); const e = i < on * n ? 1 : 1e-5; place(im, i, F.p, F.t, z.negate(), F.n, e); place(ic, i, F.p, F.t, z, F.n, e); im.setColorAt(i, tw.setScalar(.8 + 7 * Math.pow(Math.max(0, Math.cos(TAU * (ph[i][1] * 2 * p + ph[i][0]))), 60))); } im.instanceColor.needsUpdate = im.instanceMatrix.needsUpdate = ic.instanceMatrix.needsUpdate = true; im.boundingSphere = ic.boundingSphere = null; };
+    g.add(im, ic); put(0, 0); return {o: g, draw: k => { on = k; }, update: (p, k) => put(fract(p * k), p), still: 1, ext: [c.W / 2 + m * 2, c.H / 2 + m * 2]};
+  },
+  pearls(c, a) {
+    const s = c.S * size(a, .7, .8), r = .037 * s, m = r * 1.4 + .02, P = wrapPath(c, m, 0, c.H * .12, 1.4), g = new THREE.Group(), n = Math.max(20, Math.round(P.len / (r * 1.98))), nat = c.metalId === 'auto', ev = 11;
+    const pm = nat ? new THREE.MeshPhysicalMaterial({color: '#e6d6cf', metalness: .35, roughness: .16, envMapIntensity: 1.35, clearcoat: 1, clearcoatRoughness: .05, iridescence: .7, iridescenceIOR: 1.35, iridescenceThicknessRange: [200, 420], sheen: .25, sheenColor: new THREE.Color('#ffd9ec'), sheenRoughness: .3}) : c.metal('silver', .08), im = new THREE.InstancedMesh(new THREE.SphereGeometry(r, 26, 18), pm, n), st = new THREE.InstancedMesh(starGeo(), c.metalId === 'auto' ? c.metal('silver', .06) : pm, Math.ceil(n / ev)), F = {p: V3(), t: V3(), n: V3(), b: V3()}, y = V3(), x = V3(), z = V3(); let on = 1;
+    const put = (q, p) => { const sh = q * ev * Math.max(1, Math.round(n / 14 / ev)); let k = 0; for (let i = 0; i < n; i++) { P.at((i + sh) / n, F); const e = i < on * n ? 1 : 1e-5, star = i % ev === 0 && i + ev <= n + 1; z.crossVectors(F.t, F.n); place(im, i, F.p, F.t, F.n, z, star ? 1e-5 : e * (.86 + .22 * Math.pow(Math.abs(((i % ev) / ev) * 2 - 1), 2))); if (star) { y.set(0, 1, 0); z.copy(F.n).lerp(V3(0, 0, Math.sign(F.p.z) || 1), .7).normalize(); x.crossVectors(y, z).normalize(); y.crossVectors(z, x); const w = .5 * Math.sin(TAU * (2 * p + i / n * 3)); z.addScaledVector(x, w).normalize(); x.crossVectors(y, z).normalize(); place(st, k++, F.p.clone().addScaledVector(F.n, r * .5), x, y, z, e * r * 2.9); } } for (; k < st.count; k++) place(st, k, F.p, F.t, F.n, F.b, 1e-5); im.instanceMatrix.needsUpdate = st.instanceMatrix.needsUpdate = true; im.boundingSphere = st.boundingSphere = null; };
+    g.add(im, st); put(0, 0); return {o: g, draw: k => { on = k; }, update: (p, k) => put(fract(p * k), p), still: 1, ext: [c.W / 2 + m * 2.4, c.H / 2 + m * 2.4]};
+  },
+  cables(c, a) {
+    /* a loom of three cables: two rubber hoses with ribs and collars, one clear line with light running through it */
+    const s = c.S * size(a, .7, .8), rad = .021 * s, m = rad * 2.6 + .03, P = wrapPath(c, m, 0, c.H * .06, 2.4), g = new THREE.Group(), col = c.glow('#25e0ff'), tw = Math.max(2, Math.round(P.len / 1.1)), rib = Math.round(P.len / (rad * .75)), own = [];
+    const off = (u, k, o) => { P.at(u, o); const q = TAU * tw * u + k * TAU / 3, w = rad * 1.28; o.p.addScaledVector(o.n, Math.cos(q) * w).addScaledVector(o.b, Math.sin(q) * w); return o; }, tubes = [];
+    const mats = [c.metalId === 'auto' ? detail(new THREE.MeshPhysicalMaterial({color: '#1b1c21', roughness: .42, clearcoat: .5, clearcoatRoughness: .3}), 'rubber', 2) : c.metal('black'), c.metal(c.metalId === 'auto' ? 'silver' : 'black', .16)];
+    [0, 1].forEach(k => { const t = new LiveTube(1500, 10); t.len = P.len; t.set((u, o) => off(u, k, o), u => { const r = rad * (k ? .8 : 1) * (1 + (k ? .1 : .13) * Math.sign(Math.sin(TAU * rib * (k ? 1.6 : 1) * u)) * .5); return [r, r]; }); const me = new THREE.Mesh(t.geo, mats[k]); g.add(me); tubes.push([t.geo, 1500 * 60]); });
+    const strip = tile(canvasOf(256, 4, (x, W, H) => { const q = x.createLinearGradient(0, 0, W, 0); q.addColorStop(0, '#0a0a0a'); q.addColorStop(.55, '#161616'); q.addColorStop(.9, '#ffffff'); q.addColorStop(.97, '#ffffff'); q.addColorStop(1, '#0a0a0a'); x.fillStyle = q; x.fillRect(0, 0, W, H); })), np = Math.max(3, Math.round(P.len / .9)); strip.repeat.set(np, 1); own.push(strip);
+    const lt = new LiveTube(1100, 8); lt.len = P.len; lt.set((u, o) => off(u, 2, o), () => [rad * .52, rad * .52]); const lm = new THREE.MeshStandardMaterial({color: '#04070a', emissive: col, emissiveMap: strip, emissiveIntensity: 5, roughness: .2}); g.add(new THREE.Mesh(lt.geo, lm)); tubes.push([lt.geo, 1100 * 48]);
+    const nc = Math.max(6, Math.round(P.len / .62)), prof = [[2.15, -1.5], [2.5, -1.3], [2.5, -.5], [2.28, -.4], [2.28, .4], [2.5, .5], [2.5, 1.3], [2.15, 1.5]].map(q => new THREE.Vector2(q[0] * rad, q[1] * rad)), cl = new THREE.InstancedMesh(new THREE.LatheGeometry(prof, 28), c.metal('silver', .12), nc), band = new THREE.InstancedMesh(new THREE.CylinderGeometry(rad * 2.33, rad * 2.33, rad * .5, 28, 1, true), new THREE.MeshStandardMaterial({color: '#000', emissive: col, emissiveIntensity: 2.4}), nc), F = {p: V3(), t: V3(), n: V3(), b: V3()}; cl.material.side = THREE.DoubleSide;
+    let on = 1, was = -1; const put = () => { if (on === was) return; was = on; tubes.forEach(([q, k], i) => q.setDrawRange(0, on < 1 ? Math.floor((i < 2 ? 1500 : 1100) * on) * (i < 2 ? 60 : 48) : Infinity)); for (let i = 0; i < nc; i++) { P.at((i + .5) / nc, F); const e = (i + .5) / nc < on ? 1 : 1e-5; place(cl, i, F.p, F.n, F.t, F.b, e); place(band, i, F.p, F.n, F.t, F.b, e); } cl.instanceMatrix.needsUpdate = band.instanceMatrix.needsUpdate = true; };
+    g.add(cl, band); g.userData.own = own; put(); return {o: g, draw: k => { on = k; put(); }, update: (p, k, D) => { strip.offset.x = -fract(p * Math.max(2, Math.round(D * .8)) * k); g.rotation.x = .015 * Math.sin(TAU * k * p); }, ext: [c.W / 2 + m * 2, c.H / 2 + m * 2]};
+  },
+  orbit(c, a) {
+    /* two razor-sharp chrome orbits that swell and thin out, with a big four-point star on the leading tip */
+    const g = new THREE.Group(), s = c.S * size(a, .7, .7), mt = c.metal('silver', .05), R0 = Math.max(c.W, c.H * 1.4) * .5 + .16, v = c.v, vp = v && v.place, sg = vp && v.r() < .5 ? -1 : 1, st = starGeo(), Q = [];
+    [[1, .24, .93, 1, 0], [1.13, .36, .8, .62, .45]].forEach(([k, roll, arc, w, off], j) => {
+      const Rr = R0 * k, Rz = Math.max(c.D / 2 + .45, Rr * .55), til = Math.asin(Math.min(.9, (c.H / 2 + .07 * s) / Rz)) * .82, o = new THREE.Group(); o.rotation.set(til * (j ? -1 : 1), 0, sg * (j ? -roll : roll) * (vp ? .6 + v.r() : 1) * .7); g.add(o);
+      const T = new LiveTube(260, 16); T.len = Rr * TAU * arc; const me = new THREE.Mesh(T.geo, mt); me.frustumCulled = false; o.add(me); const pt = u => V3(Math.cos(TAU * u) * Rr, 0, Math.sin(TAU * u) * Rz), star = new THREE.Mesh(st, mt); o.add(star); const bits = [0, 1, 2].map(i => { const b = new THREE.Mesh(st, mt); o.add(b); return b; });
+      Q.push((q, p) => { const h0 = (j ? -q : q) + off, d = j ? -1 : 1; T.set((u, f) => { const e = h0 + d * (u - 1) * arc; f.p.copy(pt(e)); f.t.copy(pt(e + d * .002)).sub(f.p).normalize(); f.n.set(0, 1, 0); f.b.crossVectors(f.t, f.n).normalize(); return f; }, u => { const e = Math.pow(Math.max(0, Math.sin(Math.PI * Math.pow(u, 2.1))), .8), r = .05 * s * w * e + 6e-4; return [r * 1.25, r * .42]; });
+        star.position.copy(pt(h0 + d * .012)); star.rotation.set(-o.rotation.x, 0, -o.rotation.z); star.rotation.z += .15 * Math.sin(TAU * 2 * p); star.scale.setScalar(.2 * s * w * (1 + .12 * Math.sin(TAU * (3 * p + j * .4)))); bits.forEach((b, i) => { b.position.copy(pt(h0 - d * (.1 + .16 * i))).add(V3(0, (i % 2 ? 1 : -1) * .1 * s, 0)); b.rotation.set(-o.rotation.x, .8 * Math.sin(TAU * (2 * p + i * .3)), 0); b.scale.setScalar(.055 * s * w * (.6 + .6 * Math.pow(Math.sin(TAU * (2 * p + i * .27)), 2))); }); });
+    });
+    const put = (q, p) => Q.forEach(f => f(q, p)); put(.08, 0); return {o: g, update: (p, k) => put(fract(p * k + .08), p), still: 1, ext: [R0 * 1.12, c.H / 2 + .3 * s + c.W * .08]};
+  },
+  eq(c, a) {
+    /* columns of LEDs all round the logo; low notes at the bottom, high notes at the top, peaks fall slowly */
+    const s = c.S * size(a, .7, .7), g = new THREE.Group(), hx = c.W / 2 + .13 * s, hy = c.H / 2 + .13 * s, rc = Math.min(hy, .3), L = 2 * (2 * (hx - rc) + 2 * (hy - rc)) + TAU * rc, SEGS = 8, st = .042 * s, n = Math.round(L / (.056 * s) / 2) * 2, two = c.glowSet || c.two, c1 = new THREE.Color(c.glow('#17e6ff')), c2 = two ? c1.clone().lerp(new THREE.Color('#ffffff'), .5) : new THREE.Color('#ff2fc3'), dark = new THREE.Color(.012, .012, .016);
+    const per = d => { d = fract(d) * L; const run = [[2 * (hx - rc), -(hx - rc), -hy, 1, 0, 0, -1, hx - rc, -(hy - rc), -Math.PI / 2], [2 * (hy - rc), hx, -(hy - rc), 0, 1, 1, 0, hx - rc, hy - rc, 0], [2 * (hx - rc), hx - rc, hy, -1, 0, 0, 1, -(hx - rc), hy - rc, Math.PI / 2], [2 * (hy - rc), -hx, hy - rc, 0, -1, -1, 0, -(hx - rc), -(hy - rc), Math.PI]]; for (const [l, x, y, dx, dy, nx, ny, cx, cy, a0] of run) { if (d < l) return [x + dx * d, y + dy * d, nx, ny]; d -= l; const q = Math.PI / 2 * rc; if (d < q) { const e = a0 + d / rc; return [cx + Math.cos(e) * rc, cy + Math.sin(e) * rc, Math.cos(e), Math.sin(e)]; } d -= q; } return [hx, 0, 1, 0]; };
+    const cell = new THREE.BoxGeometry(st * .72, .034 * s, .03 * s), mt = new THREE.MeshBasicMaterial({color: '#ffffff'}), im = new THREE.InstancedMesh(cell, mt, n * SEGS), x = V3(), y = V3(), z = V3(0, 0, 1), R = rnd(5), B = Array.from({length: n}, (_, i) => { const u = i < n / 2 ? i : n - 1 - i; return {u: u / (n / 2), a: R(), b: R(), k: 2 + (R() * 5 | 0)}; });
+    for (let i = 0; i < n; i++) { const [px, py, nx, ny] = per((i + .5) / n + .25 * 0 - (hx - rc) / L * -1); x.set(-ny, nx, 0); y.set(nx, ny, 0); for (let j = 0; j < SEGS; j++) place(im, i * SEGS + j, V3(px + nx * (j + .5) * st, py + ny * (j + .5) * st, 0), x, y, z); }
+    const col = new THREE.Color(); im.frustumCulled = false; g.add(im);
+    const upd = p => { const bt = Math.max(1, Math.round(c.beats || 20)); B.forEach((q, i) => { const e = fract(p * bt), kick = Math.exp(-e * 5), hat = Math.exp(-fract(p * bt * 2 + .5) * 7), w = .5 + .5 * Math.sin(TAU * (q.k * 2 * p + q.a)), w2 = .5 + .5 * Math.sin(TAU * ((q.k + 5) * p + q.b)), lo = Math.exp(-q.u * 3.2), hi2 = sstep(.45, 1, q.u), lv = clamp(.1 + kick * (.85 * lo + .25) * (.65 + .35 * w) + hat * hi2 * .55 * w2 + .28 * w * w2, 0, 1) * SEGS; for (let j = 0; j < SEGS; j++) { const on = lv > j + .5; if (on) col.copy(c1).lerp(c2, j / (SEGS - 1)).multiplyScalar(1.5 + j * .12); else col.copy(dark); im.setColorAt(i * SEGS + j, col); } }); im.instanceColor.needsUpdate = true; };
+    upd(0); return {o: g, update: upd, ext: [hx + SEGS * st, hy + SEGS * st]};
+  },
+  hud(c, a) {
+    /* thin glowing rings, scales and markers in several layers behind the logo, like the cockpit of a spaceship */
+    const g = new THREE.Group(), col = c.glow('#39dcff'), R0 = Math.max(c.H * .95, Math.min(c.W * .5, c.H * 1.7)) * size(a, .86, .35), lit = k => new THREE.MeshStandardMaterial({color: '#000000', emissive: col, emissiveIntensity: k, side: THREE.DoubleSide}), m1 = lit(2.2), m2 = lit(.75), m3 = lit(.32), hot = new THREE.MeshStandardMaterial({color: '#000', emissive: c.glowSet || c.two ? col : '#ff4d2e', emissiveIntensity: 2.6, side: THREE.DoubleSide}), L = [], arc = (r, w, a0, a1, m) => new THREE.Mesh(new THREE.RingGeometry(r - w / 2, r + w / 2, Math.max(6, Math.round(160 * (a1 - a0) / TAU)), 1, a0, a1 - a0), m);
+    const lay = (z, sp, f) => { const o = new THREE.Group(); o.position.z = -c.D / 2 - .06 - z; f(o); g.add(o); L.push([o, sp]); }, ticks = (o, r, n, l, w, m, skip) => { const im = new THREE.InstancedMesh(new THREE.PlaneGeometry(l, w), m, n), z = V3(0, 0, 1); for (let i = 0; i < n; i++) { const q = TAU * i / n; place(im, i, V3(Math.cos(q) * r, Math.sin(q) * r, 0), V3(Math.cos(q), Math.sin(q), 0), V3(-Math.sin(q), Math.cos(q), 0), z, skip && skip(i) ? 1e-5 : 1); } o.add(im); };
+    lay(0, 0, o => { o.add(arc(R0 * .8, .004, 0, TAU, m2)); ticks(o, R0 * .765, 120, R0 * .03, .0035, m2); ticks(o, R0 * .75, 12, R0 * .06, .007, m1); });
+    lay(.08, 1, o => { for (let i = 0; i < 3; i++) { const q = i * TAU / 3; o.add(arc(R0 * .9, R0 * .035, q, q + 1.25, m2), arc(R0 * .9, R0 * .035, q + 1.33, q + 1.5, m1), arc(R0 * .935, .004, q, q + 1.5, m1)); } });
+    lay(.16, -1, o => { o.add(arc(R0 * 1.02, .005, .2, 2.7, m1), arc(R0 * 1.02, .005, 3.3, 5.9, m1)); ticks(o, R0 * 1.05, 180, R0 * .025, .003, m2, i => i % 30 < 5); for (const q of [.2, 2.7, 3.3, 5.9]) { const t = new THREE.Mesh(new THREE.CircleGeometry(R0 * .02, 3), hot); t.position.set(Math.cos(q) * R0 * 1.02, Math.sin(q) * R0 * 1.02, .002); t.rotation.z = q; o.add(t); } });
+    lay(.24, 2, o => { ticks(o, R0 * 1.14, 72, R0 * .012, R0 * .012, m2); for (let i = 0; i < 4; i++) o.add(arc(R0 * 1.18, R0 * .014, i * TAU / 4 + .2, i * TAU / 4 + .75, m1)); });
+    lay(.3, -1, o => { o.add(arc(R0 * 1.27, .0035, 0, TAU, m3)); ticks(o, R0 * 1.3, 24, R0 * .05, .004, m3); for (let i = 0; i < 2; i++) o.add(arc(R0 * 1.27, .013, i * Math.PI, i * Math.PI + .5, hot)); });
+    /* brackets that lock on to the logo */
+    const br = new THREE.Group(), X = c.W / 2 + .1, Y = c.H / 2 + .1, l = Math.min(c.H * .3, .16); for (const sx of [-1, 1]) for (const sy of [-1, 1]) { const h = new THREE.Mesh(new THREE.PlaneGeometry(l, .011), m1), v = new THREE.Mesh(new THREE.PlaneGeometry(.011, l), m1); h.position.set(sx * (X - l / 2), sy * Y, 0); v.position.set(sx * X, sy * (Y - l / 2), 0); br.add(h, v); } br.position.z = c.D / 2 + .02; g.add(br);
+    const scan = new THREE.Mesh(new THREE.PlaneGeometry(X * 2 - .04, .005), hot); br.add(scan);
+    return {o: g, update: (p, k) => { L.forEach(([o, sp], i) => { o.rotation.z = TAU * sp * k * p + (sp ? .12 * Math.sin(TAU * (3 * k * p + i * .2)) : 0); }); const u = .5 - .5 * Math.cos(TAU * 2 * k * p); scan.position.y = lerp(-Y, Y, u); br.scale.setScalar(1 + .025 * Math.pow(Math.max(0, Math.sin(TAU * 4 * k * p)), 6)); }, ext: [Math.max(c.W / 2 + .12, R0 * 1.02), Math.max(c.H / 2 + .12, R0 * 1.0)]};
+  },
+  lasers(c, a) {
+    /* two laser units behind the logo; every beam is a long thin glow that fades with distance */
+    const g = new THREE.Group(), n = 7, len = Math.max(c.W, 1.6) * 1.5, w = .05 * size(a, .6, .8), pal = c.glowSet || c.two ? [c.glow('#fff')] : ['#19ff7a', '#19d4ff', '#ff2fb4'], q = new THREE.PlaneGeometry(1, 1); q.translate(0, .5, 0); const M = pal.map(k => new THREE.ShaderMaterial({transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, uniforms: {uC: {value: new THREE.Color(k)}, uB: {value: 1}, uT: {value: 0}}, vertexShader: 'varying vec2 vQ;void main(){vQ=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}', fragmentShader: 'uniform vec3 uC;uniform float uB,uT;varying vec2 vQ;void main(){float d=abs(vQ.x-.5)*2.,e=max(0.,1.-d),core=pow(e,18.)*4.,halo=pow(e,3.)*.34,f=pow(1.-vQ.y,1.25)*smoothstep(0.,.02,vQ.y);float sm=.72+.28*sin(vQ.y*26.-uT*6.28318)*sin(vQ.y*11.+uT*12.56637);gl_FragColor=vec4((uC*(halo+core)+vec3(1.)*pow(e,40.)*2.)*f*sm*uB,1.);}'})), F = [], box = c.metal('black', .3), y0 = -c.H / 2 - .16;
+    for (const sd of [-1, 1]) { const o = new THREE.Group(); o.position.set(sd * c.W * .42, y0, -c.D / 2 - .3); const b = new THREE.Mesh(new THREE.BoxGeometry(.2, .1, .12), box), e = new THREE.Mesh(new THREE.BoxGeometry(.15, .012, .06), new THREE.MeshStandardMaterial({color: '#000', emissive: pal[0], emissiveIntensity: 3})); e.position.y = .052; o.add(b, e); for (let i = 0; i < n; i++) { const m = new THREE.Mesh(q, M[(i + (sd > 0 ? 1 : 0)) % M.length]); m.scale.set(w, len, 1); m.position.set((i / (n - 1) - .5) * .13, .05, 0); m.renderOrder = 5; o.add(m); F.push([m, sd, i / (n - 1) - .5]); } g.add(o); }
+    return {o: g, update: (p, k) => { M.forEach(m => { m.uniforms.uT.value = fract(p * 2 * k) ; }); F.forEach(([m, sd, u]) => { const op = .55 + .45 * Math.sin(TAU * 2 * k * p + (sd > 0 ? 1.2 : 0)); m.rotation.z = -u * 1.5 * op - sd * -.28 * Math.sin(TAU * k * p + .6) + sd * .12; m.rotation.x = -.12 + .1 * Math.sin(TAU * (k * p + u * .3)); }); }, ext: [c.W / 2 + .35, c.H / 2 + .55]};
+  },
 };
 /* brightness and glow for finished objects: 1 and 0 leave them as they are. Glow uses the chosen colour, or the object's own */
 export function tuneAura(group, bright, glow, col) {
@@ -451,15 +553,19 @@ export function buildAura(id, amt, c, opt = {}) {
   const v = makeVar(id, opt); if (v) amt = clamp(amt * v.size, .05, 1.4);
   const mats = {}; c = {...c, v, S: clamp(c.H * .55 + .42, .55, 1.25), glowSet: !!c.glowCol, two: !!c.sideCol};
   c.glow = def => c.glowCol || c.sideCol || def;
-  c.metal = (def, rough) => { const id = c.metalId === 'auto' ? def : c.metalId, k = id + (rough || ''); if (mats[k]) return mats[k]; const [col, r] = METAL[id] || [c.logoCol || '#eef0f5', .12]; const m = new THREE.MeshPhysicalMaterial({color: col, metalness: 1, roughness: rough ?? r, clearcoat: .5, clearcoatRoughness: .06, envMapIntensity: 1.25, emissive: col, emissiveIntensity: .06}); if (id === 'logo' && c.logoMat) { m.roughness = c.logoMat.rough; m.metalness = c.logoMat.metal; m.clearcoat = c.logoMat.shine; } m.name = 'Aura ' + id; return mats[k] = m; };
+  c.metal = (def, rough) => { const id = c.metalId === 'auto' ? def : c.metalId, k = id + (rough || ''); if (mats[k]) return mats[k]; const [col, r] = METAL[id] || [c.logoCol || '#eef0f5', .12]; const m = new THREE.MeshPhysicalMaterial({color: col, metalness: 1, roughness: rough ?? r, clearcoat: .5, clearcoatRoughness: .06, envMapIntensity: 1.25, emissive: col, emissiveIntensity: .06}); if (id === 'logo' && c.logoMat) { m.roughness = c.logoMat.rough; m.metalness = c.logoMat.metal; m.clearcoat = c.logoMat.shine; } m.name = 'Aura ' + id;
+    if (id === 'iced') { m.iridescence = .45; m.iridescenceIOR = 1.7; m.envMapIntensity = 1.9; detail(m, 'pave', c.grain || 2.4); } else if (id === 'worn') detail(m, 'worn', 3); else if (id === 'holo') { m.iridescence = 1; m.iridescenceIOR = 1.9; m.iridescenceThicknessRange = [180, 620]; }
+    return mats[k] = m; };
+  /* the same metal with a fine surface of its own (feather barbs, wear ...) unless the metal already has one */
+  c.skin = (def, kind, scale = 1, rough) => { const id = c.metalId === 'auto' ? def : c.metalId, b = c.metal(def, rough); return id === 'iced' || id === 'worn' ? b : detail(b.clone(), kind, scale); };
   const o = B[id](c, amt); if (!o) return null; const g = new THREE.Group(); g.add(o.o); o.update(0, 1, 10);
   g.traverse(q => { if (q.material && !q.material.name) q.material.name = 'Aura ' + id; });
-  if (!v) return {group: g, update: o.update, still: !!o.still, ext: o.ext, own: o.o.userData.own || []};
+  if (!v) return {group: g, update: o.update, draw: o.draw, still: !!o.still, ext: o.ext, own: o.o.userData.own || []};
   /* the shuffled version bends time and adds a movement of its own; everything still ends where it began */
   const E = v.ext || o.ext, kz = v.w * (v.amp || 1), inner = o.o, wrap = new THREE.Group(); g.remove(inner); wrap.add(inner); g.add(wrap);
   const warp = (p, n) => v.warp === 'reverse' ? fract(v.ph + 1 - p) : v.warp === 'rock' ? v.ph + .1 / v.k * Math.sin(TAU * n * p) : v.warp === 'surge' ? fract(v.ph + p - .92 * Math.sin(TAU * 2 * n * p) / (TAU * 2 * n)) : v.warp === 'still' ? v.ph : fract(v.ph + p);
-  return {group: g, still: !!o.still, own: inner.userData.own || [], ext: [E[0] * (v.outer === 'none' ? 1 : 1.05), E[1] * (v.outer === 'none' ? 1 : 1.05)], update: (p, n, D) => {
-    const live = id === 'flames' || id === 'lightning', s = Math.sin(TAU * n * p); o.update(live ? p : warp(p, n), n * v.k, D);
+  return {group: g, draw: o.draw, still: !!o.still, own: inner.userData.own || [], ext: [E[0] * (v.outer === 'none' ? 1 : 1.05), E[1] * (v.outer === 'none' ? 1 : 1.05)], update: (p, n, D) => {
+    const live = ['flames', 'lightning', 'eq'].includes(id), s = Math.sin(TAU * n * p); o.update(live ? p : warp(p, n), n * v.k, D);
     if (v.outer === 'breathe') wrap.scale.setScalar(1 + .035 * kz * (1 - Math.cos(TAU * 2 * n * p)) / 2); else if (v.outer === 'bob') wrap.position.y = .05 * kz * s; else if (v.outer === 'sway') { wrap.rotation.z = .045 * kz * s; wrap.position.x = .03 * kz * Math.sin(TAU * n * p + 1); }
   }};
 }
