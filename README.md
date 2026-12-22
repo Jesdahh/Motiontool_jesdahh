@@ -11,7 +11,7 @@ Two browser tools in one page. Switch between them with **PSD Poster / Logo 3D**
 2. Choose **Auto-animate for me** (the tool guesses layer roles, picks a style and starts playing) or **I'll choose myself** (start from the still poster and follow a 5-step checklist). The **Auto / Manual** switch in the header works at any time.
 3. Preview live, then **Export video** to get a 10-second loop as MP4 (H.264), or WebM where MP4 encoding isn't available.
 
-It is a static site: `index.html`, `logo3d.js`, `ledscene.js`, `yuv709.js`, `setup_blender.py` and pinned libraries, all side by side in one folder (no subfolders, so you can upload everything to GitHub in one drag). It needs no backend, no build step and no environment variables.
+It is a static site: `index.html`, `logo3d.js`, `ledscene.js`, `aura.js`, `webm-alpha.js`, `yuv709.js`, `looks.jpg`, `setup_blender.py` and pinned libraries, all side by side in one folder (no subfolders, so you can upload everything to GitHub in one drag). It needs no backend, no build step and no environment variables.
 
 ## Features
 
@@ -65,11 +65,12 @@ It is a static site: `index.html`, `logo3d.js`, `ledscene.js`, `yuv709.js`, `set
    - **Background:** transparent, colour, gradient or image, a floor shadow and a mirror floor with reflection.
    - **Material:** Original, chrome, liquid chrome, black chrome, red, purple and blue chrome, balloon foil, gold, glass, plastic, matte and more, with roughness, metal and shine.
    - **Texture:** 12 patterns (noise, dots, stripes, wood, marble, brick, planks, brushed, carbon, grid, hexagon, fabric).
-   - **Animation:** object moves (sway, spin, flip, bounce, pulse and more), camera moves, or **Make Your Own** keyframes.
-   - **Effect:** one-click looks, coils (snake, chain, barbed wire, rings, halo), particles, flying objects, lighting (including **Chrome Studio**, a black room with thin light strips for real chrome reflections, and pastel and spooky sets for LED scenes), colour grading, camera effects, bloom, **shine sweep** (a light band that runs across the logo), vignette, fog and grain.
+   - **Animation:** object moves (sway, spin, flip, bounce, speed ramp, tumble, punch and more), **Letters** (every letter moves on its own: jump, spin, domino, drop in, typewriter, vortex, explode, wave, music bars, glitch and more, with delay, order and intensity), camera moves, or **Make Your Own** keyframes. Typed text always splits into letters; in a picture, letters that touch are cut apart along their outline when it can be found. Khmer and similar scripts move as one piece.
+   - **Effect:** one-click looks, coils and aura (chain, Cuban link, snake, thorns with roses, barbed wire, liquid metal, wings, crossed swords, crown, fangs, tribal spikes, chrome stars, lightning, flames, rings, halo; with their own brightness, glow, glow colour and material, or the same material as the logo), particles, flying objects, lighting (including **Chrome Studio**, a black room with thin light strips for real chrome reflections, and pastel and spooky sets for LED scenes), colour grading, camera effects, bloom, **shine sweep** (a light band that runs across the logo), vignette, fog and grain.
    - **Export:** settings for the output.
+   Undo and Redo work everywhere (Ctrl/Cmd+Z, Ctrl/Cmd+Shift+Z). **Save project** in the Export tab writes everything (logo, parts, 3D models, font, background, settings) into one `.logo3d` file; open it on any device with **Open project** or by dropping it on the stage. In the Blender export, wraps and lightning hold still and flames are left out.
 3. **Presets:** True Colours, Chrome Spin, Liquid Chrome, Red Glow, Purple Glow, Blue Ice, Glass Float, Gold Beat, Neon Orbit, Snow Globe, Liquid Drip and six LED looks (LED Party, LED Dreamland, LED Spooky, LED Trophy, LED Garden, LED Stage; these switch a square or tall video to 16:9), plus **Randomize** and saving and loading your own style.
-4. **Export:** MP4 (H.264, yuv420p, BT.709 limited range), a **transparent WebM** (VP9 with alpha, for video editors; rendered first, then recorded at real speed), a **green screen** MP4 or a **PNG still**. Sizes 1:1, 4:5, 9:16, 16:9, LED sizes (32:9, 21:9, 3:1, 4K) or custom; 2–30 seconds; 24, 30 or 60 fps. Frames are rendered one by one, so the file matches the preview. **Render quality** High and Ultra render larger and blend more sub-frames for smoother edges and motion blur; they are slower. Every motion completes whole cycles, so the video loops without a jump.
+4. **Export:** MP4 (H.264, yuv420p, BT.709 limited range), a **green screen** MP4 (green, blue, or black with the glow kept), a **transparent WebM** (VP9 with alpha), **transparent PNG frames** in a ZIP (for After Effects, Premiere, Final Cut), or a **PNG still**. Sizes 1:1, 4:5, 9:16, 16:9, LED sizes (32:9, 21:9, 3:1, 4K) or custom; 2–30 seconds; 24, 30 or 60 fps. Frames are rendered one by one, so the file matches the preview. **Render quality** High and Ultra render larger and blend more sub-frames for smoother edges and motion blur; they are slower. Every motion completes whole cycles, so the video loops without a jump.
 5. **Blender:** **Export for Blender (.glb + script)** in the Export tab downloads a zip with:
    - `logo.glb`: every logo part (and each letter, when letters move on their own) as its own object, with its materials and textures, the camera, and the animation baked frame by frame, so it loops exactly like the web version. In LED Visual scenes the set comes too: props as real objects, the LED walls as glowing pictures. Your 3D models come with their own names, placement, materials and motion; an animated (rigged) model is exported in the pose it has, and its own clip is not.
    - `studio.hdr`: the studio light the reflections use here, as an HDR for Blender's world.
@@ -114,6 +115,9 @@ No special headers are needed. The tool does not use `SharedArrayBuffer`, so it 
 | `index.html` | The app shell and PSD Poster (HTML, CSS, JS) |
 | `logo3d.js` | Logo 3D (loaded when you open it) |
 | `ledscene.js` | The LED Visual sets for Logo 3D |
+| `aura.js` | Coils and aura for Logo 3D: chains, snake, thorns, wings, crown and more |
+| `webm-alpha.js` | Writes the transparent WebM (colour and transparency, frame by frame) |
+| `looks.jpg` | The small pictures on the look buttons |
 | `yuv709.js` | Converts export frames to yuv420p, BT.709 limited range |
 | `setup_blender.py` | The Blender setup script; Logo 3D fills in your settings and puts it in the Blender zip |
 | `favicon.svg` | Icon |
@@ -136,9 +140,9 @@ No special headers are needed. The tool does not use `SharedArrayBuffer`, so it 
 | Firefox 130+ | WebCodecs; MP4 where the system has an H.264 encoder, otherwise WebM (VP9) |
 | Older browsers | WebM via MediaRecorder: rendered first, then recorded at real speed |
 
-Logo 3D needs WebGL 2 (all current browsers). Its transparent WebM is recorded with MediaRecorder, which keeps alpha in Chrome and Edge. Safari can't make transparent WebM, so use the PNG still or the green screen MP4 there.
+Logo 3D needs WebGL 2 (all current browsers). Its transparent WebM needs a VP9 or VP8 encoder in the browser (Chrome and Edge have one). CapCut, QuickTime, iPhone and Safari don't show transparency in WebM: use the green screen MP4 or the PNG frames there.
 
-The yuv420p / BT.709 limited-range format applies to every WebCodecs export (MP4 and WebM). The transparent WebM and the MediaRecorder fallback are encoded by the browser itself, which picks their pixel format.
+The yuv420p / BT.709 limited-range format applies to every WebCodecs export (MP4 and WebM). The MediaRecorder fallback is encoded by the browser itself, which picks its pixel format.
 
 The Export tab says which path your browser will use. If none is available, the Export button is disabled and a message explains why.
 

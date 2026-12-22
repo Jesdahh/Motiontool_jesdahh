@@ -14,6 +14,8 @@ import {Reflector} from 'three/addons/Reflector.js';
 import {toCreasedNormals, mergeGeometries} from 'three/addons/BufferGeometryUtils.js';
 import {TransformControls} from 'three/addons/TransformControls.js';
 import {LED_THEMES, LED_COLS, LED_LIGHT, buildLed} from './ledscene.js';
+import {AURA_GROUPS, AURA_METALS, hasAura, buildAura, tuneAura} from './aura.js';
+import {alphaCodec, encodeAlpha} from './webm-alpha.js';
 
 /* ---------------------------------------------------------------- utilities */
 const TAU = Math.PI * 2;
@@ -77,16 +79,16 @@ const DEF = {
   bg: {type: 'gradient', color: '#15161b', g1: '#34353f', g2: '#09090c', gType: 'radial', shadow: true, shadowAmt: .6, reflect: false, reflectAmt: .45, reflectBlur: .3},
   mat: {id: 'original', rough: .5, metal: 0, shine: .35},
   tex: {id: 'none', scale: 2, relief: .35, asColor: false},
-  anim: {sub: 'object', obj: 'sway', speed: 1, amt: 1, bpm: 120, cam: 'slow', camSpeed: 1,
+  anim: {sub: 'object', obj: 'sway', speed: 1, amt: 1, bpm: 120, cam: 'slow', camSpeed: 1, letters: {id: 'none', speed: 1, amt: 1, gap: .5, order: 'ltr'},
     custom: {on: false, mode: 'loop', tracks: {rotY: [], rotX: [], posY: [], scale: [], camOrbit: [], camDist: []}}},
   fx: {look: 'clean', lookAmt: 1, light: 'studio', lightAmt: 1,
-    coils: {snake: 0, chain: 0, barbed: 0, rings: 0, halo: 0},
+    coils: {snake: 0, chain: 0, barbed: 0, rings: 0, halo: 0}, auraMetal: 'auto', auraOwn: false, auraGlow: '#8a2bff', auraBright: 1, auraShine: 0,
     parts: {snow: 0, bubbles: 0, rain: 0, sparks: 0, dust: 0, fireflies: 0},
     fly: {butterflies: 0, hearts: 0, leaves: 0, confetti: 0, stars: 0}, flySize: 1,
     grade: {exposure: 1, contrast: 0, saturation: 0, tint: '#ff9a5c', tintAmt: 0, preset: 'none'},
     cam: {dof: 0, mblur: .5, shake: 0, ca: 0, flare: 0},
     bloom: .35, vignette: .25, fog: 0, grain: .04, sweep: 0},
-  ex: {size: '1080x1080', w: 1080, h: 1080, quality: 'high', render: 'high', dur: 10, fps: 30, loop: true, format: 'mp4'},
+  ex: {size: '1080x1080', w: 1080, h: 1080, quality: 'high', render: 'high', dur: 10, fps: 30, loop: true, format: 'mp4', key: 'green'},
 };
 let S = deep(DEF);
 
@@ -138,7 +140,15 @@ const CSS = `
 #l3d .l3vec{display:inline-block;font-size:10px;font-weight:700;letter-spacing:.04em;padding:1px 6px;border-radius:6px;background:rgba(120,200,255,.16);color:#9fd8ff;vertical-align:1px}
 #l3d .l3presets{display:flex;gap:8px;overflow-x:auto;padding:12px 0 4px;scrollbar-width:none}
 #l3d .l3presets::-webkit-scrollbar{display:none}
-#l3d .l3presets .l3btn{flex:0 0 auto}
+#l3d .l3presets .l3btn{flex:0 0 auto;align-self:center}
+#l3d .l3look{flex:0 0 92px;padding:0 0 8px;border-radius:14px;border:1px solid rgba(255,255,255,.09);background:linear-gradient(180deg,#25262d,#1c1d23);color:inherit;font-size:12px;font-weight:650;cursor:pointer;overflow:hidden;white-space:nowrap}
+#l3d .l3look:hover{border-color:rgba(255,255,255,.28)}
+#l3d .l3look i{display:block;aspect-ratio:1;margin-bottom:7px;background:#0a0a0c url(looks.jpg) no-repeat;background-size:400% 500%}
+#l3d .l3presets.nopic{align-items:center}#l3d .l3presets.nopic .l3look{flex-basis:auto;padding:9px 14px}#l3d .l3presets.nopic .l3look i{display:none}
+#l3d .l3hist svg{display:none;width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+#l3d .l3hist:disabled{opacity:.4;cursor:default}
+@media (max-width:520px){#l3d .l3top{gap:6px;padding-left:10px;padding-right:10px}#l3d .l3sp{flex:1 1 0}#l3d .toolseg{flex:0 0 auto}#l3d .toolseg button{padding:7px 10px;font-size:13.5px}#l3d .l3hist{padding:0;width:40px;flex:0 0 40px;display:inline-flex;align-items:center;justify-content:center}#l3d .l3hist svg{display:block}#l3d .l3hist span{display:none}}
+@media (max-width:360px){#l3d .l3top{gap:4px;padding-left:8px;padding-right:8px}#l3d .l3sp{display:none}#l3d .toolseg{margin-right:auto}#l3d .toolseg button{padding:7px 5px;font-size:11.5px}#l3d .l3top .l3hist{width:32px;flex:0 0 32px}#l3d .l3top .acc{padding:0 9px;font-size:12.5px;flex:0 0 auto}}
 #l3d .l3tabs{display:flex;flex-wrap:wrap;gap:6px;margin:10px 0 4px;padding:5px;border-radius:22px;background:rgba(0,0,0,.28);border:1px solid rgba(255,255,255,.05)}
 #l3d .l3tabs button{flex:1 0 auto;min-height:38px;padding:7px 12px;border-radius:999px;border:0;background:transparent;font-weight:650;cursor:pointer;color:#c9c8d2}
 #l3d .l3tabs button.on{background:linear-gradient(180deg,#f4f3f8,#d9d8e0);color:#141418;box-shadow:0 4px 12px rgba(0,0,0,.35)}
@@ -148,6 +158,7 @@ const CSS = `
 #l3d .l3sub{margin:14px 0 8px;font-size:11px;letter-spacing:.14em;text-transform:uppercase;color:#8f8e9a;font-weight:800;text-align:center}
 #l3d .l3seg{display:flex;gap:4px;padding:4px;border-radius:999px;background:rgba(0,0,0,.35);margin:2px 0 10px}
 #l3d .l3seg button{flex:1;min-height:40px;padding:6px 10px;border-radius:999px;border:0;background:transparent;cursor:pointer;font-weight:650;color:#cfcfd8;line-height:1.15}
+#l3d .l3seg:has(button:nth-child(4)){display:grid;grid-template-columns:1fr 1fr;border-radius:26px}
 #l3d .l3seg button small{display:block;font-size:11px;font-weight:500;opacity:.7}
 #l3d .l3seg button.on{background:linear-gradient(180deg,#f4f3f8,#d9d8e0);color:#141418;box-shadow:0 3px 10px rgba(0,0,0,.35)}
 #l3d .l3chips{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
@@ -799,14 +810,14 @@ function ensureItems() {
 function segMode() { return !!(S.parts.on && SEG.parts.length > 1); }
 
 /* field of one part (or one letter of it), cropped, for tracing or inflating */
-function partField(k, letter) {
-  const F = TRACE.F, {W, H, plab, clab} = SEG, P = F.P, b = SEG.parts[k].bbox;
+function partField(k, letter, lab) {
+  const F = TRACE.F, {W, H, plab} = SEG, clab = lab || SEG.clab, P = F.P, b = (lab ? allParts() : SEG.parts[k]).bbox;
   const gx0 = Math.max(0, b[0] + P - 4), gy0 = Math.max(0, b[1] + P - 4), gx1 = Math.min(F.gw - 1, b[2] + P + 4), gy1 = Math.min(F.gh - 1, b[3] + P + 4);
   const lw = gx1 - gx0 + 1, lh = gy1 - gy0 + 1;
   let m = new Float32Array(lw * lh);
   for (let y = 0; y < lh; y++) for (let x = 0; x < lw; x++) {
     const px = x + gx0 - P, py = y + gy0 - P; if (px < 0 || py < 0 || px >= W || py >= H) continue;
-    const i = py * W + px; if (plab[i] === k + 1 && (!letter || clab[i] === letter)) m[y * lw + x] = 1;
+    const i = py * W + px; if ((lab || plab[i] === k + 1) && (!letter || clab[i] === letter)) m[y * lw + x] = 1;
   }
   m = blurField(m, lw, lh);
   const v = new Float32Array(lw * lh);
@@ -839,10 +850,10 @@ function zhangSuen(im, w, h) {
     if (cnt === 2 && ((n && e) || (e && s) || (s && ww) || (ww && n))) im[i] = 0;
   }
 }
-function partSkeleton(k, letter) {
-  const {W, H, M, dt, plab, clab} = SEG, b = SEG.parts[k].bbox, x0 = b[0] - 1, y0 = b[1] - 1, w = b[2] - b[0] + 3, h = b[3] - b[1] + 3, sc = TRACE.F.sc;
+function partSkeleton(k, letter, lab) {
+  const {W, H, M, dt, plab} = SEG, clab = lab || SEG.clab, b = (lab ? allParts() : SEG.parts[k]).bbox, x0 = b[0] - 1, y0 = b[1] - 1, w = b[2] - b[0] + 3, h = b[3] - b[1] + 3, sc = TRACE.F.sc;
   const im = new Uint8Array(w * h);
-  for (let y = b[1]; y <= b[3]; y++) for (let x = b[0]; x <= b[2]; x++) { const i = y * W + x; if (M[i] && plab[i] === k + 1 && (!letter || clab[i] === letter)) im[(y - y0) * w + x - x0] = 1; }
+  for (let y = b[1]; y <= b[3]; y++) for (let x = b[0]; x <= b[2]; x++) { const i = y * W + x; if (M[i] && (lab || plab[i] === k + 1) && (!letter || clab[i] === letter)) im[(y - y0) * w + x - x0] = 1; }
   zhangSuen(im, w, h);
   const N8 = [-w - 1, -w, -w + 1, -1, 1, w - 1, w, w + 1];
   const nbs = i => { const r = []; for (const d of N8) if (im[i + d]) r.push(i + d); return r; };
@@ -1095,6 +1106,105 @@ function tubeGeo(sk) {
 let SEGS = [], SELBOX = null;
 const RAY = new THREE.Raycaster();
 const SEG_WHOLE = {anim: 'none', amt: 0, speed: 1, offset: 0, depth: 1, z: 0, mat: '', hide: false};
+/* ---------------------------------------------------------------- letters that move one by one */
+const LETTER_ANIMS = [
+  ['One by one', [['jump', 'Jump', 'Each letter hops in turn, like a stadium wave.'], ['spin', 'Spin', 'Each letter spins round in turn.'], ['flip', 'Flip', 'Each letter flips over in turn.'], ['domino', 'Domino', 'The letters fall backwards one after the other and stand up again.'], ['punch', 'Punch out', 'Each letter shoots toward the camera and snaps back.']]],
+  ['Come in and leave', [['drop', 'Drop in', 'Letters fall from above, bounce, and drop out at the end.'], ['pop', 'Pop in', 'Letters pop up one by one and shrink away at the end.'], ['type', 'Typewriter', 'Letters appear one by one, as if typed.'], ['zoom', 'Fly in', 'Letters fly in from behind the camera and lock into place.'], ['vortex', 'Vortex', 'Letters spiral out into a whirl and back into the name.'], ['explode', 'Explode', 'The name bursts apart, floats, and pulls itself together.']]],
+  ['All the time', [['wave', 'Wave', 'A wave runs through the name.'], ['twist', 'Twist', 'The name twists like a ribbon.'], ['spread', 'Breathe', 'The letters drift apart and close up again.']]],
+  ['Beat', [['beat', 'Beat jump', 'On every beat another letter hits.'], ['bars', 'Music bars', 'Letters stretch up and down like an equalizer.'], ['glitch', 'Glitch', 'Letters jump out of place on the beat.']]],
+];
+const LETTER_CYC = {jump: 3, spin: 2, flip: 2, domino: 2, punch: 2, drop: 1, pop: 1, type: 1, zoom: 1, vortex: 1, explode: 1, wave: 3, twist: 2, spread: 2};
+const COMPLEX = /[\u0590-\u109f\u1780-\u17ff]/;
+const letterName = id => LETTER_ANIMS.flatMap(g => g[1]).find(a => a[0] === id) || ['none', 'None', 'The letters stay together.'];
+function lettersOn() { return !!(S.anim.letters && S.anim.letters.id !== 'none'); }
+/* finds the letters of a text part: small bits (dots, accents) go with their letter, and letters that touch are cut
+   apart where the least metal joins them. Returns a label for every pixel and the letters in reading order. */
+function allParts() { const P = SEG.parts, m = (i, f) => f(...P.map(p => p.bbox[i])); return {n: P.reduce((a, p) => a + p.n, 0), bbox: [m(0, Math.min), m(1, Math.min), m(2, Math.max), m(3, Math.max)]}; }
+function findGlyphs(k) {
+  const out = B => B.filter(b => b.n > 0).map(b => ({k, id: b.id, x: (b.x0 + b.x1) / 2, y: (b.y0 + b.y1) / 2, h: b.y1 - b.y0 + 1}));
+  const {W, H, M, plab, clab, dt, rgba} = SEG, pt = k < 0 ? allParts() : SEG.parts[k], [X0, Y0, X1, Y1] = pt.bbox, C = new Map(), mine = i => k < 0 ? plab[i] > 0 : plab[i] === k + 1;   /* k = -1: the whole typed text, whatever parts were found in it */
+  if (!SEG.llab) SEG.llab = new Int32Array(W * H); const L = SEG.llab;
+  for (let y = Y0; y <= Y1; y++) for (let x = X0; x <= X1; x++) { const i = y * W + x; if (!M[i] || !mine(i)) continue; const c = clab[i]; let b = C.get(c); if (!b) C.set(c, b = {id: c, x0: x, x1: x, y0: y, y1: y, n: 0}); b.x0 = Math.min(b.x0, x); b.x1 = Math.max(b.x1, x); b.y0 = Math.min(b.y0, y); b.y1 = Math.max(b.y1, y); b.n++; }
+  let B = [...C.values()]; const to = new Map();
+  /* the usual letter height: half of the metal is in pieces at least this tall, so scraps don't count */
+  let mh = 1, half = 0; for (const b of B.slice().sort((p, q) => (q.y1 - q.y0) - (p.y1 - p.y0))) { half += b.n; mh = b.y1 - b.y0 + 1; if (half >= pt.n / 2) break; }
+  const big = B.filter(b => b.y1 - b.y0 + 1 > mh * .52);
+  for (const b of B) { to.set(b.id, b.id); if (big.includes(b) || !big.length) continue; let best = null, bd = 1e9; for (const q of big) { const ov = Math.min(b.x1, q.x1) - Math.max(b.x0, q.x0), dy = Math.max(0, q.y0 - b.y1, b.y0 - q.y1), d = dy + Math.max(0, -ov) * 1.5; if (d < bd) { bd = d; best = q; } } if (best && (bd < mh * .5 || b.n < pt.n * .012)) { to.set(b.id, best.id); } }
+  /* halves of a broken letter that sit above each other belong together */
+  const loose = B.filter(b => big.length && !big.includes(b) && to.get(b.id) === b.id);
+  loose.forEach((b, i) => { for (let j = 0; j < i; j++) { const q = loose[j], ov = Math.min(b.x1, q.x1) - Math.max(b.x0, q.x0), gap = Math.max(q.y0 - b.y1, b.y0 - q.y1); if (to.get(q.id) === q.id && ov > .4 * Math.min(b.x1 - b.x0, q.x1 - q.x0) && gap < mh * .15) { to.set(b.id, q.id); break; } } });
+  for (const b of B) { const t = to.get(b.id); if (t !== b.id) { const q = C.get(t); q.x0 = Math.min(q.x0, b.x0); q.x1 = Math.max(q.x1, b.x1); q.y0 = Math.min(q.y0, b.y0); q.y1 = Math.max(q.y1, b.y1); } }
+  for (let y = Y0; y <= Y1; y++) for (let x = X0; x <= X1; x++) { const i = y * W + x; if (mine(i) && clab[i]) L[i] = (k + 1) * 4096 + (to.get(clab[i]) || clab[i]); }
+  B = B.filter(b => to.get(b.id) === b.id).map(b => ({...b, id: (k + 1) * 4096 + b.id})); let next = (k + 1) * 4096 + 2048;
+  if (S.text.on) return out(B);
+  /* sort the pixels into two colours; the one that hugs the rim is the outline, the other one the letter fronts */
+  const px = []; for (let i = 0; i < W * H; i++) if (M[i] && plab[i] === k + 1 && i % 3 === 0) px.push(i);
+  const at = i => [rgba[i * 4], rgba[i * 4 + 1], rgba[i * 4 + 2]], far = (i, c) => Math.hypot(rgba[i * 4] - c[0], rgba[i * 4 + 1] - c[1], rgba[i * 4 + 2] - c[2]);
+  const avg = l => { const o = [0, 0, 0]; for (const i of l) for (let c = 0; c < 3; c++) o[c] += rgba[i * 4 + c] / l.length; return o; }, farthest = c => at(px.reduce((m, i) => far(i, c) > far(m, c) ? i : m, px[0]));
+  let fc = farthest(avg(px)), oc = farthest(fc); for (let n = 0; n < 8; n++) { const f = [], o = []; for (const i of px) (far(i, fc) < far(i, oc) ? f : o).push(i); if (!f.length || !o.length) break; fc = avg(f); oc = avg(o); }
+  const mx = px.reduce((m, i) => Math.max(m, dt[i]), 0), rim = i => dt[i] > 2 && dt[i] < 2 + mx * .16;   /* the very edge is skipped: cut-outs often leave a pale fringe there */
+  let rf = 0, ro = 0, nf = 1, no = 1; for (const i of px) if (far(i, fc) < far(i, oc)) { nf++; if (rim(i)) rf++; } else { no++; if (rim(i)) ro++; } if (rf / nf > ro / no) [fc, oc] = [oc, fc];
+  const two = Math.hypot(fc[0] - oc[0], fc[1] - oc[1], fc[2] - oc[2]) > 60, face = i => far(i, fc) < far(i, oc);
+  /* the cheapest path from top to bottom. First along the outline colour; then through the thinnest metal, only in clearly wide pieces */
+  const seam = (b, m, col) => {
+    const h = b.y1 - b.y0 + 1, lo = b.x0 + m, n = b.x1 - m - lo + 1; if (n < 3) return null; let c0 = new Float32Array(n), c1 = new Float32Array(n); const from = new Int8Array(n * h);
+    for (let y = 0; y < h; y++) { for (let x = 0; x < n; x++) { let bst = c0[x], d = 0; if (x && c0[x - 1] + .05 < bst) { bst = c0[x - 1] + .05; d = -1; } if (x < n - 1 && c0[x + 1] + .05 < bst) { bst = c0[x + 1] + .05; d = 1; } const i = (y + b.y0) * W + x + lo; c1[x] = bst + (M[i] && L[i] === b.id ? (col && !face(i) ? .08 : 1) : .01); from[y * n + x] = d; } [c0, c1] = [c1, c0]; }
+    let e = 0; for (let x = 1; x < n; x++) if (c0[x] < c0[e]) e = x; return {cost: c0[e] / h, e, from, lo, n, h};
+  };
+  for (let q = 0; q < B.length && B.length < 60; q++) {
+    const b = B[q], w = b.x1 - b.x0 + 1, h = b.y1 - b.y0 + 1; if (h < 8 || h < mh * .5) continue; let c = null;
+    if (two && w > h * .85) { c = seam(b, Math.round(h * .27), true); if (c && c.cost > .078) c = null; }
+    if (!c && w >= h * 1.4) { c = seam(b, Math.round(h * .42), false); if (c && c.cost > .34) c = null; }
+    if (!c) continue;
+    const nb = {id: next++, x0: W, x1: 0, y0: H, y1: 0, n: 0}, ob = {id: b.id, x0: W, x1: 0, y0: H, y1: 0, n: 0};
+    for (let y = c.h - 1, x = c.e; y >= 0; y--) { for (let xx = b.x0; xx <= b.x1; xx++) { const i = (y + b.y0) * W + xx; if (L[i] !== b.id) continue; const t = xx > x + c.lo ? nb : ob; L[i] = t.id; if (M[i]) { t.n++; t.x0 = Math.min(t.x0, xx); t.x1 = Math.max(t.x1, xx); t.y0 = Math.min(t.y0, y + b.y0); t.y1 = Math.max(t.y1, y + b.y0); } } x += c.from[y * c.n + x]; }
+    if (nb.n && ob.n) { B[q] = ob; B.push(nb); q--; }
+  }
+  return out(B);
+}
+/* every letter of the logo in reading order; objects and chains stay whole */
+function letterUnits() {
+  if (S.text.on && COMPLEX.test(S.text.value)) return [{k: -1, gi: 0, gn: 1}];   /* Khmer and similar scripts are never cut up: the text moves as one piece */
+  SEG.llab = null; const P = SEG.parts, text = P.map((p, k) => k).filter(k => P[k].kind === 'text' || S.text.on || P.length === 1), plain = !segMode(), units = [];
+  /* scraps next to a big picture are not the name */
+  const all = P.reduce((a, p) => a + p.n, 0); for (let i = text.length - 1; i >= 0 && !S.text.on; i--) if (P[text[i]].n < all * .08) text.splice(i, 1);
+  if (!text.length && P.filter(p => p.n > all * .08).length < 2) return [{k: -1, gi: 0, gn: 1}];   /* one picture, no separate name: it moves as one */
+  let G = S.text.on ? findGlyphs(-1) : text.flatMap(findGlyphs); if (G.length < 2 && P.length > 1) { G = P.map((p, k) => ({k, id: 0, x: (p.bbox[0] + p.bbox[2]) / 2, y: (p.bbox[1] + p.bbox[3]) / 2, h: p.bbox[3] - p.bbox[1] + 1})); text.push(...P.map((_, k) => k)); }
+  const mh = G.map(g => g.h).sort((a, b) => a - b)[G.length >> 1] || 1; G.sort((a, b) => a.y - b.y); let line = 0; G.forEach((g, i) => { if (i && g.y - G[i - 1].y > mh * .5) line++; g.line = line; }); G.sort((a, b) => a.line - b.line || a.x - b.x);
+  G.forEach((g, gi) => units.push({k: Math.max(0, g.k), letter: g.id, lab: g.id ? SEG.llab : null, li: gi, gi, gn: G.length, plain}));
+  P.forEach((_, k) => { if (!text.includes(k)) units.push({k, plain}); });
+  return units;
+}
+const hsh = (i, j = 0) => fract(Math.sin(i * 127.1 + j * 311.7 + 3.3) * 43758.5453);
+function letterPose(s, p) {
+  const L = S.anim.letters, id = L.id, a = L.amt, g = s.group, i = s.u.gi, N = s.u.gn, k0 = N > 1 ? i / (N - 1) : 0, c = s.c, h = s.box.max.y - s.box.min.y;
+  const q = L.order === 'rtl' ? 1 - k0 : L.order === 'mid' ? Math.abs(k0 * 2 - 1) : L.order === 'random' ? hsh(i, 9) : k0, n = segCycles(LETTER_CYC[id] || 1, L.speed), u = fract(n * p), P = g.position, Q = g.rotation, sc = v => g.scale.multiplyScalar(Math.max(1e-4, v));
+  /* each letter's own turn: with more delay the turns are shorter and follow one another */
+  const w = lerp(1, clamp(1.8 / N, .16, .5), L.gap), e = clamp((u - q * (1 - w)) / w, 0, 1), dl = L.gap * .42, out = easeIO(clamp((u - .87 - q * .06) / .07, 0, 1));
+  switch (id) {
+    case 'jump': { const j = Math.sin(Math.PI * e), sq = e > 0 && e < 1 ? Math.exp(-Math.pow(Math.min(e, 1 - e) / .09, 2)) * (Math.min(e, 1 - e) / .03 < 1 ? Math.min(e, 1 - e) / .03 : 1) : 0; P.y += .3 * a * j - .1 * a * sq * h; g.scale.y *= 1 + .14 * a * j - .2 * a * sq; g.scale.x *= 1 - .07 * a * j + .12 * a * sq; break; }
+    case 'spin': Q.y += TAU * easeIO(e); P.z += .1 * a * Math.sin(Math.PI * e); break;
+    case 'flip': Q.x -= TAU * easeIO(e); P.y += .12 * a * Math.sin(Math.PI * e); break;
+    case 'domino': { const f = e < .4 ? Math.pow(e / .4, 2) : e < .55 ? 1 : 1 - easeOutBack((e - .55) / .45), an = -1.35 * Math.min(1, a) * f; Q.x += an; P.y -= h / 2 * (1 - Math.cos(an)); P.z += h / 2 * Math.sin(an); break; }
+    case 'punch': { const f = e < .3 ? 1 - Math.pow(1 - e / .3, 3) : 1 - easeIO((e - .3) / .7); P.z += .7 * a * f; Q.x -= .3 * a * f; Q.y += .25 * a * f * (i % 2 ? 1 : -1); break; }
+    case 'drop': { const x = clamp((u - q * dl) / .17, 0, 1), b = x < .55 ? 1 - Math.pow(x / .55, 2) : .16 * Math.sin(Math.PI * (x - .55) / .45); P.y += 2 * b - 2.4 * out * out; Q.z += (hsh(i) - .5) * 1.2 * a * (x < .55 ? b : 0) - (hsh(i, 2) - .5) * 1.4 * out; sc(x <= 0 ? 0 : 1 - sstep(.6, 1, out)); break; }
+    case 'pop': { const x = clamp((u - q * dl) / .1, 0, 1); sc((x <= 0 ? 0 : easeOutBack(x)) * (1 - out)); Q.z += (1 - x) * .5 * a * (i % 2 ? 1 : -1); break; }
+    case 'type': { const x = u - q * Math.max(.12, dl * 1.4); sc(x < 0 || u > .94 ? 0 : 1 + .22 * a * Math.exp(-x * n * S.ex.dur / 10 * 90)); break; }
+    case 'zoom': { const x = clamp((u - q * dl) / .16, 0, 1), f = 1 - easeOutBack(x) , r = Math.pow(1 - x, 2); P.z += 2.6 * Math.max(-.08, f); Q.z += 1.4 * a * r * (i % 2 ? 1 : -1); Q.y += 1.1 * a * r; sc(sstep(0, .25, x) * (1 - out)); P.z -= 1.6 * out; break; }
+    case 'vortex': { const d = easeIO(clamp((u - .12 - q * dl * .3) / .3, 0, 1)) * (1 - easeIO(clamp((u - .52 - q * dl * .3) / .33, 0, 1))), an = TAU * easeIO(clamp((u - .12 - q * dl * .3) / .73, 0, 1)), r = 1 + .45 * a * d, x = c.x * r, y = c.y * r + .3 * a * d * (hsh(i) - .5); P.x += x * Math.cos(an) - y * Math.sin(an) - c.x; P.y += x * Math.sin(an) + y * Math.cos(an) - c.y; P.z += .5 * a * d * Math.sin(an + i); Q.z += an; Q.y += TAU * (d < 1e-6 ? 0 : easeIO(clamp((u - .2) / .55, 0, 1))); sc(1 - .4 * d); break; }
+    case 'explode': { const b = clamp((u - .16 - q * dl * .12) / .13, 0, 1), d = (1 - Math.pow(1 - b, 3)) * (1 - easeIO(clamp((u - .58 - q * dl * .2) / .2, 0, 1))), r = 1 + .35 * clamp((u - .2) / .4, 0, 1); P.x += (c.x * .1 + (hsh(i) - .5) * .5) * a * d * r; P.y += (c.y * .6 + (hsh(i, 1) - .5 + (i % 2 ? .28 : -.28)) * .95) * a * d * r; P.z += (hsh(i, 2) - .75) * 1.5 * a * d * r; Q.x += (hsh(i, 3) - .5) * 7 * a * d * r; Q.y += (hsh(i, 4) - .5) * 7 * a * d * r; Q.z += (hsh(i, 5) - .5) * 4 * a * d * r; break; }
+    case 'wave': { const t = TAU * (n * p - q * (.25 + L.gap)); P.y += .1 * a * Math.sin(t); Q.z += .12 * a * Math.cos(t); P.z += .07 * a * Math.cos(t); break; }
+    case 'twist': Q.x += .95 * a * Math.sin(TAU * (n * p - q * (.1 + L.gap * .8))); break;
+    case 'spread': { const d = .5 - .5 * Math.cos(TAU * n * p); P.x += c.x * .32 * a * d; P.z += .16 * a * d * Math.sin(TAU * (n * p) + i * 2.1); Q.y += .3 * a * d * Math.sin(TAU * n * p + q * 3); break; }
+    case 'beat': case 'bars': case 'glitch': {
+      const Bt = beats(), x = Bt * p + 1e-6, bi = Math.floor(x), ub = fract(x), env = ub < .06 ? ub / .06 : Math.exp(-(ub - .06) * 6) * (1 - sstep(.8, 1, ub)), slot = L.order === 'random' ? Math.floor(hsh(bi, 4) * N) : L.order === 'rtl' ? N - 1 - bi % N : L.order === 'mid' ? Math.floor(Math.abs((bi % N) - (N - 1) / 2)) : bi % N, hit = (L.order === 'mid' ? Math.floor(Math.abs(i - (N - 1) / 2)) : i) === slot ? env : 0;
+      if (id === 'beat') { P.y += .16 * a * hit; P.z += .3 * a * hit; sc(1 + .2 * a * hit); Q.z += .16 * a * hit * (i % 2 ? 1 : -1); }
+      else if (id === 'bars') { const lv = clamp(.75 * env * (.35 + .65 * hsh(i, bi)) + .3 * (.5 + .5 * Math.sin(TAU * (Math.round(S.ex.dur * (.5 + hsh(i, 1))) * p + hsh(i)))), 0, 1), y = 1 + .75 * a * (lv - .22); g.scale.y *= y; P.y += h / 2 * (y - 1); }
+      else { const on = ub < .3 ? 1 : 0, st = Math.floor(ub * 20), z = bi * 40 + st, r = v => (hsh(i * 7 + v, z) - .5) * on * (hsh(i, z + .5) < .55 ? 1 : 0) * a; P.x += .16 * r(1); P.y += .14 * r(2); P.z += .4 * r(3); g.scale.x *= 1 + .5 * r(4); Q.z += .2 * r(5); }
+      break;
+    }
+  }
+}
 function clearSegs() {
   for (const s of SEGS) {
     s.base.removeFromParent();
@@ -1106,11 +1216,13 @@ function clearSegs() {
 function buildSegs() {
   clearSegs(); ensureItems();
   const units = [];
-  if (!segMode()) units.push({k: -1});
+  if (lettersOn() && SEG.parts.length) units.push(...letterUnits());
+  if (units.length) { /* letters */ }
+  else if (!segMode()) units.push({k: -1});
   else SEG.parts.forEach((pt, k) => { const it = S.parts.items[pt.key]; if (pt.kind === 'text' && it.letters && pt.letters.length > 1) pt.letters.forEach((c, li) => units.push({k, letter: c, li})); else units.push({k}); });
   const total = SEG.parts.reduce((s, p) => s + p.n, 0) || 1;
   for (const u of units) {
-    try { const B = traceBudget(), s = buildUnit(u, u.k < 0 ? B : Math.max(400, Math.round(B * SEG.parts[u.k].n / total / (u.letter ? SEG.parts[u.k].letters.length : 1)))); if (s) SEGS.push(s); }
+    try { const B = traceBudget(), s = buildUnit(u, u.k < 0 ? B : Math.max(400, Math.round(B * SEG.parts[u.k].n / total / (u.letter ? (u.gn ? units.filter(q => q.k === u.k).length : SEG.parts[u.k].letters.length) : 1)))); if (s) SEGS.push(s); }
     catch (e) { console.error(e); }
   }
   const bb = new THREE.Box3(); for (const s of SEGS) bb.union(s.box);
@@ -1118,9 +1230,9 @@ function buildSegs() {
   LOGO_DIM = {w: bb.max.x - bb.min.x, h: bb.max.y - bb.min.y, d: bb.max.z - bb.min.z};
 }
 function buildUnit(u, budget) {
-  const whole = u.k < 0, pt = whole ? null : SEG.parts[u.k], it = whole ? SEG_WHOLE : S.parts.items[pt.key];
-  let style = whole || it.style === 'logo' ? S.obj.shape : it.style;
-  const fd = whole ? {v: TRACE.F.v, gw: TRACE.F.gw, gh: TRACE.F.gh, ox: 0, oy: 0} : partField(u.k, u.letter);
+  const whole = u.k < 0, pt = whole ? null : SEG.parts[u.k], it = whole || u.plain ? SEG_WHOLE : S.parts.items[pt.key];
+  let style = whole || u.plain || it.style === 'logo' ? S.obj.shape : it.style;
+  const fd = whole ? {v: TRACE.F.v, gw: TRACE.F.gw, gh: TRACE.F.gh, ox: 0, oy: 0} : partField(u.k, u.letter, u.lab);
   const base = new THREE.Group(), group = new THREE.Group(), inner = new THREE.Group(); base.add(group); group.add(inner);
   const s = {u, pt, it, style, base, group, inner, own: [], ov: null, ovTex: null, inst: null, box: new THREE.Box3(), c: new THREE.Vector3(), top: new THREE.Vector3(), matKind: 'two'};
   const add = (mesh, kind) => {
@@ -1129,7 +1241,7 @@ function buildUnit(u, budget) {
     s.sw = new THREE.Mesh(mesh.geometry, sweepMat()); s.sw.renderOrder = 3; s.sw.visible = S.fx.sweep > 0; inner.add(s.sw);
   };
   let sk = null;
-  if (style === 'tube' || style === 'chain' || style === 'beads') { sk = partSkeleton(whole ? 0 : u.k, u.letter); if (!sk.length) style = 'flat'; }
+  if (style === 'tube' || style === 'chain' || style === 'beads') { sk = partSkeleton(whole ? 0 : u.k, u.letter, u.lab); if (!sk.length) style = 'flat'; }
   if (style === 'round') {
     const g = inflateField(fd, it.depth); if (!g) return null; add(new THREE.Mesh(g, FACE_MAT), 'one');
   } else if (style === 'tube') {
@@ -1244,6 +1356,7 @@ function animateSegs(p) {
       }
       case 'appear': { const u = fract(p + ph), k = u < .15 ? easeOutBack(u / .15) : u > .9 ? 1 - easeIO((u - .9) / .1) : 1; g.scale.setScalar(Math.max(1e-4, k)); break; }
     }
+    if (s.u.gn && lettersOn()) letterPose(s, p);
     const flowing = it.anim === 'flow';
     if (s.ov) { s.ov.visible = flowing; if (flowing) s.ovTex.offset.x = -fract(n * p); }
     if (s.inst) { const want = flowing ? fract(n * p) : 0; if (want !== s.shift) { s.shift = want; placeLinks(s, want); } }
@@ -1707,7 +1820,7 @@ function makePattern(id) {
 
 /* ================================================================ renderer, scene, post */
 let R = null, SCENE, CAM, PIVOT, LOGO_GROUP, COILS, FLY_GROUP, PART_GROUP, SHADOW, REFL = null, KEY, RIM, FILL, SPOT, ENV_CACHE = {}, PMREM;
-let COMPOSER, RPASS, TAP, BOKEH, BLOOM, OUTP, FINAL, PRES, ACC = [], ACCQ, BG_TEX = null, BG_IMG = null;
+let COMPOSER, RPASS, TAP, BOKEH, BLOOM, OUTP, FINAL, PRES, ACC = [], ACCQ, BG_TEX = null, BG_IMG = null, BG_FILE = null;
 let FACE_MAT = null, SIDE_MAT = null, BEVEL_MAT = null, LOGO_TEX = null, SIDE_TEX = null, FACE_NRM = null, FACE_TONE = null;
 const SIZE = {w: 2, h: 2, ss: 1};
 
@@ -1736,7 +1849,7 @@ void main(){
   vec4 c=texture2D(tDiffuse,uv);
   if(ca>0.){c.r=texture2D(tDiffuse,uv+d*ca).r;c.b=texture2D(tDiffuse,uv-d*ca).b;}
   float a=c.a;
-  if(uUseAlpha>.5){float a0=texture2D(tAlpha,uv).a;a=clamp(max(a0,max(c.r,max(c.g,c.b))*.9),0.,1.);}
+  if(uUseAlpha>.5){float a0=texture2D(tAlpha,uv).a;a=clamp(max(a0,max(c.r,max(c.g,c.b))*.9),0.,1.);a=max(0.,a-.01)*1.0101;}
   vec3 col=c.rgb;
   if(uUseAlpha>.5&&a>.001)col/=max(a,.001);
   /* lift / gamma / gain style grading */
@@ -1756,6 +1869,7 @@ void main(){
   col+=(h21(uv*uRes+uSeed*13.1)-.5)*uGrain*.35;
   col*=1.-uFlicker*.12*h21(vec2(uSeed,1.));
   if(uLetter>0.){float bar=uLetter*.11;if(uv.y<bar||uv.y>1.-bar){col=vec3(0.);a=uUseAlpha>.5?a:1.;}}
+  if(uUseAlpha>.5)col*=smoothstep(0.,.03,a);
   gl_FragColor=vec4(clamp(col,0.,1.),uUseAlpha>.5?a:1.);
 }`,
 };
@@ -1911,7 +2025,7 @@ function ledEnv() {
 }
 function baseDistFor(aspect) {
   const F = FRAME.isEmpty() ? null : FRAME, ex = F ? Math.max(-F.min.x, F.max.x) : LOGO_DIM.w / 2, ey = F ? Math.max(-F.min.y, F.max.y) : LOGO_DIM.h / 2, ez = F ? Math.max(-F.min.z, F.max.z) : LOGO_DIM.d / 2;
-  const f = THREE.MathUtils.degToRad(32) / 2, hw = ex * 1.08 + .1, hh = ey * 1.08 + .1;
+  const f = THREE.MathUtils.degToRad(32) / 2, hw = Math.max(ex * 1.08 + .1, AURA_EXT.x * 1.03), hh = Math.max(ey * 1.08 + .1, AURA_EXT.y * 1.03);
   /* inside an LED set the logo stands a little further back, so the set shows around it */
   return Math.max(hh / Math.tan(f), hw / (Math.tan(f) * aspect)) * (S.led.id !== 'none' ? (aspect > 1.25 ? 1.38 : 1.2) : 1.14) + ez;
 }
@@ -2078,7 +2192,7 @@ function rebuildMesh() {
 
 /* ================================================================ background, floor, reflection */
 const FLOOR = {y: -1};
-function placeFloor() { computeFrame(); FLOOR.y = Math.min(-LOGO_DIM.h / 2, FRAME.min.y) - .38; SHADOW.position.y = FLOOR.y + .002; if (REFL) REFL.position.y = FLOOR.y; }
+function placeFloor() { computeFrame(); FLOOR.y = Math.min(-LOGO_DIM.h / 2, FRAME.min.y, -AURA_EXT.y + .2) - .38; SHADOW.position.y = FLOOR.y + .002; if (REFL) REFL.position.y = FLOOR.y; }
 const ReflectShader = {
   name: 'FadeReflector',
   uniforms: {color: {value: null}, tDiffuse: {value: null}, textureMatrix: {value: null}, uAmt: {value: .4}, uBlur: {value: .3}},
@@ -2117,29 +2231,33 @@ function gradientTex(b) {
   const t = new THREE.DataTexture(d, N, N, THREE.RGBAFormat, THREE.HalfFloatType); t.minFilter = t.magFilter = THREE.LinearFilter; t.needsUpdate = true;
   return t;
 }
+const KEYS = {green: '#00b140', blue: '#0047bb', black: '#000000'};
+/* the colour to key out: while exporting, and on the stage while Green screen is chosen in the Export tab */
+function keyId() { return OVR.green || (!EXPORTING && TAB === 'export' && S.ex.format === 'green') ? (KEYS[S.ex.key] ? S.ex.key : 'green') : ''; }
+let BG_KEY = '';
 function updateBackground() {
-  const b = S.bg;
+  const b = S.bg, key = BG_KEY = keyId();
   if (BG_TEX && BG_TEX !== BG_IMG) { BG_TEX.dispose(); }
   BG_TEX = null; SCENE.background = null;
-  if (OVR.green) { SCENE.background = unTone(new THREE.Color('#00b140')); }
+  if (key) SCENE.background = key === 'black' ? new THREE.Color(0) : unTone(new THREE.Color(KEYS[key]));
   else if (LED.sc && b.type !== 'transparent') SCENE.background = new THREE.Color(LED.sc.bg);
   else if (b.type === 'color') SCENE.background = unTone(new THREE.Color(b.color));
   else if (b.type === 'gradient') {
     BG_TEX = gradientTex(b); SCENE.background = BG_TEX;
   } else if (b.type === 'image' && BG_IMG) { SCENE.background = BG_IMG; fitBgImage(); }
   /* fog follows the background colour */
-  if (LED.sc) LED.sc.group.visible = !OVR.green;
+  if (LED.sc) LED.sc.group.visible = !key && b.type !== 'transparent';
   const fogCol = LED.sc ? LED.sc.bg : b.type === 'color' ? b.color : b.type === 'gradient' ? b.g2 : '#777780';
-  SCENE.fog = S.fx.fog > 0 && !OVR.green ? new THREE.FogExp2(fogCol, S.fx.fog * .09) : null; if (SCENE.fog && !LED.sc) unTone(SCENE.fog.color);
-  SHADOW.visible = b.shadow;
-  if (b.reflect && !OVR.green) {
+  SCENE.fog = S.fx.fog > 0 && !key ? new THREE.FogExp2(fogCol, S.fx.fog * .09) : null; if (SCENE.fog && !LED.sc) unTone(SCENE.fog.color);
+  SHADOW.visible = b.shadow && !key;
+  if (b.reflect && !key && b.type !== 'transparent') {
     if (!REFL) {
       REFL = new Reflector(new THREE.PlaneGeometry(14, 14), {textureWidth: Math.round(SIZE.w * SIZE.ss * .5), textureHeight: Math.round(SIZE.h * SIZE.ss * .5), clipBias: .002, shader: ReflectShader});
       REFL.material.transparent = true; REFL.material.depthWrite = false; REFL.rotation.x = -Math.PI / 2; REFL.renderOrder = 0; SCENE.add(REFL); placeFloor();
     }
     REFL.material.uniforms.uAmt.value = b.reflectAmt; REFL.material.uniforms.uBlur.value = b.reflectBlur;
   } else if (REFL) { SCENE.remove(REFL); REFL.dispose(); REFL = null; }
-  UI.frame && UI.frame.classList.toggle('alpha', b.type === 'transparent' && !OVR.green);
+  UI.frame && UI.frame.classList.toggle('alpha', b.type === 'transparent' && !key);
   DIRTY = true;
 }
 function fitBgImage() {
@@ -2147,60 +2265,30 @@ function fitBgImage() {
   const ia = BG_IMG.image.width / BG_IMG.image.height, ca = SIZE.w / SIZE.h;
   if (ia > ca) { BG_IMG.repeat.set(ca / ia, 1); BG_IMG.offset.set((1 - ca / ia) / 2, 0); } else { BG_IMG.repeat.set(1, ia / ca); BG_IMG.offset.set(0, (1 - ia / ca) / 2); }
 }
-const OVR = {green: false, opaque: false};
+const OVR = {green: false, opaque: false, freeze: false};   /* freeze: shapes that change every frame hold still for the Blender export */
 
 /* ================================================================ coils and aura (follow the object) */
-const COIL_LIST = [['snake', 'Snake'], ['chain', 'Chain'], ['barbed', 'Barbed Wire'], ['rings', 'Rings'], ['halo', 'Halo']];
+const COIL_LIST = AURA_GROUPS.flatMap(g => g[1]);
+const AURA = {}, AURA_EXT = {x: 0, y: 0};
+/* the solid shape of the logo as a white-on-black picture, for flames that rise from its outline */
+function logoMask() {
+  const {W, H, M} = SEG; if (!M || !TRACE) return null; const c = canvas(W, H), x = c.getContext('2d'), id = x.createImageData(W, H);
+  for (let i = 0; i < W * H; i++) { id.data[i * 4] = id.data[i * 4 + 1] = id.data[i * 4 + 2] = M[i] ? 255 : 0; id.data[i * 4 + 3] = 255; } x.putImageData(id, 0, 0); return {canvas: c, w: W * TRACE.F.sc, h: H * TRACE.F.sc};
+}
 const COIL = {};
-function disposeTree(o) { o.traverse(x => { if (x.geometry) x.geometry.dispose(); if (x.material) [].concat(x.material).forEach(m => { for (const k of ['map', 'bumpMap']) if (m[k]) m[k].dispose(); m.dispose(); }); }); }
+function disposeTree(o) { o.traverse(x => { if (x.isInstancedMesh) x.dispose(); if (x.geometry) x.geometry.dispose(); if (x.material) [].concat(x.material).forEach(m => { for (const k of ['map', 'bumpMap', 'normalMap']) if (m[k]) m[k].dispose(); m.dispose(); }); }); }
 function ellipsePts(rx, rz, n, wob = 0, k = 0) { const a = []; for (let i = 0; i < n; i++) { const t = i / n * TAU; a.push(new THREE.Vector3(Math.cos(t) * rx, Math.sin(t * k) * wob, Math.sin(t) * rz)); } return a; }
 function buildCoils() {
   while (COILS.children.length) { const c = COILS.children[0]; COILS.remove(c); disposeTree(c); }
   for (const k in COIL) delete COIL[k];
+  for (const k in AURA) { AURA[k].own.forEach(t => t.dispose()); delete AURA[k]; }
   const W = LOGO_DIM.w, H = LOGO_DIM.h, Dp = Math.max(LOGO_DIM.d, .15), c = S.fx.coils;
-  const chrome = () => new THREE.MeshPhysicalMaterial({color: '#f2f3f7', metalness: 1, roughness: .12, clearcoat: .4});
-  if (c.snake > 0) {
-    const s = .6 + c.snake * .8, g = new THREE.Group(), turns = 2.5, Ry = H * .5 + .14, Rz = Dp / 2 + .22, pts = [];
-    for (let i = 0; i <= 160; i++) { const u = i / 160, th = TAU * turns * u; pts.push(new THREE.Vector3(lerp(-W * .56, W * .56, u), Math.cos(th) * Ry, Math.sin(th) * Rz)); }
-    const curve = new THREE.CatmullRomCurve3(pts), segs = 420, rad = .055 * s;
-    const tg = new THREE.TubeGeometry(curve, segs, rad, 14, false), pos = tg.attributes.position, ring = 15;
-    for (let i = 0; i <= segs; i++) {
-      const u = i / segs, taper = u < .12 ? lerp(.15, 1, sstep(0, .12, u)) : u > .9 ? lerp(1, 1.15, sstep(.9, 1, u)) : 1, ctr = curve.getPointAt(u);
-      for (let j = 0; j < ring; j++) { const k = i * ring + j; pos.setXYZ(k, ctr.x + (pos.getX(k) - ctr.x) * taper, ctr.y + (pos.getY(k) - ctr.y) * taper, ctr.z + (pos.getZ(k) - ctr.z) * taper); }
-    }
-    tg.computeVertexNormals();
-    const skin = new THREE.MeshPhysicalMaterial({color: '#2f8a52', metalness: .35, roughness: .32, clearcoat: .9, iridescence: .35, bumpMap: patternTex('hexagon', 'hei', 1), bumpScale: 2.5});
-    skin.bumpMap.repeat.set(60, 2);
-    g.add(new THREE.Mesh(tg, skin));
-    const end = curve.getPointAt(1), tan = curve.getTangentAt(1);
-    const head = new THREE.Mesh(new THREE.SphereGeometry(rad * 1.7, 24, 16), skin.clone()); head.scale.set(1.5, .8, 1); head.position.copy(end).addScaledVector(tan, rad * 1.2);
-    head.quaternion.setFromUnitVectors(new THREE.Vector3(1, 0, 0), tan); g.add(head);
-    const eyeM = new THREE.MeshPhysicalMaterial({color: '#ffd23a', emissive: '#ff9900', emissiveIntensity: 1.5, roughness: .2});
-    for (const sd of [-1, 1]) { const e = new THREE.Mesh(new THREE.SphereGeometry(rad * .38, 12, 8), eyeM); e.position.set(rad * 1.1, rad * .55, sd * rad * .9); head.add(e); }
-    COILS.add(g); COIL.snake = g;
-  }
-  if (c.chain > 0) {
-    const s = .7 + c.chain * .6, rx = W * .62 + .25, rz = Math.max(.75, Dp + .6), linkL = .2 * s, per = Math.PI * (3 * (rx + rz) - Math.sqrt((3 * rx + rz) * (rx + 3 * rz)));
-    const n = Math.max(12, Math.round(per / (linkL * 1.55)) & ~1);
-    const geo = new THREE.TorusGeometry(.075 * s, .022 * s, 10, 24); geo.scale(1.65, 1, 1);
-    const im = new THREE.InstancedMesh(geo, chrome(), n), d = new THREE.Object3D(), curve = new THREE.CatmullRomCurve3(ellipsePts(rx, rz, 64), true);
-    for (let i = 0; i < n; i++) {
-      const u = i / n, p = curve.getPointAt(u), t = curve.getTangentAt(u); d.position.copy(p);
-      d.quaternion.setFromUnitVectors(new THREE.Vector3(1, 0, 0), t); if (i % 2) d.rotateX(Math.PI / 2); d.updateMatrix(); im.setMatrixAt(i, d.matrix);
-    }
-    const g = new THREE.Group(); g.add(im); g.rotation.z = .1; COILS.add(g); COIL.chain = g;
-  }
-  if (c.barbed > 0) {
-    const s = .7 + c.barbed * .6, rx = W * .6 + .32, rz = Math.max(.7, Dp + .55), g = new THREE.Group(), steel = new THREE.MeshPhysicalMaterial({color: '#8d9097', metalness: 1, roughness: .38});
-    for (const ph of [0, Math.PI]) {
-      const pts = []; for (let i = 0; i < 400; i++) { const t = i / 400 * TAU, tw = t * 70 + ph; pts.push(new THREE.Vector3(Math.cos(t) * rx, Math.cos(tw) * .016 * s, Math.sin(t) * rz + Math.sin(tw) * .016 * s)); }
-      g.add(new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts, true), 900, .009 * s, 6, true), steel));
-    }
-    const nb = 26, cone = new THREE.ConeGeometry(.007 * s, .11 * s, 5), im = new THREE.InstancedMesh(cone, steel, nb * 4), d = new THREE.Object3D(), curve = new THREE.CatmullRomCurve3(ellipsePts(rx, rz, 64), true);
-    let k = 0;
-    for (let i = 0; i < nb; i++) { const p = curve.getPointAt(i / nb); for (let j = 0; j < 4; j++) { d.position.copy(p); d.rotation.set(j * Math.PI / 2 + .6, i, j * .7); d.translateY(.045 * s); d.updateMatrix(); im.setMatrixAt(k++, d.matrix); } }
-    g.add(im); g.rotation.z = -.08; COILS.add(g); COIL.barbed = g;
-  }
+  const metalCol = () => { const m = matDef(S.mat.id); return S.obj.colorMode === 'solid' ? S.obj.color : m.side ? m.base : LOGO.edge; };
+  AURA_EXT.x = AURA_EXT.y = 0;
+  for (const [id] of COIL_LIST) if (c[id] > 0 && hasAura(id)) try {
+    const A = buildAura(id, c[id], {W, H, D: Dp, metalId: S.fx.auraMetal, logoCol: metalCol(), logoMat: S.mat, glowCol: S.fx.auraOwn ? S.fx.auraGlow : '', sideCol: S.obj.two ? S.obj.side : '', mask: logoMask});
+    if (!A) continue; COILS.add(A.group); COIL[id] = A.group; AURA[id] = A; AURA_EXT.x = Math.max(AURA_EXT.x, A.ext[0]); AURA_EXT.y = Math.max(AURA_EXT.y, A.ext[1]);
+  } catch (e) { console.error(e); }
   if (c.rings > 0) {
     const g = new THREE.Group(), R0 = Math.max(W, H) * .5 + .3, cols = ['#56e8ff', '#ff4fd8', '#ffd25a'];
     /* open neon tubes that circle the logo; tilted so the front of each one passes above or below the name, never across it */
@@ -2216,13 +2304,12 @@ function buildCoils() {
     const m = new THREE.Mesh(new THREE.TorusGeometry(R0, .014 + c.halo * .014, 16, 120), new THREE.MeshStandardMaterial({color: '#ffe7a3', emissive: '#ffc85a', emissiveIntensity: 1.2 + c.halo * 1.4, roughness: .2, metalness: .3}));
     m.rotation.x = Math.PI / 2 - .3; g.add(m); g.position.y = H / 2 + .2; COILS.add(g); COIL.halo = g;
   }
-  DIRTY = true;
+  tuneAura(COILS, S.fx.auraBright, S.fx.auraShine, S.fx.auraOwn ? S.fx.auraGlow : '');
+  placeFloor(); DIRTY = true;
 }
 function animateCoils(p) {
   const n = cycles(1, true);
-  if (COIL.snake) COIL.snake.rotation.x = TAU * n * p;
-  if (COIL.chain) COIL.chain.children[0].rotation.y = TAU * n * p;
-  if (COIL.barbed) COIL.barbed.rotation.y = -TAU * n * p;
+  for (const k in AURA) AURA[k].update(OVR.freeze && AURA[k].still ? 0 : p, n, S.ex.dur);
   if (COIL.rings) COIL.rings.children.forEach((o, i) => { o.children[0].rotation.y = i * 2.1 + TAU * n * p * (i % 2 ? -1 : 1); });
   if (COIL.halo) { COIL.halo.position.y = LOGO_DIM.h / 2 + .2 + .04 * Math.sin(TAU * 2 * n * p); COIL.halo.rotation.y = TAU * n * p; }
 }
@@ -2370,17 +2457,17 @@ function animateFlyers(p) {
 /* ================================================================ animation */
 const OBJ_ANIMS = [
   ['Turn', [['spin', 'Spin', 'Turns round and round like a coin on a table.'], ['reverse', 'Reverse Spin', 'Spins the other way.'], ['turntable', 'Turntable', 'A slow product turn, seen slightly from above.'],
-    ['flip', 'Flip', 'Flips head over heels, then rests.'], ['roll', 'Roll', 'Rolls like a wheel.'], ['turnback', 'Turn Back', 'Turns to show its back, pauses, turns home.'], ['follow', 'Follow Pointer', 'Looks at your finger or mouse. In the video it sways gently.']]],
-  ['Float and sway', [['float', 'Float', 'Bobs up and down as if on water.'], ['spinfloat', 'Spin + Float', 'Slow spin while it floats.'], ['sway', 'Gentle Sway', 'Turns a little left and right.'], ['swing', 'Swing', 'Swings like a sign on a hook.'], ['wave', 'Wave', 'Wobbles on two axes.']]],
+    ['flip', 'Flip', 'Flips head over heels, then rests.'], ['roll', 'Roll', 'Rolls like a wheel.'], ['turnback', 'Turn Back', 'Turns to show its back, pauses, turns home.'], ['speedspin', 'Speed Ramp', 'Winds up, spins fast, then glides to a stop.'], ['showcase', 'Showcase', 'Turns to one side, holds, then shows the other side.'], ['tumble', 'Tumble', 'Rolls over in every direction, like in zero gravity.'], ['follow', 'Follow Pointer', 'Looks at your finger or mouse. In the video it sways gently.']]],
+  ['Float and sway', [['float', 'Float', 'Bobs up and down as if on water.'], ['spinfloat', 'Spin + Float', 'Slow spin while it floats.'], ['sway', 'Gentle Sway', 'Turns a little left and right.'], ['swing', 'Swing', 'Swings like a sign on a hook.'], ['wave', 'Wave', 'Wobbles on two axes.'], ['figure8', 'Figure Eight', 'Glides along a lying 8 and leans into the curves.'], ['circle', 'Fly Around', 'Flies in a circle, near and far.']]],
   ['Bounce', [['bounce', 'Bounce', 'Jumps and lands with a squash.'], ['squash', 'Squash', 'Breathes in and out.'], ['jelly', 'Jelly', 'Wobbles like jelly, then settles.']]],
-  ['Beat', [['pulse', 'Pulse on beat', 'Pops on every beat. Set the BPM below.'], ['heartbeat', 'Heartbeat', 'A double beat: ba-dum.'], ['shake', 'Shake bursts', 'Short hard shakes on the beat.']]],
+  ['Beat', [['pulse', 'Pulse on beat', 'Pops on every beat. Set the BPM below.'], ['heartbeat', 'Heartbeat', 'A double beat: ba-dum.'], ['shake', 'Shake bursts', 'Short hard shakes on the beat.'], ['punch', 'Punch', 'Hits toward the camera on the beat and tilts left, then right.'], ['nod', 'Nod', 'Nods its head to the music.']]],
 ];
 const CAM_ANIMS = [['still', 'Still', 'The camera holds its place. Drag on the stage to choose the angle.'], ['orbit', 'Orbit', 'Circles all the way round the object.'], ['slow', 'Slow Orbit', 'Drifts a little to each side.'],
   ['push', 'Push In', 'Moves slowly closer, then resets.'], ['pull', 'Pull Out', 'Starts close and moves back.'], ['drift', 'Drift', 'Floats like a hand-held camera.'], ['dolly', 'Dolly Zoom', 'The famous vertigo effect: the background stretches.'],
   ['tilt', 'Tilt', 'Looks up and down.'], ['crane', 'Crane Up', 'Rises above the object and comes back.']];
 const animName = id => { for (const [, l] of OBJ_ANIMS) for (const a of l) if (a[0] === id) return a; return ['none', 'None', 'The object stands still.']; };
 const camName = id => CAM_ANIMS.find(a => a[0] === id) || CAM_ANIMS[0];
-const BASE_CYC = {spin: 1.5, reverse: 1.5, turntable: 1, flip: 2, roll: 1, turnback: 1, follow: 2, float: 2, spinfloat: 1, sway: 2, swing: 2, wave: 2, bounce: 5, squash: 4, jelly: 2};
+const BASE_CYC = {spin: 1.5, reverse: 1.5, turntable: 1, flip: 2, roll: 1, turnback: 1, follow: 2, float: 2, spinfloat: 1, sway: 2, swing: 2, wave: 2, bounce: 5, squash: 4, jelly: 2, speedspin: 2, showcase: 1, tumble: 1, figure8: 2, circle: 1};
 /* whole cycles per loop when "perfect loop" is on, so the last frame meets the first */
 function cycles(base, coil = false) { const c = base * S.ex.dur / 10 * (coil ? 1 : S.anim.speed); return S.ex.loop ? Math.max(1, Math.round(c)) : c; }
 function beats() { const b = S.anim.bpm * S.ex.dur / 60; return S.ex.loop ? Math.max(1, Math.round(b)) : b; }
@@ -2404,6 +2491,13 @@ function objPose(t, o) {
     case 'bounce': { const h = 4 * u * (1 - u), c = Math.exp(-Math.pow(Math.min(u, 1 - u) / .05, 2)); o.py += (.45 * h - .1) * a; o.sy *= 1 - .2 * a * c; o.sx *= 1 + .12 * a * c; o.sz *= 1 + .12 * a * c; break; }
     case 'squash': { const s = Math.sin(TAU * n * p); o.sy *= 1 + .12 * a * s; o.sx *= 1 - .06 * a * s; o.sz *= 1 - .06 * a * s; break; }
     case 'jelly': { const e = Math.exp(-5 * u) * Math.sin(TAU * 4 * u) * (1 - u); o.sx *= 1 + .16 * a * e; o.sy *= 1 - .16 * a * e; o.rz += .05 * a * e; break; }
+    case 'speedspin': { const e = u < .18 ? -.05 * Math.sin(Math.PI * u / .18) : 0, x = clamp((u - .18) / .72, 0, 1), k5 = x < .3 ? .5 * Math.pow(x / .3, 2.4) : 1 - .5 * Math.pow((1 - x) / .7, 2.8); o.ry += TAU * (2 * k + e + 2 * k5) * 1; break; }
+    case 'showcase': { const h = (a0, b0) => easeIO(clamp((u - a0) / (b0 - a0), 0, 1)); o.ry += .85 * a * (-h(0, .16) + 2 * h(.36, .56) - h(.78, .98)); o.rx += .07 * a * Math.sin(TAU * u); o.rz += .03 * a * Math.sin(TAU * u); break; }
+    case 'tumble': o.ry += TAU * n * p; o.rx += TAU * n * p; o.rz += .25 * a * Math.sin(TAU * n * p); break;
+    case 'figure8': { const w = TAU * n * p; o.px += .3 * a * Math.sin(w); o.py += .12 * a * Math.sin(2 * w); o.ry += .55 * a * Math.cos(w); o.rz -= .1 * a * Math.cos(w); break; }
+    case 'circle': { const w = TAU * n * p; o.px += .42 * a * Math.sin(w); o.pz += .8 * a * (Math.cos(w) - 1); o.py += .07 * a * Math.sin(2 * w); o.ry += .6 * a * Math.sin(w); o.rz -= .09 * a * Math.sin(w); break; }
+    case 'punch': { const B = beats(), ub = fract(B * p), bi = Math.floor(B * p + 1e-6), e = ub < .05 ? ub / .05 : Math.exp(-(ub - .05) * 6) * (1 - sstep(.8, 1, ub)), sd = bi % 2 ? 1 : -1; o.pz += .55 * a * e; o.rz += .07 * a * sd * e; o.ry += .16 * a * sd * e; break; }
+    case 'nod': { const B = beats(), ub = fract(B * p), e = ub < .22 ? easeIO(ub / .22) : 1 - easeIO((ub - .22) / .78); o.rx += .2 * a * e; o.py -= .05 * a * e; o.rz += .035 * a * Math.sin(TAU * Math.max(1, Math.round(B / 4)) * p); break; }
     case 'pulse': case 'heartbeat': case 'shake': {
       const B = beats() / (id === 'shake' ? 2 : 1), ub = fract(B * p), env = x => x < 0 ? 0 : x < .04 ? x / .04 : Math.exp(-(x - .04) * 9);
       if (id === 'pulse') { const s = 1 + .1 * a * env(ub); o.sx *= s; o.sy *= s; o.sz *= s; }
@@ -2505,7 +2599,7 @@ const GRADE_DEF = {
 };
 const _flare = new THREE.Vector3();
 function updatePost(p, c) {
-  const fx = S.fx, L = LOOK_DEF[fx.look] || {}, k = fx.lookAmt, U = FINAL.uniforms, g = fx.grade, green = OVR.green;
+  const fx = S.fx, L = LOOK_DEF[fx.look] || {}, k = fx.lookAmt, U = FINAL.uniforms, g = fx.grade, green = !!BG_KEY;
   const gd = GRADE_DEF[g.preset !== 'none' ? g.preset : (L.grade || 'none')] || GRADE_DEF.none, gk = g.preset !== 'none' ? 1 : k;
   U.uLift.value.set(...gd[0].map(v => v * gk)); U.uGamma.value.set(...gd[1].map(v => lerp(1, v, gk))); U.uGain.value.set(...gd[2].map(v => lerp(1, v, gk)));
   U.uContrast.value = g.contrast + (L.contrast || 0) * k;
@@ -2528,7 +2622,7 @@ function updatePost(p, c) {
   U.uFlare.value = fx.cam.flare * .9;
   if (fx.cam.flare > 0) { _flare.set(-2.5, 2.6, 2).applyAxisAngle(new THREE.Vector3(0, 1, 0), c.az * .5).project(CAM); U.uFlarePos.value.set(_flare.x * .5 + .5, _flare.y * .5 + .5); }
   R.toneMappingExposure = g.exposure;
-  BLOOM.enabled = !green && fx.bloom + (L.bloom || 0) * k > .01;
+  BLOOM.enabled = (!green || BG_KEY === 'black') && fx.bloom + (L.bloom || 0) * k > .01;
   const bl = fx.bloom + (L.bloom || 0) * k; BLOOM.strength = bl * 1.05; BLOOM.radius = .3 + Math.min(.35, bl * .25); BLOOM.threshold = 1.35 - Math.min(.75, Math.max(0, bl - .35) * 1.1);
   BOKEH.enabled = fx.cam.dof > .01;
   if (BOKEH.enabled) { BOKEH.uniforms.focus.value = CAM.position.length(); BOKEH.uniforms.aperture.value = fx.cam.dof * .006; BOKEH.uniforms.maxblur.value = .004 + fx.cam.dof * .012; BOKEH.uniforms.aspect.value = CAM.aspect; }
@@ -2625,6 +2719,18 @@ async function renderTextLogo() {
     const cy = pad + lh * (i + .5);
     x.save(); x.translate(W0 / 2, cy); x.transform(1, 0, -tx.slant, 1, 0, 0);
     const fatW = tx.fat * size * .14, outW = tx.outline * size * .12;
+    /* letters that move on their own are drawn one at a time with a hair-thin gap, so each becomes its own shape (joined scripts stay whole) */
+    if (lettersOn() && !COMPLEX.test(l)) {
+      const G = window.Intl && Intl.Segmenter ? [...new Intl.Segmenter(undefined, {granularity: 'grapheme'}).segment(l)].map(q => q.segment) : [...l]; x.textAlign = 'left'; let pre = '';
+      for (const ch of G) {
+        const gx = -widths[i] / 2 + (pre ? m.measureText(pre + ch).width - m.measureText(ch).width : 0); pre += ch; if (!ch.trim()) continue;
+        x.globalCompositeOperation = 'destination-out'; x.lineWidth = fatW + outW * 2 + size * .034; x.strokeStyle = x.fillStyle = '#000'; x.strokeText(ch, gx, 0); x.fillText(ch, gx, 0); x.globalCompositeOperation = 'source-over';
+        if (outW > 0) { x.lineWidth = fatW + outW * 2; x.strokeStyle = tx.outlineColor; x.strokeText(ch, gx, 0); }
+        if (fatW > 0) { x.lineWidth = fatW; x.strokeStyle = fill; x.strokeText(ch, gx, 0); }
+        x.fillStyle = fill; x.fillText(ch, gx, 0);
+      }
+      x.restore(); return;
+    }
     if (outW > 0) { x.lineWidth = fatW + outW * 2; x.strokeStyle = tx.outlineColor; x.strokeText(l, 0, 0); }
     if (fatW > 0) { x.lineWidth = fatW; x.strokeStyle = fill; x.strokeText(l, 0, 0); }
     x.fillStyle = fill; x.fillText(l, 0, 0); x.restore();
@@ -2664,7 +2770,8 @@ function shell() {
 <div class="l3top">
   <div class="toolseg" role="tablist" aria-label="${esc(T('Tool'))}"><button type="button" data-tool="poster">${esc(T('PSD Poster'))}</button><button type="button" class="on" data-tool="3d">${esc(T('Logo 3D'))}</button></div>
   <div class="l3sp"></div>
-  <button type="button" class="l3btn ghost sm" id="l3Undo" title="${esc(T('Undo'))}">${esc(T('Undo'))}</button>
+  <button type="button" class="l3btn ghost sm l3hist" id="l3Undo" title="${esc(T('Undo'))} (Ctrl/Cmd+Z)" aria-label="${esc(T('Undo'))}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8.5 5L4 9.5 8.5 14M4 9.5h10a5.5 5.5 0 0 1 0 11H9"/></svg><span>${esc(T('Undo'))}</span></button>
+  <button type="button" class="l3btn ghost sm l3hist" id="l3Redo" title="${esc(T('Redo'))} (Ctrl/Cmd+Shift+Z)" aria-label="${esc(T('Redo'))}" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15.5 5L20 9.5 15.5 14M20 9.5H10a5.5 5.5 0 0 0 0 11h5"/></svg><span>${esc(T('Redo'))}</span></button>
   <button type="button" class="l3btn acc" id="l3ExpTop">${esc(T('Export'))}</button>
 </div>
 <div class="l3body">
@@ -2691,9 +2798,10 @@ function shell() {
 <input type="file" id="l3File" accept="image/png,image/webp,image/jpeg,image/gif,image/svg+xml,.png,.jpg,.jpeg,.webp,.svg" hidden>
 <input type="file" id="l3BgFile" accept="image/*" hidden>
 <input type="file" id="l3Model" accept=".glb,.gltf,.obj,.stl,.bin,.png,.jpg,.jpeg,.webp,model/gltf-binary,model/gltf+json" multiple hidden>
+<input type="file" id="l3Proj" accept=".logo3d,.json,application/json" hidden>
 <input type="file" id="l3Style" accept="application/json,.json" hidden>
 <input type="file" id="l3Font" accept=".ttf,.otf,.woff,.woff2,font/*" hidden>`;
-  for (const id of ['Stage', 'Frame', 'Cv', 'Chip', 'Reset', 'Busy', 'Play', 'Scrub', 'Time', 'Scroll', 'Src', 'SrcBox', 'Presets', 'Tabs', 'Pane', 'Toast', 'File', 'BgFile', 'Style', 'Font', 'Undo', 'ExpTop', 'Model']) UI[id[0].toLowerCase() + id.slice(1)] = ROOT.querySelector('#l3' + id);
+  for (const id of ['Stage', 'Frame', 'Cv', 'Chip', 'Reset', 'Busy', 'Play', 'Scrub', 'Time', 'Scroll', 'Src', 'SrcBox', 'Presets', 'Tabs', 'Pane', 'Toast', 'File', 'BgFile', 'Style', 'Font', 'Undo', 'Redo', 'ExpTop', 'Model', 'Proj']) UI[id[0].toLowerCase() + id.slice(1)] = ROOT.querySelector('#l3' + id);
 }
 
 /* ---------------------------------------------------------------- side panel */
@@ -2722,8 +2830,9 @@ function renderSrc() {
     ${H.tg('text.upper', 'ALL CAPS')}
     ${H.note('Tip: the text colours show on the front when Object > Colour is set to Original Color.')}`);
 }
+/* pictures of the looks: looks.jpg, 4 across and 5 down, in the order of PRESETS. Without that file only the names show. */
 function renderPresets() {
-  UI.presets.innerHTML = Object.entries(PRESETS).map(([id, p]) => `<button type="button" class="l3btn sm" data-preset="${id}">${esc(T(p.n))}</button>`).join('') +
+  UI.presets.innerHTML = Object.entries(PRESETS).map(([id, p], i) => `<button type="button" class="l3look" data-preset="${id}"><i style="background-position:${i % 4 / 3 * 100}% ${Math.floor(i / 4) / 4 * 100}%"></i>${esc(T(p.n))}</button>`).join('') +
     `<button type="button" class="l3btn sm" data-preset="random">${esc(T('Randomize'))}</button><button type="button" class="l3btn sm ghost" data-act="saveStyle">${esc(T('Save my style'))}</button><label class="l3btn sm ghost" for="l3Style">${esc(T('Load style'))}</label>${lsGet('l3d.myStyle') ? `<button type="button" class="l3btn sm ghost" data-act="myStyle">${esc(T('My style'))}</button>` : ''}<button type="button" class="l3btn sm ghost" data-act="resetAll">${esc(T('Reset'))}</button>`;
 }
 function renderTabs() { UI.tabs.querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.tab === TAB)); }
@@ -2731,11 +2840,12 @@ function edgeNote() {
   return H.note(S.obj.edge === 'auto' ? (LOGO.soft ? 'A glow or shadow was found around the logo. It is left out of the 3D shape so the letters stay apart.' : 'No glow or shadow found: the whole cut-out becomes 3D.') : S.obj.edge === 'solid' ? 'Only the solid part of the logo becomes 3D. Soft glow, shadows and faint edges are left out.' : 'Everything that is at least half visible becomes 3D, glow and shadow included.');
 }
 function renderPane() {
-  renderTabs();
+  renderTabs(); if (SCENE && keyId() !== BG_KEY) updateBackground();
   const f = PANES[TAB]; UI.pane.innerHTML = f ? f() : '';
   if (TAB === 'material') matThumbs();
   if (TAB === 'texture') { const todo = PATS.map(p => p[0]).filter(id => id !== 'none' && !PAT_CACHE[id]); const step = () => { const id = todo.shift(); if (!id) return; makePattern(id); const el = UI.pane.querySelector(`[data-pat="${id}"]`); if (el) el.style.backgroundImage = `url(${PAT_CACHE[id].thumb})`; setTimeout(step, 16); }; setTimeout(step, 30); }
   if (TAB === 'animation' && S.anim.sub === 'custom') drawKeys();
+  onChange.lt = lettersOn();
   if (TAB === 'export') updExportUI();
 }
 const segSummary = i => { const p = SEG.parts[i], it = S.parts.items[p.key] || {}; const st = (SEG_STYLES.find(x => x[0] === it.style) || SEG_STYLES[0])[1], an = (SEG_ANIMS.find(x => x[0] === it.anim) || SEG_ANIMS[0])[1]; return `${T(st)} · ${T(an)}`; };
@@ -2790,8 +2900,8 @@ const PANES = {
     let extra = '';
     if (b.type === 'color') extra = `<div class="l3row">${H.col('bg.color')}</div>`;
     if (b.type === 'gradient') extra = H.seg('bg.gType', [['radial', 'Radial'], ['linear', 'Linear']]) + `<div class="l3row">${H.col('bg.g1')}${H.col('bg.g2')}</div>`;
-    if (b.type === 'image') extra = `<label class="l3btn wide" for="l3BgFile">${esc(T(BG_IMG ? 'Change image' : 'Choose image'))}</label>` + H.note('The image fills the frame. It is not saved between visits.');
-    if (b.type === 'transparent') extra = H.note('Export a transparent WebM (Export tab) to keep the see-through background. MP4 has no transparency, so it gets black.');
+    if (b.type === 'image') extra = `<label class="l3btn wide" for="l3BgFile">${esc(T(BG_IMG ? 'Change image' : 'Choose image'))}</label>` + H.note('The image fills the frame. It is not saved between visits, but a project file keeps it (Export tab).');
+    if (b.type === 'transparent') extra = H.note('To keep the see-through background, choose Transparent or Green screen in the Export tab. A normal MP4 has no transparency, so it gets black.');
     return (S.led.id !== 'none' ? H.note('The LED Visual set is on, so it replaces this background (except Transparent).', 'ok') : '') + H.card('Type', H.seg('bg.type', [['transparent', 'Transparent'], ['color', 'Colour'], ['gradient', 'Gradient'], ['image', 'Image']]) + extra) +
       H.card('Floor', H.tg('bg.shadow', 'Shadow') + (b.shadow ? H.sl('bg.shadowAmt', 'Shadow strength', 0, 1, .01, 'pct') : '') +
         H.tg('bg.reflect', 'Mirror floor (reflection)') + (b.reflect ? H.sl('bg.reflectAmt', 'Reflection', 0, 1, .01, 'pct') + H.sl('bg.reflectBlur', 'Reflection blur', 0, 1, .01, 'pct') : ''));
@@ -2808,11 +2918,19 @@ const PANES = {
   animation() {
     const a = S.anim, on = animName(a.obj), cn = camName(a.cam), nk = Object.values(a.custom.tracks).reduce((s, l) => s + l.length, 0);
     let h = H.seg('anim.sub', [['object', 'Object', on[1]], ['camera', 'Camera', cn[1]], ['custom', 'Make Your Own', a.custom.on ? nk + ' ' + T('keys') : 'By hand']]);
+    const L = a.letters, ln = letterName(L.id); h = h.replace('<button type="button" data-pick="anim.sub" data-v="camera"', `<button type="button" data-pick="anim.sub" data-v="letters" class="${a.sub === 'letters' ? 'on' : ''}">${esc(T('Letters'))}<small>${esc(T(ln[1]))}</small></button>$&`);
     if (a.sub === 'object') {
       h += H.card('Object motion', H.desc(on[1], on[2]) + `<div class="l3chips"><button type="button" data-pick="anim.obj" data-v="none" class="${a.obj === 'none' ? 'on' : ''}">${esc(T('None'))}</button></div>` +
         OBJ_ANIMS.map(([g, l]) => H.sub(g) + H.chips('anim.obj', l)).join(''));
-      h += H.card('Speed', H.sl('anim.speed', 'Speed', .25, 3, .05, 'x') + H.sl('anim.amt', 'Intensity', 0, 2, .05, 'pct') + (['pulse', 'heartbeat', 'shake'].includes(a.obj) ? H.sl('anim.bpm', 'Beat', 60, 180, 1, 'bpm') : '') +
+      h += H.card('Speed', H.sl('anim.speed', 'Speed', .25, 3, .05, 'x') + H.sl('anim.amt', 'Intensity', 0, 2, .05, 'pct') + (['pulse', 'heartbeat', 'shake', 'punch', 'nod'].includes(a.obj) ? H.sl('anim.bpm', 'Beat', 60, 180, 1, 'bpm') : '') +
         H.note(S.ex.loop ? 'Perfect loop is on: the speed snaps to whole turns so the end meets the start.' : 'Perfect loop is off (Export tab): motion may jump when the video repeats.'));
+    } else if (a.sub === 'letters') {
+      const nl = SEGS.filter(q => q.u.gn).length, bt = ['beat', 'bars', 'glitch'].includes(L.id);
+      h += H.card('Letters move one by one', H.desc(ln[1], ln[2]) + `<div class="l3chips"><button type="button" data-pick="anim.letters.id" data-v="none" class="${L.id === 'none' ? 'on' : ''}">${esc(T('None'))}</button></div>` + LETTER_ANIMS.map(([g, l]) => H.sub(g) + H.chips('anim.letters.id', l)).join(''));
+      if (L.id !== 'none') h += H.card('Timing', (bt ? H.sl('anim.bpm', 'Beat', 60, 180, 1, 'bpm') : H.sl('anim.letters.speed', 'Speed', .25, 3, .05, 'x') + H.sl('anim.letters.gap', 'Delay between letters', 0, 1, .01, 'pct')) + H.sl('anim.letters.amt', 'Intensity', 0, 2, .05, 'pct') +
+        (['bars', 'glitch'].includes(L.id) ? '' : H.sub('Order') + H.chips('anim.letters.order', [['ltr', 'Left to right'], ['rtl', 'Right to left'], ['mid', 'From the middle'], ['random', 'Random']])) +
+        H.note('This works together with the Object motion. For the clearest effect set Object to None or Gentle Sway.'));
+      h += H.note(L.id !== 'none' && nl < 2 ? 'Only one piece was found, so there are no separate letters to move. Typed text always works.' : 'Works best with typed text. In a picture, letters that touch are cut apart where they join.');
     } else if (a.sub === 'camera') {
       h += H.card('Camera motion', H.desc(cn[1], cn[2]) + H.chips('anim.cam', CAM_ANIMS)) + H.card('Speed', H.sl('anim.camSpeed', 'Speed', .25, 3, .05, 'x') + H.note('Drag on the stage to set the starting angle. Pinch or scroll to zoom.'));
     } else {
@@ -2829,7 +2947,7 @@ const PANES = {
   effect() {
     const fx = S.fx, act = (base, list, extra = '') => { const on = list.filter(([v]) => getP(S, base + '.' + v) > 0); return on.map(([v, l]) => H.sl(base + '.' + v, l, .05, 1, .01, 'pct')).join('') + extra; };
     return H.card('One-click looks', H.chips('fx.look', LOOKS) + (fx.look !== 'clean' ? H.sl('fx.lookAmt', 'Look strength', 0, 1, .01, 'pct') : '')) +
-      H.card('Coils and aura', H.togs('fx.coils', COIL_LIST) + act('fx.coils', COIL_LIST) + H.note('You can choose more than one. They wrap the object and follow its animation.')) +
+      H.card('Coils and aura', AURA_GROUPS.map(([g, l]) => H.sub(g) + H.togs('fx.coils', l)).join('') + (act('fx.coils', COIL_LIST) ? H.sub('Size') + act('fx.coils', COIL_LIST) + H.sub('Brightness and glow') + H.sl('fx.auraBright', 'Brightness', .3, 2.5, .05, 'pct') + H.sl('fx.auraShine', 'Glow', 0, 1.5, .01, 'pct') + H.sub('Material') + H.chips('fx.auraMetal', AURA_METALS) + `<div style="margin-top:12px">${H.tg('fx.auraOwn', 'Choose the glow colour')}${fx.auraOwn ? `<div class="l3row">${H.col('fx.auraGlow')}</div>` : ''}</div>` : '') + H.note('You can choose more than one. They wrap or frame the logo and follow its animation. Bloom, looks, lighting and exposure work on them too, the same as on the logo. In the Blender export, wraps and lightning hold still and flames are left out.')) +
       H.card('Particles and weather', H.togs('fx.parts', PART_LIST) + act('fx.parts', PART_LIST)) +
       H.card('Flying objects', H.togs('fx.fly', FLY_LIST) + act('fx.fly', FLY_LIST) + H.sl('fx.flySize', 'Size effect', .3, 2.5, .05, 'pct')) +
       H.card('Lighting', H.chips('fx.light', LIGHTS) + H.sl('fx.lightAmt', 'Light intensity', .2, 2, .01, 'pct')) +
@@ -2840,7 +2958,7 @@ const PANES = {
   },
   export() {
     const e = S.ex, custom = e.size === 'custom';
-    return H.card('Format', H.seg('ex.format', [['mp4', 'MP4 video'], ['webm', 'Transparent', 'WebM'], ['green', 'Green screen', 'MP4']]) + `<p class="l3note" id="l3Cap"></p>`) +
+    return H.card('Format', H.seg('ex.format', [['mp4', 'Video', 'MP4'], ['green', 'Green screen', 'MP4'], ['webm', 'Transparent', 'WebM'], ['png', 'Transparent', 'PNG frames']]) + (e.format === 'green' ? H.sub('Colour to remove later') + H.chips('ex.key', [['green', 'Green'], ['blue', 'Blue'], ['black', 'Black, keeps the glow']]) : '') + `<p class="l3note" id="l3Cap"></p>`) +
       H.card('Video size', H.chips('ex.size', SIZES) + H.sub('LED screens') + H.chips('ex.size', LED_SIZES.filter(x => x[0] !== '1920x1080')) + (custom ? `<div class="l3row" style="margin-top:10px"><input class="l3num" type="number" min="128" max="3840" step="2" data-set="ex.w" value="${e.w}" aria-label="${esc(T('Width'))}"> × <input class="l3num" type="number" min="128" max="3840" step="2" data-set="ex.h" value="${e.h}" aria-label="${esc(T('Height'))}"> px</div>` : '')) +
       H.card('Render quality', H.seg('ex.render', [['standard', 'Standard', 'fast'], ['high', 'High', 'smooth edges'], ['ultra', 'Ultra', 'slow, best']]) +
         H.note({standard: 'One sample per pixel, light motion blur. Quick.', high: 'Renders 1.5× larger and filters down, 6-sample motion blur, sharper reflections.', ultra: 'Renders 2× larger, 10-sample motion blur and full-quality reflections, like an offline render. Slow on phones.'}[e.render]) +
@@ -2851,7 +2969,9 @@ const PANES = {
         <div class="l3row"><button type="button" class="l3btn sm" data-act="png">${esc(T('Save PNG still'))}</button><button type="button" class="l3btn sm" data-act="loopCheck">${esc(T('Check loop'))}</button><button type="button" class="l3btn sm ghost" id="l3Cancel" hidden>${esc(T('Cancel'))}</button></div>
         <div class="l3out" id="l3Out"></div>`) +
       H.card('Blender', `<p class="l3note">${esc(T('Open your 3D logo in Blender: logo.glb (every part its own object, with materials, the camera and the animation), studio.hdr (the same studio reflections) and setup_blender.py, which sets up lights, floor, glow and render settings for you.'))}</p>
-        <button type="button" class="l3btn" data-act="blender">${esc(T('Export for Blender (.glb + script)'))}</button>`);
+        <button type="button" class="l3btn" data-act="blender">${esc(T('Export for Blender (.glb + script)'))}</button>`) +
+      H.card('Project', `<p class="l3note">${esc(T('Save everything in one file: your logo, parts, 3D models and all settings. Open it later, or on another computer or phone, and keep editing.'))}</p>
+        <div class="l3row"><button type="button" class="l3btn sm" data-act="saveProj">${esc(T('Save project'))}</button><label class="l3btn sm" for="l3Proj">${esc(T('Open project'))}</label></div>`);
   },
 };
 
@@ -2935,6 +3055,7 @@ async function runJobs() {
 function renderSrcThumb() { const im = UI.srcBox && UI.srcBox.querySelector('.l3file img'); if (im) im.src = LOGO.thumb; const nm = UI.srcBox && UI.srcBox.querySelector('.l3file .nm'); if (nm) nm.innerHTML = esc(LOGO.name) + (LOGO.vector && !S.text.on ? ' <span class="l3vec">SVG</span>' : ''); }
 function onChange(path) {
   const top = path.split('.')[0];
+  if (Object.keys(AURA).length && /^(mat\.|obj\.(color|side|two))/.test(path)) schedule('coils', 120);   /* they can share the logo's colours and material */
   if (path === 'obj.depth' || path === 'obj.smooth' || path === 'obj.shape' || path === 'obj.two') { schedule('geo', 90); schedule('mat', 60); }
   else if (path === 'obj.side' || path === 'obj.glow') schedule('mat', 60);
   else if (top === 'parts') { if (path === 'parts.split') schedule('detect', 250); else if (/\.(x|y|z|rx|ry|rz|s|sx|sy|sz|hide)$/.test(path)) schedule('frame', 250); else if (!/\.(anim|amt|speed|offset|stagger)$/.test(path)) schedule('geo', 90); }
@@ -2945,15 +3066,21 @@ function onChange(path) {
   }
   else if (path === 'obj.removeBg' || path === 'obj.sens' || path === 'obj.edge') { schedule('cut', 200); }
   else if (path.startsWith('obj.color') || path === 'obj.colorMode' || path === 'obj.detail' || top === 'mat' || top === 'tex') { schedule('mat', 60); if (path === 'obj.detail' && (S.obj.shape === 'round' || Object.values(S.parts.items).some(i => i.style === 'round'))) schedule('geo', 150); }
+  else if (path === 'anim.letters.id') { const on = lettersOn(); if (on !== onChange.lt) { if (S.text.on) schedule('text', 0); else schedule('geo', 0); schedule('mat', 0); } onChange.lt = on; }
   else if (top === 'bg') schedule('bg', 30);
   else if (path === 'fx.light' || path === 'fx.lightAmt') schedule('light', 0);
-  else if (path.startsWith('fx.coils')) schedule('coils', 90);
+  else if (path.startsWith('fx.coils') || path.startsWith('fx.aura')) schedule('coils', 90);
   else if (path.startsWith('fx.parts')) schedule('parts', 90);
   else if (path.startsWith('fx.fly.')) schedule('fly', 90);
   else if (path === 'fx.fog') schedule('bg', 30);
   else if (top === 'text') schedule('text', 220);
   else if (path === 'ex.size' || path === 'ex.w' || path === 'ex.h') { if (S.ex.size !== 'custom') { const [w, h] = S.ex.size.split('x').map(Number); S.ex.w = w; S.ex.h = h; } schedule('size', 30); }
-  else if (path === 'ex.format') { if (S.ex.format === 'webm' && S.bg.type !== 'transparent') { S.bg.type = 'transparent'; schedule('bg', 0); toast(T('Background set to Transparent for the transparent video.')); } }
+  else if (path === 'ex.format' || path === 'ex.key') {
+    const see = S.ex.format === 'webm' || S.ex.format === 'png';
+    if (see && S.bg.type !== 'transparent') { onChange.bg = S.bg.type; S.bg.type = 'transparent'; toast(T('Background set to Transparent.')); }
+    else if (!see && S.bg.type === 'transparent' && onChange.bg) { S.bg.type = onChange.bg; onChange.bg = ''; }
+    schedule('bg', 0);
+  }
   else if (path === 'ex.dur') tNow = Math.min(tNow, S.ex.dur - .001);
   else if (top === 'led') {
     if (path === 'led.id' && S.led.id !== 'none') { const c = LED_COLS[S.led.id]; S.led.c1 = c[0]; S.led.c2 = c[1]; S.fx.light = LED_LIGHT[S.led.id]; S.bg.reflect = false; schedule('bg', 0); }
@@ -2965,25 +3092,29 @@ function onChange(path) {
   DIRTY = true; saveLater();
 }
 /* undo: snapshots taken before each committed change */
-const HIST = []; let histT = 0;
-function snap() { const s = JSON.stringify(S); if (HIST[HIST.length - 1] !== s) { HIST.push(s); if (HIST.length > 60) HIST.shift(); } }
+const HIST = [], REDO = []; let histT = 0;
+function snap() { const s = JSON.stringify(S); if (HIST[HIST.length - 1] !== s) { HIST.push(s); REDO.length = 0; if (HIST.length > 60) HIST.shift(); updHist(); } }
 function snapLater() { clearTimeout(histT); histT = setTimeout(snap, 400); }
+function updHist() { UI.redo.disabled = !REDO.length; }
+function goTo(state, msg) { const before = S; S = merge(deep(DEF), JSON.parse(state)); applyAll(before); clearTimeout(histT); HIST[HIST.length - 1] = JSON.stringify(S); updHist(); toast(T(msg)); }
 function undo() {
-  clearTimeout(histT); snap();
-  const cur = JSON.stringify(S); while (HIST.length && HIST[HIST.length - 1] === cur) HIST.pop();
-  const prev = HIST[HIST.length - 1]; if (!prev) { toast(T('Nothing to undo')); return; }
-  const before = S; S = merge(deep(DEF), JSON.parse(prev)); applyAll(before); toast(T('Undone'));
+  clearTimeout(histT); snap(); if (HIST.length < 2) { toast(T('Nothing to undo')); return; }
+  REDO.push(HIST.pop()); goTo(HIST[HIST.length - 1], 'Undone');
+}
+function redo() {
+  clearTimeout(histT); snap(); if (!REDO.length) { toast(T('Nothing to redo')); return; }
+  const n = REDO.pop(); HIST.push(n); goTo(n, 'Redone');
 }
 let saveT = 0;
 function saveLater() { clearTimeout(saveT); saveT = setTimeout(() => { const s = deep(S); lsSet('l3d.v1.state', JSON.stringify(s)); }, 400); }
 /* full refresh after a preset, undo or load; only re-trace the logo when the cut-out or text changed */
 function applyAll(before) {
-  const textChanged = !before || JSON.stringify(before.text) !== JSON.stringify(S.text);
+  const textChanged = !before || JSON.stringify(before.text) !== JSON.stringify(S.text) || (before.anim && before.anim.letters && before.anim.letters.id !== 'none') !== lettersOn();
   const cutChanged = !before || before.obj.removeBg !== S.obj.removeBg || before.obj.sens !== S.obj.sens || before.obj.edge !== S.obj.edge;
   if (S.text.on && textChanged) JOBS.add('text'); else if (cutChanged || (before && before.text.on !== S.text.on)) JOBS.add('cut');
   ['geo', 'mat', 'models', 'led', 'bg', 'coils', 'parts', 'fly', 'light', 'size'].forEach(j => JOBS.add(j));
   if (before && !S.text.on && before.text.on && LOGO.imageSrc) { LOGO.src = LOGO.imageSrc; LOGO.name = LOGO.imageName; JOBS.add('cut'); }
-  clearTimeout(jobT); runJobs(); renderSrc(); renderPresets(); renderPane(); saveLater();
+  clearTimeout(jobT); const done = runJobs(); renderSrc(); renderPresets(); renderPane(); snapLater(); saveLater(); return done;
 }
 
 /* ---------------------------------------------------------------- presets */
@@ -3091,6 +3222,63 @@ export async function loadCanvas(c, name) {
   try { await useImage(c, name || 'layer'); toast(T('Layer loaded from the PSD tool')); } catch (e) { toast(e.message || T('Could not use that layer.'), 5000); }
 }
 
+/* ---------------------------------------------------------------- project files: logo, parts, models, own font, background and settings in one file */
+const b64 = blob => new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(String(r.result)); r.onerror = () => rej(r.error); r.readAsDataURL(blob); });
+async function unb64(url, name) { if (!/^data:/.test(url)) throw new Error(T('The file is damaged.')); return new File([await (await fetch(url)).blob()], String(name || 'file')); }
+async function setBgImage(f) {
+  const c = unToneCanvas(toCanvas(await createImageBitmap(f), 2048)); if (BG_IMG) BG_IMG.dispose();
+  BG_IMG = new THREE.CanvasTexture(c); BG_IMG.colorSpace = THREE.SRGBColorSpace; BG_FILE = f;
+}
+/* settings from a file somebody else may have made: plain values only, no markup outside the text and names */
+function cleanSettings(v, k) {
+  if (Array.isArray(v)) return v.map(x => cleanSettings(x, k));
+  if (v && typeof v === 'object') { const o = {}; for (const [n, x] of Object.entries(v)) if (/^[\w-]{1,60}$/.test(n) && !/^(__proto__|constructor|prototype)$/.test(n)) o[n] = cleanSettings(x, n); return o; }
+  return typeof v === 'string' && k !== 'value' && k !== 'name' ? v.replace(/[<>"'&`]/g, '') : v;
+}
+async function saveProject() {
+  busy(T('Saving project…'));
+  try {
+    const st = await IDB.get('logo'), src = LOGO.imageSrc; let logo = null, bg = null, font = null;
+    if (st && st.blob && st.name === LOGO.imageName) logo = {name: st.name, data: await b64(st.blob)};
+    else if (src) logo = {name: LOGO.imageName || 'logo.png', data: toCanvas(src, 4096).toDataURL('image/png')};
+    if (S.bg.type === 'image' && BG_FILE) bg = {name: BG_FILE.name, data: await b64(BG_FILE)};
+    const uf = ((await IDB.get('fonts')) || []).find(f => f.id === S.text.font); if (uf) font = {id: uf.id, label: uf.label, data: await b64(new Blob([uf.buf]))};
+    const pt = SEG.user, parts = pt ? {...pt, lab: await b64(new Blob([pt.lab])), type: pt.lab.constructor.name} : null, models = [];
+    for (const r of MODEL_RECS) if (S.models[r.id]) models.push({id: r.id, name: r.name, files: await Promise.all(r.files.map(async f => ({name: f.name, data: await b64(f.blob)})))});
+    download(new Blob([JSON.stringify({app: 'logo3d', v: 1, settings: S, logo, parts, models, font, bg})], {type: 'application/json'}), cleanName(LOGO.name) + '.logo3d');
+    toast(T('Project saved as a file'));
+  } catch (e) { console.error(e); toast(T('Could not save the project.') + ' ' + (e.message || ''), 5000); }
+  busy('');
+}
+async function openProject(file) {
+  let j = null; try { j = JSON.parse(await file.text()); } catch (e) { /* not JSON */ }
+  if (!j || j.app !== 'logo3d' || !j.settings || !j.settings.obj) { toast(T('That file is not a Logo 3D project.'), 4500); return; }
+  if (HIST.length > 1 && !confirm(T('Open this project? It replaces the logo and settings you have open now.'))) return;
+  busy(T('Opening project…'));
+  try {
+    /* read everything first, so a damaged file leaves the open work alone */
+    const set = cleanSettings(j.settings), recs = [];
+    const lf = j.logo ? await unb64(j.logo.data, j.logo.name) : null, img = lf ? await decodeLogo(lf, lf.name) : null;
+    for (const r of j.models || []) if (/^[\w-]{1,60}$/.test(r.id)) recs.push({id: r.id, name: String(r.name), files: await Promise.all(r.files.map(async f => ({name: String(f.name), blob: await unb64(f.data, f.name)})))});
+    let user = null;
+    if (j.parts) { const A = {Uint8Array, Int8Array, Int16Array, Uint16Array, Int32Array}[j.parts.type]; if (A) user = {...cleanSettings({...j.parts, lab: 0}), lab: new A(await (await unb64(j.parts.lab)).arrayBuffer())}; }
+    if (j.font && /^user-[\w-]{1,40}$/.test(j.font.id) && !FONTS.some(f => f[0] === j.font.id)) {
+      const buf = await (await unb64(j.font.data)).arrayBuffer(), ff = new FontFace(fam(j.font.id), buf), label = String(j.font.label).slice(0, 18); await ff.load(); document.fonts.add(ff);
+      FONTS.push([j.font.id, label, 'Yours', null]); FONT_LOADED[j.font.id] = Promise.resolve();
+      const saved = (await IDB.get('fonts')) || []; saved.push({id: j.font.id, label, buf}); await IDB.set('fonts', saved);
+    }
+    if (j.bg) await setBgImage(await unb64(j.bg.data, j.bg.name));
+    if (img) { await useImage(img, lf.name); await IDB.set('logo', {blob: lf, name: lf.name}); }
+    MSEL = ''; SEG.sel = -1; syncGizmo();
+    for (const u of MSEGS.splice(0)) u.base.removeFromParent();
+    MODEL_RECS.length = 0; await IDB.set('models', recs);
+    S = merge(deep(DEF), set); SEG.user = user; await IDB.set('parts', user);
+    await applyAll({...deep(DEF), text: {}}); await restoreModels();
+    HIST.length = REDO.length = 0; clearTimeout(histT); snap(); updHist(); saveLater(); hideTips(); toast(T('Project opened'));
+  } catch (e) { console.error(e); toast(T('Could not open this project. The file may be damaged.'), 5000); }
+  busy('');
+}
+
 /* ---------------------------------------------------------------- tips */
 function showTips() {
   if (lsGet('l3d.tips') === '1') return;
@@ -3130,7 +3318,7 @@ function loop(now) {
     if (avgDt > 1 / 32 && Q > .5) { Q = Math.max(.5, Q - .15); layout(); }
     else if (avgDt < 1 / 55 && Q < 1) { Q = Math.min(1, Q + .1); layout(); }
   }
-  UI.scrub.value = Math.round(tNow / S.ex.dur * 1000);
+  UI.scrub.value = Math.round(tNow / S.ex.dur * 1000); UI.scrub.style.setProperty('--p', (tNow / S.ex.dur * 100).toFixed(1) + '%');
   UI.time.textContent = `${tNow.toFixed(1)} / ${S.ex.dur.toFixed(0)} s`;
   if (TAB === 'animation' && S.anim.sub === 'custom') movePlayheads();
 }
@@ -3150,6 +3338,7 @@ async function caps() {
     try { c.mp4 = !!window.Mp4Muxer && (await VideoEncoder.isConfigSupported({codec: 'avc1.640028', width: 1080, height: 1080, bitrate: 8e6, framerate: 30})).supported; } catch (e) { }
     try { c.webm = !!window.WebMMuxer && (await VideoEncoder.isConfigSupported({codec: 'vp09.00.41.08', width: 1080, height: 1080, bitrate: 8e6, framerate: 30})).supported; } catch (e) { }
   }
+  c.alpha = !!(await alphaCodec());
   if (window.MediaRecorder && HTMLCanvasElement.prototype.captureStream) { c.recMime = ['video/webm;codecs=vp9', 'video/webm;codecs=vp8', 'video/webm'].find(m => { try { return MediaRecorder.isTypeSupported(m); } catch (e) { return false; } }) || ''; c.rec = !!c.recMime; }
   c.ok = c.secure && (c.mp4 || c.webm || c.rec);
   c.msg = !c.secure ? T('Video export needs https:// or http://localhost. Open the page from a web server, not as a file.') :
@@ -3185,25 +3374,27 @@ async function updExportUI() {
   const c = await caps(), el = ROOT.querySelector('#l3Cap');
   if (el) {
     let m = c.msg, cls = c.mp4 ? 'ok' : c.ok ? 'warn' : 'warn';
-    if (S.ex.format === 'webm') { m = c.rec ? T('Transparent WebM keeps the see-through background. Works in Chrome, Edge and Firefox; it records in real time, so it takes about as long as the video.') : T('This browser cannot record WebM. Use Chrome or Edge for transparent video.'); cls = c.rec ? 'ok' : 'warn'; }
-    if (S.ex.format === 'green') m = T('MP4 on a pure green background (#00B140) with glow, fog and vignette off, ready to key out in CapCut, Premiere or After Effects.');
+    const noA = T('This browser cannot make a transparent WebM. Choose PNG frames or Green screen instead, or open this page in Chrome or Edge on a computer.');
+    if (S.ex.format === 'webm') { m = c.alpha ? T('See-through background, glow included. Works on websites in Chrome, Edge and Firefox, and in OBS. Premiere needs a WebM plug-in. CapCut, QuickTime, iPhone and Safari do not show transparency in WebM: use Green screen or PNG frames there.') : noA; cls = c.alpha ? 'ok' : 'warn'; }
+    if (S.ex.format === 'png') { m = T('Every frame as a see-through PNG picture, in one ZIP. The best quality for After Effects, Premiere, Final Cut, Resolve and Blender: import them as an image sequence. The file is large, so keep the video short.'); cls = 'ok'; }
+    if (S.ex.format === 'green') { m = S.ex.key === 'black' ? T('MP4 on pure black with the glow kept. In CapCut or any editor put it above your video and set the blend mode to Screen. Dark parts of the logo become see-through.') : T('MP4 on one flat colour, ready for Chroma key in CapCut, Premiere or After Effects. Glow, fog and vignette are off for a clean edge. Choose Blue if your logo is green.'); cls = c.ok ? 'ok' : 'warn'; }
     el.textContent = m; el.className = 'l3note ' + cls;
   }
-  const go = ROOT.querySelector('#l3Go'); if (go) go.disabled = EXP.busy || !c.ok;
+  const go = ROOT.querySelector('#l3Go'); if (go) go.disabled = EXP.busy || (S.ex.format === 'png' ? false : S.ex.format === 'webm' ? !c.alpha : !c.ok);
   const cn = ROOT.querySelector('#l3Cancel'); if (cn) cn.hidden = !EXP.busy;
   UI.expTop.disabled = EXP.busy;
   const o = ROOT.querySelector('#l3Out');
   if (o && EXP.url && !EXP.busy && !o.dataset.shown) {
     o.dataset.shown = 1;
-    o.innerHTML = `<video src="${EXP.url}" controls loop muted playsinline autoplay></video><div class="l3row"><button type="button" class="l3btn acc" data-act="dl">${esc(T('Download'))}</button>${navigator.canShare ? `<button type="button" class="l3btn" data-act="share">${esc(T('Share'))}</button>` : ''}<span class="l3note">${esc(EXP.file)} · ${(EXP.blob.size / 1048576).toFixed(1)} MB</span></div>${H.note('On a phone, use Share to save the video to Photos.')}`;
+    o.innerHTML = `${/zip$/.test(EXP.file) ? '' : `<video src="${EXP.url}" controls loop muted playsinline autoplay></video>`}<div class="l3row"><button type="button" class="l3btn acc" data-act="dl">${esc(T('Download'))}</button>${navigator.canShare ? `<button type="button" class="l3btn" data-act="share">${esc(T('Share'))}</button>` : ''}<span class="l3note">${esc(EXP.file)} · ${(EXP.blob.size / 1048576).toFixed(1)} MB</span></div>${H.note('On a phone, use Share to save the video to Photos.')}`;
   }
 }
 async function doExport() {
   if (EXP.busy || !LOGO_MESH) return;
-  const c = await caps(); if (!c.ok) { toast(c.msg, 6000); return; }
+  const c = await caps(); if (!c.ok && S.ex.format !== 'png') { toast(c.msg, 6000); return; }
   if (TAB !== 'export') { TAB = 'export'; renderPane(); }
   const fmt = S.ex.format, W = Math.max(128, S.ex.w & ~1), Hh = Math.max(128, S.ex.h & ~1), fps = +S.ex.fps, N = Math.round(S.ex.dur * fps);
-  if (fmt === 'webm' && !c.rec) { toast(T('This browser cannot record WebM. Use Chrome or Edge for transparent video.'), 5000); return; }
+  if (fmt === 'webm' && !c.alpha) { toast(T('This browser cannot make a transparent WebM. Choose PNG frames or Green screen instead.'), 6000); return; }
   EXP.busy = true; EXP.cancel = false; if (EXP.url) URL.revokeObjectURL(EXP.url); EXP.url = ''; EXP.blob = null;
   const o = ROOT.querySelector('#l3Out'); if (o) { o.innerHTML = ''; delete o.dataset.shown; }
   updExportUI();
@@ -3212,12 +3403,21 @@ async function doExport() {
   const ss = exportSS(W, Hh), sub = S.fx.cam.mblur > .02 ? RQ[S.ex.render].sub : 1;
   const bitrate = Math.round(W * Hh * fps * ({low: .05, medium: .09, high: .15, max: .26}[S.ex.quality] || .15));
   if (fmt === 'green') { OVR.green = true; updateBackground(); }
-  if (fmt !== 'webm') OVR.opaque = true;
+  const see = fmt === 'webm' || fmt === 'png', bg0 = S.bg.type; if (!see) OVR.opaque = true; else if (bg0 !== 'transparent') { S.bg.type = 'transparent'; updateBackground(); }
   setRenderSize(W, Hh, ss); if (S.bg.type === 'image') fitBgImage();
   busy(T('Rendering…'));
   let blob = null, ext = 'mp4'; const t0 = performance.now();
   try {
-    if (fmt === 'webm') { blob = await recordAlpha(W, Hh, fps, N, sub, bitrate, c.recMime); ext = 'webm'; }
+    const say = (i, what) => { const s = (performance.now() - t0) / 1000; prog((i + 1) / N, `${T('Rendering frame')} ${i + 1} / ${N} · ${what} · ${T('about')} ${Math.ceil(s / (i + 1) * (N - i - 1))} s ${T('left')}`); busy(`${T('Rendering')} ${Math.round((i + 1) / N * 100)}%`); };
+    if (fmt === 'webm') { ext = 'webm'; blob = await encodeAlpha({W, H: Hh, fps, N, bitrate, draw: i => { renderFrame(i / fps, sub, fps); return R.domElement; }, step: i => { say(i, 'WebM'); return EXP.cancel; }}); }
+    else if (fmt === 'png') {
+      ext = 'zip'; const files = [], cv = canvas(W, Hh), x = cv.getContext('2d'), nm = cleanName(LOGO.name);
+      for (let i = 0; i < N && !EXP.cancel; i++) {
+        renderFrame(i / fps, sub, fps); x.clearRect(0, 0, W, Hh); x.drawImage(R.domElement, 0, 0);
+        files.push({name: `${nm}-${String(i + 1).padStart(4, '0')}.png`, data: new Uint8Array(await (await new Promise(r => cv.toBlob(r, 'image/png'))).arrayBuffer()), store: true}); say(i, 'PNG'); await sleep(0);
+      }
+      if (!EXP.cancel) blob = await makeZip(files);
+    }
     else {
       const enc = await makeEncoder(W, Hh, fps, bitrate, 'mp4');
       if (enc) {
@@ -3240,11 +3440,12 @@ async function doExport() {
       } else { blob = await recordAlpha(W, Hh, fps, N, sub, bitrate, c.recMime); ext = 'webm'; }
     }
   } catch (e) { console.error(e); toast(T('Export failed:') + ' ' + (e.message || e), 7000); prog(0, T('Export failed. Try a smaller size or the Standard quality.')); }
+  if (S.bg.type !== bg0) S.bg.type = bg0;
   OVR.green = false; OVR.opaque = false; EXPORTING = false; EXP.busy = false; busy('');
   updateBackground(); layout();
   if (blob && !EXP.cancel) {
     EXP.blob = blob; EXP.url = URL.createObjectURL(blob);
-    EXP.file = `${cleanName(LOGO.name)}-logo3d-${W}x${Hh}${fmt === 'green' ? '-green' : ''}${fmt === 'webm' ? '-alpha' : ''}.${ext}`;
+    EXP.file = `${cleanName(LOGO.name)}-logo3d-${W}x${Hh}${fmt === 'green' ? '-' + (S.ex.key || 'green') : ''}${fmt === 'webm' ? '-alpha' : ''}${fmt === 'png' ? '-frames' : ''}.${ext}`;
     prog(1, `${T('Done in')} ${((performance.now() - t0) / 1000).toFixed(0)} s.`); toast(T('Your video is ready'));
   } else if (EXP.cancel) prog(0, T('Cancelled.'));
   playing = wasPlaying; updPlay(); updExportUI();
@@ -3305,7 +3506,7 @@ function blenderClone() {
   const skip = new Set(), names = new Map(), pairs = [], used = new Set(), temp = [];
   for (const s of SEGS) {
     if (s.sw) skip.add(s.sw); if (s.ov) skip.add(s.ov);
-    names.set(s.group, s.u.k < 0 ? 'Logo' : `${s.pt.name || s.pt.kind || 'Part'}${s.u.letter ? ' ' + (s.u.li + 1) : ''}`);
+    names.set(s.group, s.u.k < 0 ? 'Logo' : s.u.gn ? `Letter ${s.u.gi + 1}` : `${s.pt.name || s.pt.kind || 'Part'}${s.u.letter ? ' ' + (s.u.li + 1) : ''}`);
   }
   for (const u of MSEGS) {
     const it = S.models[u.id]; if (!it) continue; const nm = it.name || 'Model';
@@ -3427,7 +3628,7 @@ async function makeZip(files) {
   const dt = ((now.getHours() << 11) | (now.getMinutes() << 5) | (now.getSeconds() >> 1)) & 0xffff, dd = (((now.getFullYear() - 1980) << 9) | ((now.getMonth() + 1) << 5) | now.getDate()) & 0xffff;
   let off = 0;
   for (const f of files) {
-    const name = enc.encode(f.name), crc = crc32(f.data), z = await deflateRaw(f.data), useZ = z && z.length < f.data.length, body = useZ ? z : f.data;
+    const name = enc.encode(f.name), crc = crc32(f.data), z = f.store ? null : await deflateRaw(f.data), useZ = z && z.length < f.data.length, body = useZ ? z : f.data;
     const lh = new DataView(new ArrayBuffer(30));
     lh.setUint32(0, 0x04034b50, true); lh.setUint16(4, 20, true); lh.setUint16(6, 0x0800, true); lh.setUint16(8, useZ ? 8 : 0, true);
     lh.setUint16(10, dt, true); lh.setUint16(12, dd, true); lh.setUint32(14, crc, true); lh.setUint32(18, body.length, true); lh.setUint32(22, f.data.length, true); lh.setUint16(26, name.length, true);
@@ -3472,7 +3673,7 @@ async function exportBlender() {
     const sr = await fetch(BLENDER_SCRIPT, {cache: 'no-cache'}); if (!sr.ok) throw new Error(T('setup_blender.py is missing from the site.'));
     const script = await sr.text(); if (!script.includes('__LOGO3D_CONFIG__')) throw new Error(T('setup_blender.py is not the Logo 3D script.'));
     const {GLTFExporter} = await import('three/addons/GLTFExporter.js');
-    applyTime(0); PIVOT.updateMatrixWorld(true);
+    OVR.freeze = true; applyTime(0); PIVOT.updateMatrixWorld(true);
     const cl = blenderClone(); temp = cl.temp;
     if (!cl.roots.length) throw new Error(T('Nothing to export.'));
     const scene = new THREE.Scene(); scene.name = 'Logo 3D'; scene.add(...cl.roots);
@@ -3522,7 +3723,7 @@ async function exportBlender() {
     else { console.error(e); toast(T('Blender export failed:') + ' ' + (e.message || e), 7000); prog(0, T('Blender export failed.')); }
   }
   temp.forEach(g => g && g.dispose && g.dispose());
-  EXPORTING = false; EXP.busy = false; busy('');
+  OVR.freeze = false; EXPORTING = false; EXP.busy = false; busy('');
   layout(); applyTime(tNow); DIRTY = true;
   playing = wasPlaying; updPlay(); updExportUI();
 }
@@ -3566,6 +3767,7 @@ function bind() {
     if (b.id === 'l3Play') { playing = !playing; updPlay(); return; }
     if (b.id === 'l3Reset') { S.view = {az: 0, el: 0}; S.obj.zoom = 1; DIRTY = true; saveLater(); if (TAB === 'object') renderPane(); return; }
     if (b.id === 'l3Undo') { undo(); return; }
+    if (b.id === 'l3Redo') { redo(); return; }
     const a = d.act; if (!a) return;
     if (a === 'tipsOk') hideTips();
     else if (a === 'giz') setGizMode(d.v);
@@ -3580,6 +3782,7 @@ function bind() {
     else if (a === 'loopCheck') loopCheck();
     else if (a === 'dl') download(EXP.blob, EXP.file);
     else if (a === 'share') { const f = new File([EXP.blob], EXP.file, {type: EXP.blob.type}); if (navigator.canShare && navigator.canShare({files: [f]})) navigator.share({files: [f]}).catch(() => { }); else download(EXP.blob, EXP.file); }
+    else if (a === 'saveProj') saveProject();
     else if (a === 'saveStyle') { const s = deep(S); delete s.view; lsSet('l3d.myStyle', JSON.stringify(s)); download(new Blob([JSON.stringify(s, null, 1)], {type: 'application/json'}), 'my-logo3d-style.json'); renderPresets(); toast(T('Style saved in this browser and downloaded as a file')); }
     else if (a === 'myStyle') { try { const before = deep(S); snap(); S = merge(merge(deep(DEF), {view: S.view}), JSON.parse(lsGet('l3d.myStyle'))); applyAll(before); toast(T('My style loaded')); } catch (e) { toast(T('Could not load the saved style.')); } }
     else if (a === 'resetAll') { const before = deep(S); snap(); const keepText = S.text; S = deep(DEF); S.text = keepText; applyAll(before); toast(T('Settings reset')); }
@@ -3618,11 +3821,12 @@ function bind() {
   });
   UI.file.addEventListener('change', e => { const f = e.target.files[0]; e.target.value = ''; loadFile(f); });
   /* iPhone and iPad grey out .glb files when the picker filters by type, so let them pick any file there */
-  if (/iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)) UI.model.removeAttribute('accept');
+  if (/iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)) { UI.model.removeAttribute('accept'); UI.proj.removeAttribute('accept'); }
   UI.model.addEventListener('change', e => { const fs = [...e.target.files]; e.target.value = ''; if (fs.length) addModelFiles(fs); });
+  UI.proj.addEventListener('change', e => { const f = e.target.files[0]; e.target.value = ''; if (f) openProject(f); });
   UI.bgFile.addEventListener('change', async e => {
     const f = e.target.files[0]; e.target.value = ''; if (!f) return;
-    try { const bm = await createImageBitmap(f); const c = unToneCanvas(toCanvas(bm, 2048)); if (BG_IMG) BG_IMG.dispose(); BG_IMG = new THREE.CanvasTexture(c); BG_IMG.colorSpace = THREE.SRGBColorSpace; S.bg.type = 'image'; updateBackground(); renderPane(); }
+    try { await setBgImage(f); S.bg.type = 'image'; updateBackground(); renderPane(); }
     catch (err) { toast(T('Could not read that image.')); }
   });
   UI.style.addEventListener('change', async e => {
@@ -3639,7 +3843,7 @@ function bind() {
   const fr = UI.frame;
   ['dragenter', 'dragover'].forEach(ev => fr.addEventListener(ev, e => { e.preventDefault(); fr.classList.add('over'); }));
   ['dragleave', 'drop'].forEach(ev => fr.addEventListener(ev, e => { e.preventDefault(); fr.classList.remove('over'); }));
-  fr.addEventListener('drop', e => { const fs = e.dataTransfer ? [...e.dataTransfer.files] : []; if (fs.some(isModelFile)) addModelFiles(fs); else if (fs[0]) loadFile(fs[0]); });
+  fr.addEventListener('drop', e => { const fs = e.dataTransfer ? [...e.dataTransfer.files] : []; if (fs[0] && /\.logo3d$/i.test(fs[0].name)) openProject(fs[0]); else if (fs.some(isModelFile)) addModelFiles(fs); else if (fs[0]) loadFile(fs[0]); });
   const ptrs = new Map(); let pinch0 = 0, zoom0 = 1;
   let tap = null;
   fr.addEventListener('pointerdown', e => { if (e.target.closest('button') || e.target.closest('.l3paint')) return;
@@ -3674,7 +3878,8 @@ function bind() {
   window.addEventListener('keydown', e => {
     if (!ACTIVE) return; const tag = (e.target.tagName || '').toLowerCase(); if (tag === 'input' || tag === 'textarea' || tag === 'select') return;
     if (e.code === 'Space') { e.preventDefault(); playing = !playing; updPlay(); }
-    else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); undo(); }
+    else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); if (e.shiftKey) redo(); else undo(); }
+    else if (e.ctrlKey && !e.metaKey && e.key.toLowerCase() === 'y') { e.preventDefault(); redo(); }
     else if (GIZ.tc && GIZ.tc.object && !e.altKey) {
       /* Blender keys while a part or model is selected */
       const k = e.key.toLowerCase();
@@ -3701,6 +3906,7 @@ export async function mount(root) {
   }
   R.domElement.addEventListener('webglcontextlost', e => { e.preventDefault(); toast(T('The graphics card was reset. Reload the page if the preview stays black.'), 6000); });
   bind(); initGizmo(); applyLighting();
+  { const im = new Image(); im.onerror = () => UI.presets.classList.add('nopic'); im.src = 'looks.jpg'; }
   await restoreUserFonts();
   const saved = await IDB.get('logo');
   if (saved && saved.blob) { try { LOGO.src = await decodeLogo(saved.blob, saved.name); LOGO.name = saved.name; } catch (e) { LOGO.src = null; } }
