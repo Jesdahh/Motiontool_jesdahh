@@ -19,7 +19,7 @@ export const LED_LIGHT = {party: 'party', clouds: 'stage', spooky: 'spooky', tro
 /* ---------------------------------------------------------------- LED wall shader */
 const VS = 'varying vec2 vUv;void main(){vUv=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}';
 const WALL_FS = `
-uniform vec3 c1,c2;uniform float uP,uMode,uDots,uBright,uK;uniform vec2 uGrid,uC;varying vec2 vUv;
+uniform vec3 c1,c2;uniform float uP,uMode,uDots,uBright,uK,uSweep,uVig;uniform vec2 uGrid,uC;varying vec2 vUv;
 float h21(vec2 p){p=fract(p*vec2(123.34,456.21));p+=dot(p,p+45.32);return fract(p.x*p.y);}
 vec3 pat(vec2 q){
   float asp=uGrid.x/uGrid.y;
@@ -38,6 +38,8 @@ void main(){
   /* round LED dots; when the dots get smaller than a pixel they fade to their average, so preview and export match */
   vec2 f=fract(g)-.5;float m=smoothstep(.46,.26,length(f));float fw=fwidth(g.x)+fwidth(g.y);m=mix(m,.4,smoothstep(.3,.8,fw));
   col*=mix(1.,m*2.25+.1,uDots);
+  /* a slow band of light runs over the wall, and the corners fall off so the logo stands out */
+  float sw=fract(vUv.x*.6+vUv.y*.25-uP*max(1.,floor(uK*.5+.5)));col*=1.+uSweep*smoothstep(.16,0.,abs(sw-.5));vec2 e=vUv-.5;col*=1.-uVig*smoothstep(.10,.75,dot(e,e)*2.4);
   gl_FragColor=vec4(col*uBright,1.);
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
@@ -85,7 +87,7 @@ export function buildLed(id, o) {
   const wall = (w, h, mode, q = {}) => {
     const m = own(new THREE.ShaderMaterial({vertexShader: VS, fragmentShader: WALL_FS, side: q.side ?? THREE.FrontSide,
       uniforms: {c1: {value: new THREE.Color(q.c1 || o.c1)}, c2: {value: new THREE.Color(q.c2 || o.c2)}, uP: {value: 0}, uMode: {value: mode}, uDots: {value: q.dots ?? o.dots},
-        uBright: {value: (q.bright ?? 1) * o.glow}, uK: {value: q.k ?? 1}, uGrid: {value: new THREE.Vector2(Math.max(4, Math.round(w * (q.dpu || 13) / U)), Math.max(4, Math.round(h * (q.dpu || 13) / U)))}, uC: {value: new THREE.Vector2(.5, q.cy ?? .42)}}}));
+        uBright: {value: (q.bright ?? 1) * o.glow}, uK: {value: q.k ?? 1}, uSweep: {value: q.sweep ?? .35}, uVig: {value: q.vig ?? .5}, uGrid: {value: new THREE.Vector2(Math.max(4, Math.round(w * (q.dpu || 13) / U)), Math.max(4, Math.round(h * (q.dpu || 13) / U)))}, uC: {value: new THREE.Vector2(.5, q.cy ?? .42)}}}));
     walls.push(m);
     return new THREE.Mesh(q.geo || G.plane, m);
   };
@@ -154,9 +156,9 @@ export function buildLed(id, o) {
     return g;
   };
   const cloud = (s, col = '#ffffff') => {
-    const g = new THREE.Group(), m = P(col, {r: .9, cc: 0, sheen: 1, sheenColor: '#ffe3f6'}), n = 7;
-    for (let i = 0; i < n; i++) { const t = i / (n - 1) - .5, r = (1 - Math.abs(t) * 1.1) * (.45 + R() * .2); g.add(mesh(G.lowSphere, m, t * 1.7 * s, (r * .45 + R() * .1) * s, (R() - .5) * .3 * s, r * s, r * s * .85, r * s * .8)); }
-    return g;
+    const g = new THREE.Group(), m = P(col, {r: 1, cc: 0, sheen: .6, sheenColor: '#ffe3f6', e: '#c9a8ff', ei: .16}), n = 34, im = new THREE.InstancedMesh(G.lowSphere, m, n), d = new THREE.Object3D();
+    for (let i = 0; i < n; i++) { const big = i < 7, t = big ? i / 6 - .5 : R() - .5, hp = Math.pow(1 - Math.min(1, Math.abs(t) * 1.9), .6), r = big ? .22 + .24 * hp + .05 * R() : .10 + .13 * R() + .05 * hp, a = R() * Math.PI; d.position.set(t * 1.75 * s, (big ? r * .55 : .08 + hp * .52 * Math.sin(a) + .04 * R()) * s, (big ? (R() - .5) * .2 : .16 + .30 * hp * Math.abs(Math.cos(a))) * s); d.scale.set(r * s, r * s * .92, r * s * .9); d.updateMatrix(); im.setMatrixAt(i, d.matrix); }
+    im.computeBoundingSphere(); g.add(im); return g;
   };
   const flower = (col, s) => {
     const g = new THREE.Group(), pm = P(col, {r: .45, sheen: .8, sheenColor: '#ffffff'});
@@ -238,7 +240,7 @@ export function buildLed(id, o) {
   };
 
   /* ---------- rooms and skies ---------- */
-  let bg = o.c2;
+  let bg = o.c2, mirror = null;   /* mirror: how much the floor of this set reflects */
   const room = (Z, mode, q = {}) => {
     const X = hw(Z) * (q.wx ?? .9), y0 = o.floorY, y1 = Math.max(hh(Z) * (q.wy ?? .9), y0 + .5 * U), Zf = o.dist * .55, H = y1 - y0, D = Zf - Z;
     const back = wall(X * 2, H, mode, q); back.position.set(0, (y0 + y1) / 2, Z); back.scale.set(X * 2, H, 1); group.add(back);
@@ -260,8 +262,8 @@ export function buildLed(id, o) {
   /* ---------- themes ---------- */
   const T = {
     party() {
-      const rm = room(-2.4, 0, {dots: o.dots, bright: .8, trim: '#ffffff'}); bg = o.c2;
-      const pal = ['#ff8fcf', '#8fd8ff', '#ffe36b', '#b38bff', '#9cf0c8'];
+      const rm = room(-2.4, 0, {dots: o.dots, bright: .50, trim: '#ffffff', sweep: .7, vig: .35}); bg = o.c2;
+      mirror = {amt: .30, blur: .5}; const pal = ['#ff8fcf', '#8fd8ff', '#ffe36b', '#b38bff', '#9cf0c8'];
       for (const [sx, z, s] of take([[-.6, -1.1, .8], [.62, -1.4, .7]])) { const v = onFloor(sx, z, sz(z) * s * .65); place(cake(sz(z) * s, [o.c1, '#ffffff', '#ff9ad5']), v); }
       take([[.45, -.5, .28], [.74, -.9, .34], [-.78, -.6, .3], [-.4, -1.7, .26], [.34, -1.9, .28], [.88, -.2, .22]]).forEach(([sx, z, s], i) => {
         const g = gift(pal[i % pal.length], pal[(i + 2) % pal.length], sz(z) * s); g.rotation.y = R() * 1.5; place(g, onFloor(sx, z, sz(z) * s * .6));
@@ -302,7 +304,7 @@ export function buildLed(id, o) {
       own(mt);
       const moon = mesh(G.sphere, P('#ffb35c', {e: '#ff9b3a', ei: 1.6 * o.glow, r: .8, cc: 0, bump: mt, bs: 4}), 0, Math.max(hh(mz) * .58, o.h / 2 * (o.dist - mz) / o.dist + mr * .25), mz, mr);
       group.add(moon);
-      ground(P('#1b1030', {r: .85, cc: 0}));
+      ground(P('#1b1030', {r: .55, cc: .3})); mirror = {amt: .42, blur: .9};
       const fz = -1.5, fx = hw(fz) * 1.3; group.add(fence(-fx, fx, fz, Math.min(U * .7, (o.h / 2 - o.floorY) * 1.05)));
       const pk = new THREE.PointLight('#ff8a2a', 3 * o.glow, U * 5, 1.6); pk.position.set(0, o.floorY + U * .3, U * .6); group.add(pk);
       take([[-.66, -.45, .3], [.64, -.65, .34], [-.42, -1, .22], [.88, -1.1, .26], [-.9, -1.2, .28], [.36, -1, .2], [-.15, -1.25, .18], [.15, -.3, .2]]).forEach(([sx, z, s], i) => {
@@ -318,7 +320,7 @@ export function buildLed(id, o) {
     },
     trophy() {
       const w = sky(-3.2, 3, {dots: o.dots * .8, dpu: 11, k: cyc(5)}); bg = '#050308';
-      const gm = P('#06050a', {r: .3, m: .1, cc: .5}); ground(gm);
+      const gm = P('#06050a', {r: .3, m: .1, cc: .5}); ground(gm); mirror = {amt: .62, blur: .45};
       const tz = -.9, ts = Math.min(sz(tz) * 1.35, (hh(tz) - o.floorY) * .62), tv = onFloor(.64, tz, ts * .45); place(trophy(ts), tv);
       const n = Math.round(2 + 4 * Math.max(.2, o.props)), rx = o.w / 2 + U * .35, rz = U * .7, k = cyc(6), cols = [[o.c1, '#ffffff'], ['#151515', '#f7f7fa'], [o.c2, '#ffffff'], ['#7a3cff', '#ffffff'], ['#151515', '#ffe36b'], [o.c1, '#151515']];
       for (let i = 0; i < n; i++) {
@@ -362,7 +364,7 @@ export function buildLed(id, o) {
     stage() {
       const Z = -2.6, Rc = hw(Z) * 1.15, th = Math.min(Math.PI * .9, 2 * Math.asin(Math.min(.99, hw(Z) * 1.05 / Rc)) + .5), H = Math.max(hh(Z) * 1.5, (o.h / 2 - o.floorY) * 1.6), cz = Z + Rc, yc = o.floorY + H / 2;
       const geo = own(new THREE.CylinderGeometry(Rc, Rc, H, 96, 1, true, Math.PI - th / 2, th));
-      const scr = wall(Rc * th, H, 1, {side: THREE.BackSide, geo, dpu: 12, k: cyc(10), cy: .45, bright: .82}); scr.position.set(0, yc, cz); scr.rotation.y = 0; group.add(scr); bg = '#e9e4ff';
+      const scr = wall(Rc * th, H, 1, {side: THREE.BackSide, geo, dpu: 12, k: cyc(10), cy: .45, bright: .62, sweep: .5, vig: .45}); scr.position.set(0, yc, cz); scr.rotation.y = 0; group.add(scr); bg = '#e9e4ff';
       /* frame: thick rounded rails along the top and bottom of the curved screen, plus end posts */
       const fm = P('#7d8cff', {r: .22, m: .3, cc: 1}), arc = y => { const pts = []; for (let i = 0; i <= 64; i++) { const a = Math.PI - th / 2 + th * i / 64; pts.push(new THREE.Vector3(Math.sin(a) * (Rc + .02), y, Math.cos(a) * (Rc + .02) + cz)); } return new THREE.CatmullRomCurve3(pts); };
       for (const y of [o.floorY, o.floorY + H]) group.add(new THREE.Mesh(own(new THREE.TubeGeometry(arc(y), 128, U * .06, 16, false)), fm));
@@ -371,7 +373,7 @@ export function buildLed(id, o) {
       const ps = new THREE.Shape(), r0 = Rc * .25, r1 = Rc + .02; ps.absarc(0, 0, r1, -Math.PI / 2 - th / 2, -Math.PI / 2 + th / 2, false); ps.absarc(0, 0, r0, -Math.PI / 2 + th / 2, -Math.PI / 2 - th / 2, true);
       const pg = own(new THREE.ExtrudeGeometry(ps, {depth: U * .18, bevelEnabled: true, bevelThickness: U * .04, bevelSize: U * .04, bevelSegments: 4, curveSegments: 64}));
       const plat = mesh(pg, P('#9aa0ff', {r: .45, cc: .4, m: .1}), 0, o.floorY, cz); plat.rotation.x = Math.PI / 2; group.add(plat);
-      ground(P('#7e76cf', {r: .9, cc: 0}));
+      ground(P('#7e76cf', {r: .9, cc: 0})); mirror = {amt: .34, blur: .5, up: U * .02};
       take([[-.62, .3, -1.6, .13], [.66, .4, -1.9, .14], [-.4, .7, -2, .11], [.45, .72, -2.1, .11], [-.86, -.1, -1.2, .12], [.88, .02, -1.3, .12], [0, .88, -2.2, .1]]).forEach(([sx, sy, z, s], i) => {
         const b = balloon(['#fff4ff', '#ffc6ec', '#c7c3ff', '#ffffff'][i % 4], sz(z) * s, i % 2 === 0); place(b, clear(at(sx, sy, z), sz(z) * s)); bob(b, sz(z) * .05, cyc(5), R(), 0, .1);
       });
@@ -382,7 +384,7 @@ export function buildLed(id, o) {
   const upd = (p, m) => { for (const w of walls) w.uniforms.uP.value = p; for (const a of anims) a(p, m); };
   upd(0, 1);
   return {
-    group, bg, update: upd,
+    group, bg, mirror, update: upd,
     dispose() { owned.forEach(x => x.dispose && x.dispose()); group.traverse(x => { if (x.isInstancedMesh) x.dispose(); }); },
   };
 }

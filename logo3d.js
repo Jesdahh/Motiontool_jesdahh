@@ -15,11 +15,14 @@ import {toCreasedNormals, mergeGeometries} from 'three/addons/BufferGeometryUtil
 import {TransformControls} from 'three/addons/TransformControls.js';
 import {LED_THEMES, LED_COLS, LED_LIGHT, buildLed} from './ledscene.js';
 import {PART_GROUPS, PART_LIST, PART_SET, FLY_GROUPS, FLY_LIST, FLY_SET, FLY_MODES, SIZE_FX, buildParts, buildFly} from './weather.js';
-import {AURA_GROUPS, AURA_METALS, AURA_MOVES, AURA_INFO, hasAura, buildAura, tuneAura} from './aura.js';
+import {auraNeeds, loadAuraPart, AURA_KINDS, AURA_GROUPS, AURA_METALS, AURA_MOVES, AURA_INFO, hasAura, buildAura, tuneAura, outline} from './aura.js';
 import {alphaCodec, encodeAlpha} from './webm-alpha.js';
-import {LIB, LIB_GROUPS, loadLib} from './models3d.js';
+import {LIB, LIB_GROUPS, loadLib, solidOf } from './models3d.js';
 import {carveGeo} from './carve.js';
+import {SH, installShade, shadeScene, mirrorScene, tagSolid, setGlows, setHeat, setShocks} from './shade.js';
 import {REVEALS, REVEAL_GROUPS, REVEAL_SET, revealLetters, revealColor, patchReveal, makeRevealFx, revealAt, applyReveal, revealPose} from './reveal.js';
+
+installShade();
 
 /* ---------------------------------------------------------------- utilities */
 const TAU = Math.PI * 2;
@@ -80,7 +83,7 @@ const DEF = {
   parts: {on: true, split: .5, items: {}},
   models: {},
   reveal: {...REVEAL_SET},
-  led: {id: 'none', c1: '', c2: '', props: .8, motion: 1, dots: .7, glow: 1},
+  led: {id: 'none', c1: '', c2: '', props: .8, motion: 1, dots: .7, glow: 1, back: null},   /* back: the light and mirror floor to return to when the scene goes off */
   view: {az: 0, el: 0},
   bg: {type: 'gradient', color: '#15161b', g1: '#34353f', g2: '#09090c', gType: 'radial', shadow: true, shadowAmt: .6, reflect: false, reflectAmt: .45, reflectBlur: .3},
   mat: {id: 'original', rough: .5, metal: 0, shine: .35},
@@ -93,7 +96,7 @@ const DEF = {
     fly: Object.fromEntries(FLY_LIST.map(q => [q[0], 0])), flySize: 1, flySet: {...FLY_SET},
     grade: {exposure: 1, contrast: 0, saturation: 0, tint: '#ff9a5c', tintAmt: 0, preset: 'none'},
     cam: {dof: 0, mblur: .5, shake: 0, ca: 0, flare: 0},
-    bloom: .35, bloomSafe: 0, vignette: .25, fog: 0, fogGlow: false, grain: .04, sweep: 0},
+    shade: {shadow: .85, contact: .8, glow: 1, mirror: .85}, bloom: .35, bloomSafe: 0, vignette: .25, fog: 0, fogGlow: false, grain: .04, sweep: 0},
   ex: {size: '1080x1080', w: 1080, h: 1080, quality: 'high', render: 'high', dur: 10, fps: 30, loop: true, format: 'mp4', key: 'green', many: ['1080x1080', '1080x1920', '1920x1080']},
 };
 let S = deep(DEF);
@@ -281,7 +284,7 @@ const CSS = `
 #l3d .l3frame.drag .l3chip{opacity:0}
 #l3d .l3giz{border-radius:10px;padding:3px;background:rgba(20,21,24,.86);border-color:var(--line)}
 #l3d .l3giz button{border-radius:7px;font-weight:600;font-size:12.5px}#l3d .l3giz button:hover{background:var(--p3)}#l3d .l3giz button.on{background:var(--acc);color:#200a06}
-#l3d .l3reset{background:rgba(13,14,16,.6);border-color:transparent}
+#l3d .l3reset{width:36px;height:36px;min-height:36px;padding:0;border-radius:50%;background:rgba(13,14,16,.62);border-color:transparent;color:#e4e5ec}#l3d .l3reset[hidden]{display:none}@media (pointer:coarse){#l3d .l3reset{width:42px;height:42px;min-height:42px}}
 #l3d .l3ctl{max-width:820px;gap:12px}
 #l3d .l3round{width:40px;height:40px;min-height:40px;border-radius:50%;background:var(--ink);border:0;color:#111;flex:none}
 #l3d .l3time{font-size:13px;min-width:70px}
@@ -348,12 +351,37 @@ const CSS = `
 #l3d .l3toast{border-radius:10px;background:var(--p3);border-color:#3a3c46;font-size:13.5px}
 #l3d .l3busy{font-weight:600}
 
+/* picture buttons */
+#l3d .l3pics{display:grid;grid-template-columns:repeat(auto-fill,minmax(98px,1fr));gap:7px}
+#l3d .l3pics button{display:flex;flex-direction:column;padding:0;border:1px solid transparent;border-radius:9px;overflow:hidden;background:var(--p3);cursor:pointer;color:#d3d4dc;text-align:center;font:inherit}
+#l3d .l3pics i{display:block;width:100%;aspect-ratio:8/5;background-color:#14151b;background-repeat:no-repeat}
+#l3d .l3pics i.mv{background-position-x:var(--p0,46.15%)}
+#l3d .l3pics span{flex:1;display:flex;align-items:center;justify-content:center;padding:5px 4px 6px;font-size:12px;font-weight:500;line-height:1.2;min-height:30px;overflow-wrap:anywhere}
+#l3d .l3pics.nopic button{min-height:38px}
+#l3d .l3pics button.on{border-color:var(--acc);background:var(--soft);color:var(--ink);box-shadow:0 0 0 1px var(--acc)}
+#l3d .l3pics button.on span{font-weight:620}
+@keyframes l3pv{from{background-position-x:0%}to{background-position-x:100%}}
+#l3d .l3pics button.on i.mv,#l3d .l3pics button:focus-visible i.mv{animation:l3pv var(--pt,2.2s) steps(14,jump-none) infinite}
+@media (hover:hover){#l3d .l3pics button:hover{border-color:#4a4c57}#l3d .l3pics button:hover i.mv{animation:l3pv var(--pt,2.2s) steps(14,jump-none) infinite}}
+@media (hover:none){#l3d .l3pics i.mv{animation:l3pv var(--pt,2.2s) steps(14,jump-none) infinite}}
+#l3d.rendering .l3pics i.mv{animation:none!important}
+@media (prefers-reduced-motion:reduce){#l3d .l3pics i.mv{animation:none!important}}
+/* folding sections */
+#l3d .l3fold{padding:0}
+#l3d .l3fh{display:flex;align-items:center;gap:10px;width:100%;min-height:48px;padding:0 11px 0 13px;border:0;background:none;color:var(--ink);cursor:pointer;text-align:left;border-radius:10px;font:inherit}
+#l3d .l3fh b{font-size:13.5px;font-weight:650;flex:none}#l3d .l3fh span{flex:1;min-width:0;text-align:right;font-size:12.5px;color:var(--mute);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#l3d .l3fh .ic{width:18px;height:18px;color:var(--mute);transition:transform .16s}#l3d .l3fold.open .l3fh .ic{transform:rotate(180deg)}#l3d .l3fold.open .l3fh span{opacity:0}
+@media (hover:hover){#l3d .l3fh:hover .ic{color:var(--ink)}#l3d .l3fold:not(.open):hover{background:#202127}}
+#l3d .l3fb{padding:2px 13px 13px}#l3d .l3fb>.l3sub:first-child{margin-top:2px}
+
 @media (max-width:1180px) and (min-width:900px){#l3d .l3side{width:400px;flex-basis:400px}}
 @media (max-width:899px){
-  #l3d .l3stage{padding:10px 10px 6px;gap:6px;height:min(48dvh,104vw)}
+  #l3d .l3stage{padding:8px 10px 6px;gap:6px;height:min(48dvh,104vw,var(--sh,100vh))}
   #l3d .l3side{flex-direction:column;width:auto;flex:1 1 auto}
   #l3d .l3tabs{flex:none;flex-direction:row;padding:6px 8px;border-right:0;border-bottom:1px solid var(--line)}
   #l3d .l3tabs button{flex:0 0 68px;min-height:50px}
+  #l3d .l3tabs{--fa:0px;--fb:0px;-webkit-mask-image:linear-gradient(90deg,transparent,#000 var(--fa),#000 calc(100% - var(--fb)),transparent);mask-image:linear-gradient(90deg,transparent,#000 var(--fa),#000 calc(100% - var(--fb)),transparent)}
+  #l3d .l3tabs.ml{--fa:44px}#l3d .l3tabs.mr{--fb:44px}
   #l3d .l3scroll{padding:12px 12px 70px}
   #l3d .l3chips button{min-height:42px}#l3d .l3seg button{min-height:40px}#l3d .l3btn.sm{min-height:38px}#l3d .l3num,#l3d select.l3sel,#l3d .l3vr select,#l3d .l3txt input{min-height:42px;font-size:16px}
   #l3d input[type=range]{height:36px}#l3d input[type=range]::-webkit-slider-thumb{width:22px;height:22px;margin-top:-9px}#l3d .l3t{min-height:44px}
@@ -1236,12 +1264,12 @@ const RAY = new THREE.Raycaster();
 const SEG_WHOLE = {anim: 'none', amt: 0, speed: 1, offset: 0, depth: 1, z: 0, mat: '', hide: false};
 /* ---------------------------------------------------------------- letters that move one by one */
 const LETTER_ANIMS = [
-  ['One by one', [['jump', 'Jump', 'Each letter hops in turn, like a stadium wave.'], ['spin', 'Spin', 'Each letter spins round in turn.'], ['flip', 'Flip', 'Each letter flips over in turn.'], ['domino', 'Domino', 'The letters fall backwards one after the other and stand up again.'], ['punch', 'Punch out', 'Each letter shoots toward the camera and snaps back.']]],
+  ['One by one', [['jump', 'Jump', 'Each letter hops in turn, like a stadium wave.'], ['spin', 'Spin', 'Each letter spins round in turn.'], ['flip', 'Flip', 'Each letter flips over in turn.'], ['domino', 'Domino', 'The letters fall backwards one after the other and stand up again.'], ['punch', 'Punch out', 'Each letter shoots toward the camera and snaps back.'], ['swing', 'Hanging signs', 'A wind goes through the name: every letter swings from its top edge.']]],
   ['Come in and leave', [['drop', 'Drop in', 'Letters fall from above, bounce, and drop out at the end.'], ['pop', 'Pop in', 'Letters pop up one by one and shrink away at the end.'], ['type', 'Typewriter', 'Letters appear one by one, as if typed.'], ['zoom', 'Fly in', 'Letters fly in from behind the camera and lock into place.'], ['vortex', 'Vortex', 'Letters spiral out into a whirl and back into the name.'], ['explode', 'Explode', 'The name bursts apart, floats, and pulls itself together.']]],
-  ['All the time', [['wave', 'Wave', 'A wave runs through the name.'], ['twist', 'Twist', 'The name twists like a ribbon.'], ['spread', 'Breathe', 'The letters drift apart and close up again.']]],
-  ['Beat', [['beat', 'Beat jump', 'On every beat another letter hits.'], ['bars', 'Music bars', 'Letters stretch up and down like an equalizer.'], ['glitch', 'Glitch', 'Letters jump out of place on the beat.']]],
+  ['All the time', [['wave', 'Wave', 'A wave runs through the name.'], ['twist', 'Twist', 'The name twists like a ribbon.'], ['spread', 'Breathe', 'The letters drift apart and close up again.'], ['gears', 'Gears', 'Letters turn like cogs in a machine, each one against its neighbour.'], ['magnet', 'Magnet', 'The letters are pulled tightly together, stick, and burst free again.'], ['stairs', 'Staircase', 'The name winds up like a spiral staircase and straightens again.']]],
+  ['Beat', [['beat', 'Beat jump', 'On every beat another letter hits.'], ['bars', 'Music bars', 'Letters stretch up and down like an equalizer.'], ['keys', 'Piano keys', 'The letters are pressed down like keys, one or two on every beat.'], ['glitch', 'Glitch', 'Letters jump out of place on the beat.']]],
 ];
-const LETTER_CYC = {jump: 3, spin: 2, flip: 2, domino: 2, punch: 2, drop: 1, pop: 1, type: 1, zoom: 1, vortex: 1, explode: 1, wave: 3, twist: 2, spread: 2};
+const LETTER_CYC = {jump: 3, spin: 2, flip: 2, domino: 2, punch: 2, drop: 1, pop: 1, type: 1, zoom: 1, vortex: 1, explode: 1, wave: 3, twist: 2, spread: 2, swing: 2, gears: 2, magnet: 2, stairs: 1};
 const COMPLEX = /[\u0590-\u109f\u1780-\u17ff]/;
 const letterName = id => LETTER_ANIMS.flatMap(g => g[1]).find(a => a[0] === id) || ['none', 'None', 'The letters stay together.'];
 const lettersIn = s => !!(s.anim && s.anim.letters && s.anim.letters.id !== 'none') || revealLetters(s.reveal);
@@ -1336,6 +1364,11 @@ function letterPose(s, p) {
     case 'wave': { const t = TAU * (n * p - q * (.25 + L.gap)); P.y += .1 * a * Math.sin(t); Q.z += .12 * a * Math.cos(t); P.z += .07 * a * Math.cos(t); break; }
     case 'twist': Q.x += .95 * a * Math.sin(TAU * (n * p - q * (.1 + L.gap * .8))); break;
     case 'spread': { const d = .5 - .5 * Math.cos(TAU * n * p); P.x += c.x * .32 * a * d; P.z += .16 * a * d * Math.sin(TAU * (n * p) + i * 2.1); Q.y += .3 * a * d * Math.sin(TAU * n * p + q * 3); break; }
+    case 'swing': { const g2 = e > 0 && e < 1 ? Math.exp(-e * 2.6) * Math.sin(e * TAU * 2.5) * (1 - e) : 0, an = 1.25 * a * g2; Q.x += an; P.y += h / 2 * (1 - Math.cos(an)); P.z -= h / 2 * Math.sin(an); Q.z += .10 * a * g2 * (i % 2 ? 1 : -1); break; }
+    case 'gears': { const v = fract(n * p), st = 4, x = v * st, k = Math.floor(x), f = easeOutBack(clamp(fract(x) / .55, 0, 1)); Q.z += (i % 2 ? 1 : -1) * TAU * (k + f) / st; P.z += .10 * a * Math.sin(Math.PI * clamp(fract(x) / .55, 0, 1)) * (i % 2 ? 1 : -1); break; }
+    case 'magnet': { const pu = Math.pow(clamp((u - .12) / .22, 0, 1), 2.6), re = 1 - Math.pow(1 - clamp((u - .56) / .12, 0, 1), 3), ov = u > .60 ? Math.exp(-(u - .60) * 13) * Math.sin((u - .60) * 55) * (1 - sstep(.9, 1, u)) : 0, d = pu * (1 - re), sh = u > .34 && u < .56 ? Math.pow((u - .34) / .22, 2) : 0; P.x += -c.x * .52 * a * d + c.x * .16 * a * ov; P.y += (hsh(i, 2) - .5) * .5 * a * d - c.y * .4 * a * d + .012 * a * sh * Math.sin(p * 900 + i * 2); P.z += (hsh(i, 3) - .5) * .9 * a * d; Q.z += (hsh(i, 4) - .5) * 1.5 * a * d + .10 * a * ov * (i % 2 ? 1 : -1); Q.y += (hsh(i, 5) - .5) * 1.2 * a * d; break; }
+    case 'stairs': { const d = easeIO(clamp((u - .05) / .30, 0, 1)) * (1 - easeIO(clamp((u - .65) / .30, 0, 1))), W = Math.max(.001, LOGO_DIM.w / 2), t0 = c.x / W, an = (t0 * 1.9 + .8 * Math.sin(TAU * u)) * d * Math.min(1.3, a), R = W * .55; P.x += (Math.sin(an) * R - c.x) * d; P.z += (Math.cos(an) - 1) * R * d + .10 * d; P.y += t0 * .42 * a * d; Q.y += an * d; break; }
+    case 'keys': { const Bt = beats(), x = Bt * p + 1e-6, bi = Math.floor(x), ub = fract(x), pr = (b, k) => Math.floor(hsh(((b % Bt) + Bt) % Bt, k) * N) === i, v = pr(bi, 3) || (N > 3 && pr(bi, 7) && hsh(bi, 5) > .5) ? (ub < .10 ? easeIO(ub / .10) : 1 - easeIO(clamp((ub - .28) / .5, 0, 1))) : 0; Q.x += .42 * a * v; P.y -= .10 * a * v; P.z -= .12 * a * v; break; }
     case 'beat': case 'bars': case 'glitch': {
       const Bt = beats(), x = Bt * p + 1e-6, bi = Math.floor(x), ub = fract(x), env = ub < .06 ? ub / .06 : Math.exp(-(ub - .06) * 6) * (1 - sstep(.8, 1, ub)), slot = L.order === 'random' ? Math.floor(hsh(bi, 4) * N) : L.order === 'rtl' ? N - 1 - bi % N : L.order === 'mid' ? Math.floor(Math.abs((bi % N) - (N - 1) / 2)) : bi % N, hit = (L.order === 'mid' ? Math.floor(Math.abs(i - (N - 1) / 2)) : i) === slot ? env : 0;
       if (id === 'beat') { P.y += .16 * a * hit; P.z += .3 * a * hit; sc(1 + .2 * a * hit); Q.z += .16 * a * hit * (i % 2 ? 1 : -1); }
@@ -1477,11 +1510,11 @@ function animateSegs(p) {
       const want = it.follow === false ? FREE : LOGO_MESH; if (want && s.base.parent !== want) want.add(s.base);
       s.base.visible = !it.hide;
       if (s.mixer) animateModelClip(s, it, p);
-      if (s.lib && !it.hide) s.lib.update(p, libEnv(it, p, s.k * (it.s ?? 1) * (it.sx ?? 1)));
     }
     const g = s.group, a = it.amt, ph = (it.offset || 0) + (s.u.li || 0) * (it.letters ? it.stagger : 0);
     const n = segCycles(SEG_CYC[it.anim] || 1, it.speed || 1), w = TAU * (n * p + ph), pv = it.anim === 'swing' ? s.top : s.c;
     placeBase(s, it);
+      if (s.model && s.lib && !it.hide) { const H = s.hit || (s.hit = hitsOf(s.lib.root)); H.k = (it.react ?? 1) * (it.follow === false ? .6 : 1); H.b = it.glow ?? 1; s.lib.update(p, {...libEnv(it, p, s.k * (it.s ?? 1) * (it.sx ?? 1), s), hit: H}); }
     s.inner.position.set(-pv.x, -pv.y, 0); g.position.set(pv.x - s.c.x, pv.y - s.c.y, 0); g.rotation.set(0, 0, 0); g.scale.set(1, 1, 1);
     if (!s.model) g.visible = !it.hide;
     switch (it.anim) {
@@ -1532,7 +1565,7 @@ function pickSeg(e) {
     if (TAB === 'parts' && (MSEL || SEG.sel >= 0)) { MSEL = ''; SEG.sel = -1; renderPane(); DIRTY = true; }
     return false;
   }
-  const cu = h.object.userData.coil; if (cu) { CSEL = cu.id; TAB = 'effect'; renderPane(); const c = UI.pane.querySelector('#l3Coil'); if (c) c.scrollIntoView({block: 'nearest'}); DIRTY = true; return true; }
+  const cu = h.object.userData.coil; if (cu) { CSEL = cu.id; TAB = 'effect'; FOLD.coils = 1; renderPane(); const c = UI.pane.querySelector('#l3Coil'); if (c) c.scrollIntoView({block: 'nearest'}); DIRTY = true; return true; }
   const u = h.object.userData.seg;
   if (u.model) { MSEL = u.id; SEG.sel = -1; } else { SEG.sel = u.u.k; MSEL = ''; }
   TAB = u.model && u.lib ? 'models' : 'parts'; renderPane(); DIRTY = true; return true;
@@ -1628,7 +1661,7 @@ async function buildModel(rec) {
     u.tris += (g.index ? g.index.count : g.attributes.position.count) / 3;
   });
   root.updateMatrixWorld(true);
-  const box = new THREE.Box3().setFromObject(root);
+  const box = lib && lib.box ? lib.box : new THREE.Box3().setFromObject(root);
   if (box.isEmpty() || !u.tris) throw new Error('no visible meshes');
   const size = box.getSize(new THREE.Vector3()), ctr = box.getCenter(new THREE.Vector3()), k = 1 / (Math.max(size.x, size.y, size.z) || 1);
   /* base (your placement) > group (motion) > inner (turning point) > norm (centred, longest side 1) > the model */
@@ -1645,7 +1678,7 @@ function modelDefaults(u) {
   if (u.lib) {
     const m = LIB[u.rec.lib], q = m.spot({w: LOGO_DIM.w, h: LOGO_DIM.h, d: LOGO_DIM.d}), same = MSEGS.filter(o => o !== u && o.rec.lib === u.rec.lib && S.models[o.id]).length, f = v => +v.toFixed(2);
     const at = {x: f((q.x || 0) + (same % 2 ? -2 * (q.x || .4) : 0)), y: f(q.y || 0), z: f(q.z || 0), s: f(q.s || 1), rx: q.rx || 0, ry: (q.ry || 0) * (same % 2 ? -1 : 1), rz: (q.rz || 0) * (same % 2 ? -1 : 1)};
-    return {name: T(m.n), ...PLACE0, ...at, home: at, anim: q.anim || 'none', amt: 1, speed: 1, offset: 0, mat: 'own', keep: true, hide: false, follow: q.follow !== false, play: true, clip: 0, aspeed: 1, c1: m.c1, c2: m.c2, text: S.text.on ? S.text.value.split('\n')[0].slice(0, 24) : m.text || '', glow: 1, speed2: 1, rim: m.rim ?? 1};
+    return {name: T(m.n), ...PLACE0, ...at, home: at, anim: q.anim || 'none', amt: 1, speed: 1, offset: 0, mat: 'own', keep: true, hide: false, follow: q.follow !== false, play: true, clip: 0, aspeed: 1, react: 1, center: true, kind: '', gel: '', ...(m.touch ? {touch: true} : {}), ...(m.def || {}), c1: m.c1, c2: m.c2, text: S.text.on ? S.text.value.split('\n')[0].slice(0, 24) : m.text || '', glow: 1, speed2: 1, rim: m.rim ?? 1};
   }
   const n = MSEGS.filter(m => S.models[m.id]).length, s = +clamp(LOGO_DIM.h * 1.15, .5, 1.3).toFixed(2), w = LOGO_DIM.w / 2 + s * .5 + .12, h = LOGO_DIM.h / 2 + s * .5 + .1;
   const spot = [[w, 0, 0], [-w, 0, 0], [0, h, 0], [0, -h, 0], [w, h, 0], [-w, h, 0]][n % 6];
@@ -1661,10 +1694,11 @@ function animateModelClip(u, it, p) {
   u.mixer.setTime(fract(n * p + (it.offset || 0)) * dur);
 }
 /* what the library models need to know: the beat, the length of the loop, and the logo for screens and labels */
-function libInfo() { return {logo: LOGO.tex || null, key: LOGO.name + '|' + (LOGO.w || 0) + '|' + (LOGO_TEX ? LOGO_TEX.uuid : ''), dim: LOGO_DIM}; }
-function libEnv(it, p, k) {
+function libInfo() { return {logo: LOGO.cut || LOGO.tex || null, key: LOGO.name + '|' + (LOGO.w || 0) + '|' + (LOGO_TEX ? LOGO_TEX.uuid : ''), dim: LOGO_DIM}; }
+function libEnv(it, p, k, u) {
+  let M = null; if (u) { u.base.updateMatrix(); const n = u.inner.children[0]; n.updateMatrix(); M = (u.toLogo || (u.toLogo = new THREE.Matrix4())).multiplyMatrices(u.base.matrix, n.matrix); }
   const B = beats(), ub = fract(B * p + 1e-6), D = S.ex.dur;
-  return {it, D, B, ub, kick: ub < .05 ? ub / .05 : Math.exp(-(ub - .05) * 7) * (1 - sstep(.85, 1, ub)), cyc: n => n > 0 ? segCycles(n, 1) : 0, dim: LOGO_DIM, k: k || 1};
+  return {it, D, B, ub, kick: ub < .05 ? ub / .05 : Math.exp(-(ub - .05) * 7) * (1 - sstep(.85, 1, ub)), cyc: n => n > 0 ? segCycles(n, 1) : 0, dim: LOGO_DIM, k: k || 1, M, solid: u && it.touch !== false && LIB[u.rec.lib].touch ? solidOf(LOGO.cut || LOGO.tex, libInfo().key, LOGO_DIM) : null};
 }
 function disposeModelMats(u) { for (const m of u.own) m.dispose(); u.own = []; }
 /* Own look = the model's own materials. Same as logo / any material: that look, in the model's own
@@ -1754,17 +1788,21 @@ async function restoreModels() {
 /* what the camera frames and where the floor goes: the logo and every model, as placed */
 const FRAME = new THREE.Box3();
 function computeFrame() {
-  FRAME.makeEmpty();
+  FRAME.makeEmpty(); let up = 0;
   const d = THREE.MathUtils.degToRad, m = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), b = new THREE.Box3(), v = new THREE.Vector3(), sc = new THREE.Vector3();
   for (const u of SEGS.concat(MSEGS)) {
     const it = itemOf(u); if (!it || it.hide || (u.model && it.follow === false)) continue;
-    if (u.model) b.copy(u.box0); else { if (u.box.isEmpty()) continue; b.copy(u.box).translate(v.set(-u.c.x, -u.c.y, 0)); }
+    if (u.model) { b.copy(u.box0); const c = u.lib && u.lib.reach && u.lib.reach(libEnv(it, 0, u.k * (it.s ?? 1) * (it.sx ?? 1), u)); if (c) b.union(c.applyMatrix4(u.inner.children[0].matrix)); } else { if (u.box.isEmpty()) continue; b.copy(u.box).translate(v.set(-u.c.x, -u.c.y, 0)); }
     const k = it.s ?? 1;
     m.compose(v.set(u.c.x + (it.x || 0), u.c.y + (it.y || 0), it.z || 0), q.setFromEuler(e.set(d(it.rx || 0), d(it.ry || 0), d(it.rz || 0))), sc.set(k * (it.sx ?? 1), k * (it.sy ?? 1), k * (it.sz ?? 1)));
-    FRAME.union(b.applyMatrix4(m));
+    FRAME.union(b.applyMatrix4(m)); if (u.model && it.center) up = 1;
   }
   if (FRAME.isEmpty()) FRAME.set(new THREE.Vector3(-LOGO_DIM.w / 2, -LOGO_DIM.h / 2, -LOGO_DIM.d / 2), new THREE.Vector3(LOGO_DIM.w / 2, LOGO_DIM.h / 2, LOGO_DIM.d / 2));
+  LIFT = up ? clamp((FRAME.max.y + FRAME.min.y) / 2, -3, 3) * .82 : 0;
 }
+/* a tall model on one side of the name: the camera moves up or down a little, so the whole picture sits in the middle */
+let LIFT = 0;
+const lift = () => OVR.clear ? 0 : LIFT;
 
 /* ---------------------------------------------------------------- move, rotate, scale on the stage (like Blender) */
 const GIZ = {tc: null, scene: null, mode: 'translate', unit: null, bar: false};
@@ -1827,8 +1865,8 @@ const LIB_IDS = LIB_GROUPS.flatMap(g => g[1]), libPos = id => { const i = LIB_ID
 /* settings that only the library models have */
 function libUI(u, it, k) {
   const m = LIB[u.rec.lib], o = m.o || [];
-  return H.sub('Look') + H.note(m.d) + (o.includes('text') || m.text ? `<label class="l3txt"><span>${esc(T('Name on it'))}</span><input type="text" maxlength="24" data-set="${k}.text" value="${esc(it.text || '')}"></label>` : '') +
-    `<div class="l3row">${m.c1 ? H.col(k + '.c1') : ''}${m.c2 ? H.col(k + '.c2') : ''}</div>` + (o.includes('glow') ? H.sl(k + '.glow', 'Light and glow', 0, 2, .01, 'pct') : '') + H.sl(k + '.rim', 'Edge light', 0, 3, .01, 'pct') + (o.includes('spin') ? H.sl(k + '.speed2', m.sp || 'Its own motion', 0, 3, .05, 'x') : '');
+  return H.sub('Look') + H.note(m.d) + (m.kinds ? H.sub('Type') + H.chips(k + '.kind', m.kinds) : '') + (m.opts || []).map(([q, l, o]) => H.sub(l) + H.chips(k + '.' + q, typeof o === 'function' ? o() : o)).join('') + (m.togs || []).map(([q, l]) => H.tg(k + '.' + q, l)).join('') + (m.touch ? H.tg(k + '.touch', 'Real contact: it stops where it touches the letters') : '') + (o.includes('text') || m.text ? `<label class="l3txt"><span>${esc(T('Name on it'))}</span><input type="text" maxlength="24" data-set="${k}.text" value="${esc(it.text || '')}"></label>` : '') +
+    `<div class="l3row">${m.c1 ? H.col(k + '.c1') : ''}${m.c2 ? H.col(k + '.c2') : ''}</div>` + (o.includes('glow') ? H.sl(k + '.glow', 'Light and glow', 0, 2, .01, 'pct') : '') + H.sl(k + '.rim', 'Edge light', 0, 3, .01, 'pct') + (o.includes('spin') ? H.sl(k + '.speed2', m.sp || 'Its own motion', 0, 3, .05, 'x') : '') + (m.hits ? H.sl(k + '.react', 'The logo reacts to it', 0, 2, .01, 'pct') : '');
 }
 function modelsPane(title = '3D models') {
   const list = MSEGS.filter(u => S.models[u.id]);
@@ -2226,10 +2264,29 @@ function ledEnv() {
   return LED.env;
 }
 function baseDistFor(aspect) {
-  const F = FRAME.isEmpty() ? null : FRAME, ex = F ? Math.max(-F.min.x, F.max.x) : LOGO_DIM.w / 2, ey = F ? Math.max(-F.min.y, F.max.y) : LOGO_DIM.h / 2, ez = F ? Math.max(-F.min.z, F.max.z) : LOGO_DIM.d / 2;
-  const f = THREE.MathUtils.degToRad(32) / 2, hw = Math.max(ex * 1.08 + .1, AURA_EXT.x * 1.03), hh = Math.max(ey * 1.08 + .1, AURA_EXT.y * 1.03);
+  const F = FRAME.isEmpty() ? null : FRAME, ex = F ? Math.max(-F.min.x, F.max.x) : LOGO_DIM.w / 2, ey = F ? Math.max(lift() - F.min.y, F.max.y - lift()) : LOGO_DIM.h / 2, ez = F ? Math.max(-F.min.z, F.max.z) : LOGO_DIM.d / 2;
+  const f = THREE.MathUtils.degToRad(32) / 2, hw = Math.max(ex * 1.08 + .1, AURA_EXT.x * 1.03), hh = Math.max(ey * 1.08 + .1, (AURA_EXT.y + (AURA_EXT.y ? Math.abs(lift()) : 0)) * 1.03);
   /* inside an LED set the logo stands a little further back, so the set shows around it */
   return Math.max(hh / Math.tan(f), hw / (Math.tan(f) * aspect)) * (S.led.id !== 'none' ? (aspect > 1.25 ? 1.38 : 1.2) : 1.14) + ez;
+}
+/* A scene brings its own light and hides the mirror floor. Off gives back what was there before,
+   unless the light was changed by hand while the scene was on. */
+const plainLight = s => s.mat.metal > .5 ? 'chrome' : 'studio';
+function ledSwitch() {
+  const L = S.led;
+  if (L.id !== 'none') {
+    if (!L.back) L.back = {light: LED.sc ? '' : S.fx.light, reflect: LED.sc ? false : S.bg.reflect};
+    [L.c1, L.c2] = LED_COLS[L.id]; S.fx.light = L.back.set = LED_LIGHT[L.id]; S.bg.reflect = false;
+  } else {
+    const b = L.back || {}; if (!b.set || S.fx.light === b.set) S.fx.light = b.light || plainLight(S);
+    if (b.reflect) S.bg.reflect = true; L.back = null;
+  }
+  schedule('bg', 0);
+}
+/* saved before Off gave the light back: the scene is gone but its light is still there */
+function healLed(s, raw) {
+  if (raw && raw.led && !('back' in raw.led) && s.led.id === 'none' && s.led.c1 && Object.values(LED_LIGHT).includes(s.fx.light)) s.fx.light = plainLight(s);
+  return s;
 }
 function buildLedScene() {
   if (LED.sc) { SCENE.remove(LED.sc.group); LED.sc.dispose(); LED.sc = null; }
@@ -2459,12 +2516,13 @@ function updateBackground() {
   const fogCol = S.fx.fogGlow ? glowTint() : LED.sc ? LED.sc.bg : b.type === 'color' ? b.color : b.type === 'gradient' ? b.g2 : '#777780';
   SCENE.fog = S.fx.fog > 0 && !key ? new THREE.FogExp2(fogCol, S.fx.fog * .09) : null; if (SCENE.fog && (!LED.sc || S.fx.fogGlow)) unTone(SCENE.fog.color);
   SHADOW.visible = b.shadow && !key;
-  if (b.reflect && !key && b.type !== 'transparent') {
+  const lm = LED.sc && LED.sc.mirror;   /* LED sets have a polished floor of their own */
+  if ((b.reflect || lm) && !key && b.type !== 'transparent') {
     if (!REFL) {
       REFL = new Reflector(new THREE.PlaneGeometry(14, 14), {textureWidth: Math.round(SIZE.w * SIZE.ss * .5), textureHeight: Math.round(SIZE.h * SIZE.ss * .5), clipBias: .002, shader: ReflectShader});
       REFL.material.transparent = true; REFL.material.depthWrite = false; REFL.rotation.x = -Math.PI / 2; REFL.renderOrder = 0; SCENE.add(REFL); placeFloor();
     }
-    REFL.material.uniforms.uAmt.value = b.reflectAmt; REFL.material.uniforms.uBlur.value = b.reflectBlur;
+    REFL.material.uniforms.uAmt.value = b.reflect ? b.reflectAmt : lm.amt; REFL.material.uniforms.uBlur.value = b.reflect ? b.reflectBlur : lm.blur;
   } else if (REFL) { SCENE.remove(REFL); REFL.dispose(); REFL = null; }
   UI.frame && UI.frame.classList.toggle('alpha', b.type === 'transparent' && !key);
   DIRTY = true;
@@ -2484,7 +2542,7 @@ function logoMask() {
   const {W, H, M} = SEG; if (!M || !TRACE) return null; const c = canvas(W, H), x = c.getContext('2d'), id = x.createImageData(W, H);
   for (let i = 0; i < W * H; i++) { id.data[i * 4] = id.data[i * 4 + 1] = id.data[i * 4 + 2] = M[i] ? 255 : 0; id.data[i * 4 + 3] = 255; } x.putImageData(id, 0, 0); return {canvas: c, w: W * TRACE.F.sc, h: H * TRACE.F.sc};
 }
-const COIL = {};
+const COIL = {}, PART_BAD = new Set(); let COIL_WAIT = null;
 function disposeTree(o) { o.traverse(x => { if (x.isInstancedMesh) x.dispose(); if (x.geometry) x.geometry.dispose(); if (x.material) [].concat(x.material).forEach(m => { for (const k of ['map', 'bumpMap', 'normalMap']) if (m[k]) m[k].dispose(); m.dispose(); }); }); }
 function ellipsePts(rx, rz, n, wob = 0, k = 0) { const a = []; for (let i = 0; i < n; i++) { const t = i / n * TAU; a.push(new THREE.Vector3(Math.cos(t) * rx, Math.sin(t * k) * wob, Math.sin(t) * rz)); } return a; }
 function buildCoils() {
@@ -2494,11 +2552,14 @@ function buildCoils() {
   const W = LOGO_DIM.w, H = LOGO_DIM.h, Dp = Math.max(LOGO_DIM.d, .15), c = S.fx.coils;
   const metalCol = () => { const m = matDef(S.mat.id); return S.obj.colorMode === 'solid' ? S.obj.color : m.side ? m.base : LOGO.edge; };
   const V = S.fx.auraVar, N = clamp(Math.round(V.places) || 1, 1, 4); let nth = 0;
+  /* sculpted parts (crown, sword, snake head) are fetched the first time they are used; then the coils are built again */
+  const need = [...new Set(COIL_LIST.flatMap(([id]) => c[id] > 0 ? auraNeeds(id, coilSet(id).kind) : []))].filter(n => !PART_BAD.has(n));
+  if (need.length) COIL_WAIT = Promise.all(need.map(n => loadAuraPart(n).catch(() => { PART_BAD.add(n); toast(T('A model file is missing next to the page:') + ' m-' + n + '.glb', 6000); }))).then(() => { COIL_WAIT = null; if (S) schedule('coils', 0); });
   for (const [id] of COIL_LIST) if (c[id] > 0 && hasAura(id)) {
     nth++; const it = coilSet(id), fit = it.fit, slots = [], ext = {x: 0, y: 0}, inner = new THREE.Group(), move = new THREE.Group(), base = new THREE.Group();
     for (let j = 0; j < N; j++) try {
       const seed = V.seed[id] | 0, glowCol = it.own ? it.col : S.fx.auraOwn ? S.fx.auraGlow : '';
-      const A = buildAura(id, c[id], {W: W * fit, H: H * fit, D: Dp * fit, metalId: it.metal || S.fx.auraMetal, logoCol: metalCol(), logoMat: S.mat, glowCol, sideCol: S.obj.two ? S.obj.side : '', mask: logoMask, beats: beats()}, {seed: j ? (seed * 31 + j * 7919) | 0 : seed, move: V.move[id], wild: V.wild, place: V.place, scale: V.scale, motion: V.motion});
+      const A = buildAura(id, c[id], {kind: it.kind, W: W * fit, H: H * fit, D: Dp * fit, metalId: it.metal || S.fx.auraMetal, logoCol: metalCol(), logoMat: S.mat, glowCol, sideCol: S.obj.two ? S.obj.side : '', mask: logoMask, beats: beats()}, {seed: j ? (seed * 31 + j * 7919) | 0 : seed, move: V.move[id], wild: V.wild, place: V.place, scale: V.scale, motion: V.motion});
       if (!A) continue; const k = j ? id + ' ' + (j + 1) : id; A.id = id; A.slot = j; A.of = N; A.lag = nth * .137; inner.add(A.group); COIL[k] = A.group; AURA[k] = A; slots.push(A); ext.x = Math.max(ext.x, A.ext[0]); ext.y = Math.max(ext.y, A.ext[1]);
     } catch (e) { console.error(e); }
     if (!slots.length) continue;
@@ -2518,8 +2579,8 @@ function coilExt() {
     AURA_EXT.x = Math.max(AURA_EXT.x, Math.abs(u.c.x + it.x) + w * cs + h * sn); AURA_EXT.y = Math.max(AURA_EXT.y, Math.abs(u.c.y + it.y) + h * cs + w * sn); }
 }
 /* the settings of one coil; made the first time they are needed */
-const COIL0 = {fit: 1, metal: '', own: false, col: '#8a2bff', bright: 1, glow: 0, beat: 0, turn: 0, float: 0, enter: 'stay', follow: true};
-function coilSet(id) { const P = S.fx.auraPos; if (!P[id]) P[id] = {...PLACE0, ...COIL0}; else for (const k in COIL0) if (P[id][k] === undefined) P[id][k] = COIL0[k]; return P[id]; }
+const COIL0 = {kind: '', react: 1, fit: 1, metal: '', own: false, col: '#8a2bff', bright: 1, glow: 0, beat: 0, turn: 0, float: 0, enter: 'stay', follow: true};
+function coilSet(id) { const P = S.fx.auraPos, q = P[id] || (P[id] = {}); if (q.react === undefined || q.x === undefined) { for (const k in PLACE0) if (q[k] === undefined) q[k] = PLACE0[k]; for (const k in COIL0) if (q[k] === undefined) q[k] = COIL0[k]; } return q; }
 const CUNITS = []; let CSEL = '';
 const COIL_ENTERS = [['stay', 'Always there'], ['grow', 'Grow in'], ['wrap', 'Wind on'], ['drop', 'Drop in'], ['whirl', 'Whirl in'], ['burst', 'Burst out']];
 function animateCoilPlaces(p) {
@@ -2551,7 +2612,7 @@ function animateCoils(p) {
     if (A.of > 1) { /* several places in one video: each one grows out of the logo, stays a while and slips back in */
       const e = Math.min(.45, .55 * A.of / S.ex.dur), x = fract(p + .5 / A.of + (A.lag % (1 / A.of)) * .6) * A.of - A.slot, s = x < 0 || x >= 1 ? 0 : Math.min(1, sstep(0, e, x), sstep(1, 1 - e, x));
       A.group.visible = OVR.freeze || s > .02; A.group.scale.setScalar(Math.max(.001, s)); if (!A.group.visible) continue; }
-    A.update(OVR.freeze && A.still ? 0 : p, n, S.ex.dur); }
+    const it = coilSet(A.id || k.split(':')[0]), H = A.hit || (A.hit = hitsOf(A.group)); H.k = (it.react ?? 1) * (A.of > 1 ? A.group.scale.x : 1) * (A.group.parent && A.group.parent.visible === false ? 0 : 1); H.b = it.bright ?? 1; H.col = it.own ? new THREE.Color(it.col) : null; A.update(OVR.freeze && A.still ? 0 : p, n, S.ex.dur, H); }
 }
 
 /* ================================================================ particles, weather and flying objects (weather.js) */
@@ -2570,32 +2631,48 @@ function bgLite() {
   const L = h => { _bc.set(h).getHSL(_bh, THREE.SRGBColorSpace); return .3 * Math.pow(_bc.r, .45) + .59 * Math.pow(_bc.g, .45) + .11 * Math.pow(_bc.b, .45); };
   return sstep(.6, .85, b.type === 'color' ? L(b.color) : (L(b.g1) + L(b.g2)) / 2);
 }
+let PART_HIT = null, PERCH = null;
+/* places on top of the letters where a butterfly can sit */
+function perches() {
+  const k = SEG.M; if (PERCH && PERCH.k === k && PERCH.w === LOGO_DIM.w && PERCH.h === LOGO_DIM.h) return PERCH.l; const E = outline({mask: logoMask, H: LOGO_DIM.h}, .004), l = [];
+  for (let i = 0; i < 9; i++) { const x = ((i * .618 + .12) % 1 - .5) * LOGO_DIM.w * .92, y = E.top(x); if (y > LOGO_DIM.h * .2) l.push(new THREE.Vector3(x, y - .01, 0)); } PERCH = {k, w: LOGO_DIM.w, h: LOGO_DIM.h, l}; return l;
+}
 function animateAir(p) {
-  if (!PARTS.length && !FLY.length) return;
+  const WX = SH.uWx.value; WX.set(0, 0, 0, 1); if (!PARTS.length && !FLY.length) return;
   const e = {D: S.ex.dur, loop: S.ex.loop, W: LOGO_DIM.w, H: LOGO_DIM.h, Dp: Math.max(LOGO_DIM.d, .15), aspect: CAM.aspect, floor: FLOOR.y, dist: baseDist() / S.obj.zoom,
     px: Math.round(SIZE.h * SIZE.ss) / (2 * Math.tan(THREE.MathUtils.degToRad(CAM.fov) / 2)), size: S.fx.flySize, beats: beats(), lite: bgLite()};
-  for (const q of PARTS) q.update(p, {...e, set: q.id === 'smoke' && S.fx.fogGlow && !S.fx.partSet.own ? {...S.fx.partSet, own: true, color: '#' + glowTint().multiplyScalar(2.2).getHexString()} : S.fx.partSet}); for (const q of FLY) q.update(p, e);
+  if (FLY.some(q => q.id === 'butterflies')) { e.logoM = LOGO_GROUP.matrixWorld; e.perch = perches(); LOGO_GROUP.updateWorldMatrix(true, false); }
+  const HP = PART_HIT || (PART_HIT = hitsOf(PART_GROUP)), land = S.fx.partSet.land ?? 1; HP.k = 0;
+  for (const q of PARTS) if (q.wet) { WX.x = Math.max(WX.x, q.wet[0] * land); WX.y = Math.max(WX.y, q.wet[1] * land); }
+  if (WX.x + WX.y > 0) { const c = Math.max(1, Math.round(S.fx.partSet.speed * S.ex.dur / 5)); WX.z = p; WX.w = LOGO_DIM.h / 2; SH.uWxK.value.x = c; LOGO_GROUP.updateWorldMatrix(true, false); SH.uLgI.value.copy(LOGO_GROUP.matrixWorld).invert(); }
+  for (const q of PARTS) q.update(p, {...e, set: q.id === 'smoke' && S.fx.fogGlow && !S.fx.partSet.own ? {...S.fx.partSet, own: true, color: '#' + glowTint().multiplyScalar(2.2).getHexString()} : S.fx.partSet}, HP); for (const q of FLY) q.update(p, e);
 }
 
 /* ================================================================ animation */
 const OBJ_ANIMS = [
   ['Turn', [['spin', 'Spin', 'Turns round and round like a coin on a table.'], ['reverse', 'Reverse Spin', 'Spins the other way.'], ['turntable', 'Turntable', 'A slow product turn, seen slightly from above.'],
-    ['flip', 'Flip', 'Flips head over heels, then rests.'], ['roll', 'Roll', 'Rolls like a wheel.'], ['turnback', 'Turn Back', 'Turns to show its back, pauses, turns home.'], ['speedspin', 'Speed Ramp', 'Winds up, spins fast, then glides to a stop.'], ['showcase', 'Showcase', 'Turns to one side, holds, then shows the other side.'], ['slowmo', 'Slow-mo Front', 'Spins fast round the back and almost stops when you see the front, like a speed ramp.'], ['gyro', 'Gyro', 'Spins on a tilted axis, like a gyroscope.'], ['orbitflip', 'Twist Flip', 'A full turn and a flip in one move, then it rests.'], ['tumble', 'Tumble', 'Rolls over in every direction, like in zero gravity.'], ['follow', 'Follow Pointer', 'Looks at your finger or mouse. In the video it sways gently.']]],
-  ['Float and sway', [['float', 'Float', 'Bobs up and down as if on water.'], ['spinfloat', 'Spin + Float', 'Slow spin while it floats.'], ['sway', 'Gentle Sway', 'Turns a little left and right.'], ['swing', 'Swing', 'Swings like a sign on a hook.'], ['wave', 'Wave', 'Wobbles on two axes.'], ['figure8', 'Figure Eight', 'Glides along a lying 8 and leans into the curves.'], ['circle', 'Fly Around', 'Flies in a circle, near and far.']]],
-  ['Bounce', [['bounce', 'Bounce', 'Jumps and lands with a squash.'], ['squash', 'Squash', 'Breathes in and out.'], ['jelly', 'Jelly', 'Wobbles like jelly, then settles.'], ['toss', 'Coin Toss', 'Is thrown up, spins in the air and lands.'], ['hang', 'Zero Gravity', 'Leaps up, hangs in slow motion, and drops.']]],
-  ['Beat', [['pulse', 'Pulse on beat', 'Pops on every beat. Set the BPM below.'], ['heartbeat', 'Heartbeat', 'A double beat: ba-dum.'], ['shake', 'Shake bursts', 'Short hard shakes on the beat.'], ['punch', 'Punch', 'Hits toward the camera on the beat and tilts left, then right.'], ['nod', 'Nod', 'Nods its head to the music.'], ['snap', 'Beat Snap', 'Snaps to a new angle on every beat.'], ['whip', 'Beat Spin', 'A whip-fast full turn on every fourth beat.'], ['glitch', 'Glitch', 'Jumps and stretches like a broken signal on the beat.'], ['groove', 'Groove', 'Rocks from side to side and bounces to the beat.']]],
+    ['flip', 'Flip', 'Flips head over heels, then rests.'], ['roll', 'Roll', 'Rolls like a wheel.'], ['turnback', 'Turn Back', 'Turns to show its back, pauses, turns home.'], ['speedspin', 'Speed Ramp', 'Winds up, spins fast, then glides to a stop.'], ['showcase', 'Showcase', 'Turns to one side, holds, then shows the other side.'], ['slowmo', 'Slow-mo Front', 'Spins fast round the back and almost stops when you see the front, like a speed ramp.'], ['gyro', 'Gyro', 'Spins on a tilted axis, like a gyroscope.'], ['orbitflip', 'Twist Flip', 'A full turn and a flip in one move, then it rests.'], ['tumble', 'Tumble', 'Rolls over in every direction, like in zero gravity.'], ['barrel', 'Barrel Roll', 'Rolls toward the camera like a jet, then slides back.'], ['spring', 'Spring Load', 'Is pulled back like a spring, shoots forward and shivers to a stop.'], ['follow', 'Follow Pointer', 'Looks at your finger or mouse. In the video it sways gently.']]],
+  ['Float and sway', [['float', 'Float', 'Bobs up and down as if on water.'], ['spinfloat', 'Spin + Float', 'Slow spin while it floats.'], ['sway', 'Gentle Sway', 'Turns a little left and right.'], ['swing', 'Swing', 'Swings like a sign on a hook.'], ['wave', 'Wave', 'Wobbles on two axes.'], ['figure8', 'Figure Eight', 'Glides along a lying 8 and leans into the curves.'], ['circle', 'Fly Around', 'Flies in a circle, near and far.'], ['skid', 'Car Drift', 'Slides from side to side with its nose turned in, like a drifting car.']]],
+  ['Bounce', [['bounce', 'Bounce', 'Jumps and lands with a squash.'], ['squash', 'Squash', 'Breathes in and out.'], ['jelly', 'Jelly', 'Wobbles like jelly, then settles.'], ['toss', 'Coin Toss', 'Is thrown up, spins in the air and lands.'], ['hang', 'Zero Gravity', 'Leaps up, hangs in slow motion, and drops.'], ['heavy', 'Heavy Drop', 'Lifts slowly, then slams down like a ton of steel. The metal rings.']]],
+  ['Beat', [['pulse', 'Pulse on beat', 'Pops on every beat. Set the BPM below.'], ['heartbeat', 'Heartbeat', 'A double beat: ba-dum.'], ['shake', 'Shake bursts', 'Short hard shakes on the beat.'], ['punch', 'Punch', 'Hits toward the camera on the beat and tilts left, then right.'], ['nod', 'Nod', 'Nods its head to the music.'], ['snap', 'Beat Snap', 'Snaps to a new angle on every beat.'], ['whip', 'Beat Spin', 'A whip-fast full turn on every fourth beat.'], ['glitch', 'Glitch', 'Jumps and stretches like a broken signal on the beat.'], ['groove', 'Groove', 'Rocks from side to side and bounces to the beat.'], ['scratch', 'DJ Scratch', 'Scratches back and forth like a record under your hand, then spins off.'], ['bassdrop', 'Bass Drop', 'Winds up slower and slower, holds its breath, then the bass drops and it blasts out.']]],
 ];
 const CAM_ANIMS = [['still', 'Still', 'The camera holds its place. Drag on the stage to choose the angle.'], ['orbit', 'Orbit', 'Circles all the way round the object.'], ['slow', 'Slow Orbit', 'Drifts a little to each side.'],
   ['push', 'Push In', 'Moves slowly closer, then resets.'], ['pull', 'Pull Out', 'Starts close and moves back.'], ['drift', 'Drift', 'Floats like a hand-held camera.'], ['dolly', 'Dolly Zoom', 'The famous vertigo effect: the background stretches.'],
   ['tilt', 'Tilt', 'Looks up and down.'], ['crane', 'Crane Up', 'Rises above the object and comes back.'],
-  ['cuts', 'Beat Cuts', 'Cuts to another angle every two beats, like a music video. Set the BPM in Object motion.'], ['closeups', 'Close-ups', 'Glides over the logo very near, then pulls back to show all of it.'], ['hero', 'Hero Low', 'A low camera that sweeps from one side to the other, looking up.'], ['rush', 'Rush In', 'Races in on the beat and drifts back.'], ['spiral', 'Spiral', 'Circles round while it rises and sinks.']];
+  ['cuts', 'Beat Cuts', 'Cuts to another angle every two beats, like a music video. Set the BPM in Object motion.'], ['closeups', 'Close-ups', 'Glides over the logo very near, then pulls back to show all of it.'], ['hero', 'Hero Low', 'A low camera that sweeps from one side to the other, looking up.'], ['rush', 'Rush In', 'Races in on the beat and drifts back.'], ['spiral', 'Spiral', 'Circles round while it rises and sinks.'],
+  ['drone', 'Drone', 'Dives under the logo, banks round it and pulls up over the top.'], ['bullet', 'Bullet Time', 'Races round to the other side while everything seems to stop, then holds.'], ['whippan', 'Whip Pan', 'Whips from one angle to the next on the beat and overshoots a little.'], ['snapzoom', 'Snap Zoom', 'Snaps closer on two beats, then falls back.']];
 const animName = id => { for (const [, l] of OBJ_ANIMS) for (const a of l) if (a[0] === id) return a; return ['none', 'None', 'The object stands still.']; };
 const camName = id => CAM_ANIMS.find(a => a[0] === id) || CAM_ANIMS[0];
-const BASE_CYC = {spin: 1.5, reverse: 1.5, turntable: 1, flip: 2, roll: 1, turnback: 1, follow: 2, float: 2, spinfloat: 1, sway: 2, swing: 2, wave: 2, bounce: 5, squash: 4, jelly: 2, speedspin: 2, showcase: 1, tumble: 1, figure8: 2, circle: 1, slowmo: 2, gyro: 2, orbitflip: 2, toss: 3, hang: 2};
+const BASE_CYC = {spin: 1.5, reverse: 1.5, turntable: 1, flip: 2, roll: 1, turnback: 1, follow: 2, float: 2, spinfloat: 1, sway: 2, swing: 2, wave: 2, bounce: 5, squash: 4, jelly: 2, speedspin: 2, showcase: 1, tumble: 1, figure8: 2, circle: 1, slowmo: 2, gyro: 2, orbitflip: 2, toss: 3, hang: 2, barrel: 2, spring: 2, skid: 2, heavy: 2};
 /* whole cycles per loop when "perfect loop" is on, so the last frame meets the first */
 function cycles(base, coil = false) { const c = base * S.ex.dur / 10 * (coil ? 1 : S.anim.speed); return S.ex.loop ? Math.max(1, Math.round(c)) : c; }
 function beats() { const b = S.anim.bpm * S.ex.dur / 60; return S.ex.loop ? Math.max(1, Math.round(b)) : b; }
 const POINTER = {x: 0, y: 0, sx: 0, sy: 0};
+/* a wide logo that rolls upright steps back just far enough to stay in the picture */
+function rollFit(an, want) {
+  const s = Math.abs(Math.sin(an)), c = Math.abs(Math.cos(an)), w = LOGO_DIM.w / 2, h = LOGO_DIM.h / 2, t = Math.tan(THREE.MathUtils.degToRad(16)), need = Math.max((w * s + h * c) / t, (w * c + h * s) / (t * CAM.aspect)) * (1.08 + .18 * s) + LOGO_DIM.d / 2;
+  return Math.min(want, Math.min(want, 0) + Math.max(-14, baseDist() - need));
+}
 function objPose(t, o) {
   const D = S.ex.dur, p = t / D, a = S.anim.amt, id = S.anim.obj, n = cycles(BASE_CYC[id] || 1);
   const u = fract(n * p), k = Math.floor(n * p);
@@ -2604,7 +2681,7 @@ function objPose(t, o) {
     case 'reverse': o.ry -= TAU * n * p; break;
     case 'turntable': o.ry += TAU * n * p; o.rx += .22 * a; break;
     case 'flip': o.rx += TAU * (k + easeIO(clamp(u / .55, 0, 1))); break;
-    case 'roll': o.rz -= TAU * n * p; break;
+    case 'roll': o.rz -= TAU * n * p; o.pz += rollFit(TAU * n * p, 0); break;
     case 'turnback': o.ry += Math.PI * (2 * k + easeIO(clamp(u / .35, 0, 1)) + easeIO(clamp((u - .5) / .35, 0, 1))); break;
     case 'follow': if (!EXPORTING) { o.ry += POINTER.sx * .7 * a; o.rx += -POINTER.sy * .45 * a; } else { o.ry += .4 * a * Math.sin(TAU * n * p); o.rx += .12 * a * Math.sin(TAU * 2 * n * p); } break;
     case 'float': o.py += .12 * a * Math.sin(TAU * n * p); o.rx += .07 * a * Math.sin(TAU * n * p + 1); o.rz += .035 * a * Math.cos(TAU * n * p); break;
@@ -2630,6 +2707,12 @@ function objPose(t, o) {
     case 'glitch': { const B = beats(), x = B * p + 1e-6, bi = Math.floor(x), ub = fract(x); if (ub < .3) { const z = bi * 31 + Math.floor(ub * 26), h = j => (hsh(z, j) - .5) * (hsh(z, 9) < .7 ? 1 : 0) * a; o.px += .2 * h(1); o.py += .1 * h(2); o.pz += .4 * h(3); o.sx *= 1 + .4 * h(4); o.sy *= 1 + .25 * h(5); o.ry += .5 * h(6); } break; }
     case 'groove': { const B = S.ex.loop ? Math.max(2, Math.round(beats() / 2) * 2) : beats(), w = Math.PI * B * p, d = Math.abs(Math.cos(w)); o.rz += .10 * a * Math.sin(w); o.px += .07 * a * Math.sin(w); o.py += .07 * a * (d - .6); o.ry += .22 * a * Math.sin(w); o.sy *= 1 + .04 * a * (d - .5); break; }
     case 'punch': { const B = beats(), ub = fract(B * p), bi = Math.floor(B * p + 1e-6), e = ub < .05 ? ub / .05 : Math.exp(-(ub - .05) * 6) * (1 - sstep(.8, 1, ub)), sd = bi % 2 ? 1 : -1; o.pz += .55 * a * e; o.rz += .07 * a * sd * e; o.ry += .16 * a * sd * e; break; }
+    case 'barrel': { const e = easeIO(clamp(u / .62, 0, 1)), h = Math.sin(Math.PI * clamp(u / .8, 0, 1)); o.rz -= TAU * e; o.pz += rollFit(TAU * e, .45 * a * h * h); o.py += .06 * a * Math.sin(TAU * clamp(u / .8, 0, 1)); o.ry += .42 * a * Math.sin(TAU * clamp(u / .8, 0, 1)); o.rx += .16 * a * h; break; }
+    case 'spring': { const b = easeIO(clamp((u - .05) / .33, 0, 1)), g = u > .40 ? 1 - Math.pow(1 - clamp((u - .40) / .05, 0, 1), 3) : 0, w = u > .43 ? Math.exp(-(u - .43) * 10) * Math.cos((u - .43) * 62) * (1 - sstep(.9, 1, u)) : 0, sh = b * (1 - g); o.pz += a * (-.95 * sh + (u > .43 ? .55 * w : .55 * g)); o.rx += a * (-.30 * sh + .16 * w); o.sx *= 1 - .07 * a * sh + .05 * a * w; o.sy *= 1 + .06 * a * sh - .06 * a * w; o.rz += .02 * a * sh * Math.sin(u * 190); break; }
+    case 'skid': { const w = TAU * n * p, x = Math.sin(w), v = Math.cos(w); o.px += .34 * a * x; o.pz += .34 * a * (Math.abs(x) - .5); o.ry += a * (.62 * Math.sin(w + .55) + .10 * Math.sin(3 * w)); o.rz -= .10 * a * Math.sin(w + .9); o.rx += .05 * a * v * v; break; }
+    case 'heavy': { const up = easeIO(clamp((u - .10) / .42, 0, 1)), dn = Math.pow(clamp((u - .56) / .075, 0, 1), 2.2), h = up * (1 - dn), q = u - .635, l = q > 0 ? Math.exp(-q * 15) * Math.sin(q * 70) * (1 - sstep(.9, 1, u)) : 0, sq = q > 0 ? Math.exp(-q * 20) * Math.cos(q * 55) : 0; o.py += a * (.50 * h * clamp(1.15 / CAM.aspect, .45, 1) - .05 * sq); o.rz += a * (.13 * h + .035 * l); o.rx += a * (-.20 * h + .05 * l); o.sy *= 1 - .20 * a * Math.max(-.4, sq); o.sx *= 1 + .10 * a * Math.max(-.4, sq); o.sz *= 1 + .10 * a * Math.max(-.4, sq); break; }
+    case 'scratch': { /* one bar of four beats: three scratches, then it lets go */ const m = Math.max(1, Math.round(beats() / 4)), x = m * p, i = Math.floor(x + 1e-9), v = fract(x) * 4, b = Math.floor(v), f = fract(v), hand = (t0, c) => Math.sin(Math.PI * clamp(f / t0, 0, 1)) * (c ? Math.cos(TAU * c * f) * .5 + .5 : 1); let y = 0; if (b === 0) y = -.62 * hand(.55, 0); else if (b === 1) y = -.62 * hand(.40, 0) - (f > .5 ? .42 * Math.sin(Math.PI * clamp((f - .5) / .42, 0, 1)) : 0); else if (b === 2) y = -.52 * Math.abs(Math.sin(TAU * f * 1.5)) * (1 - f * .4); else y = TAU * easeIO(clamp(f / .92, 0, 1)); o.ry += TAU * i + (b < 3 ? y * a : y); o.rz += .05 * a * (b < 3 ? y : 0); o.rx += .10 * a; o.pz += b === 3 ? .22 * a * Math.sin(Math.PI * clamp(f / .92, 0, 1)) : 0; break; }
+    case 'bassdrop': { const m = Math.max(1, Math.round(beats() / 8)), x = m * p, i = Math.floor(x + 1e-9), u8 = fract(x), wi = clamp(u8 / .44, 0, 1), hold = sstep(.36, .47, u8) * (1 - sstep(.495, .51, u8)), v = u8 - .5, bl = v > 0 ? Math.exp(-v * 9) : 0, B = v > 0 ? fract(v * 8 + 1e-6) : 0, kick = v > 0 ? (B < .06 ? B / .06 : Math.exp(-(B - .06) * 6) * (1 - sstep(.8, 1, B))) : 0; o.ry += TAU * i + (v <= 0 ? -.55 * a * (1 - Math.pow(1 - wi, 2.2)) : (TAU + .55 * a) * (1 - Math.pow(1 - clamp(v / .30, 0, 1), 3)) - .55 * a); o.pz += a * (-.55 * sstep(0, 1, wi) * (v <= 0 ? 1 : Math.max(0, 1 - v * 40)) + (v > 0 ? .42 * bl * Math.min(1, v * 40) * Math.abs(Math.cos(Math.min(1, v / .30) * Math.PI)) + .14 * kick : 0)); const sc = 1 - .14 * a * hold + (v > 0 ? .07 * a * kick * (1 - bl) : 0); o.sx *= sc; o.sy *= sc; o.sz *= sc; if (v <= 0) { const tr = Math.pow(wi, 3) * a; o.px += .018 * tr * Math.sin(t * 95); o.py += .014 * tr * Math.sin(t * 121 + 1); } break; }
     case 'nod': { const B = beats(), ub = fract(B * p), e = ub < .22 ? easeIO(ub / .22) : 1 - easeIO((ub - .22) / .78); o.rx += .2 * a * e; o.py -= .05 * a * e; o.rz += .035 * a * Math.sin(TAU * Math.max(1, Math.round(B / 4)) * p); break; }
     case 'pulse': case 'heartbeat': case 'shake': {
       const B = beats() / (id === 'shake' ? 2 : 1), ub = fract(B * p), env = x => x < 0 ? 0 : x < .04 ? x / .04 : Math.exp(-(x - .04) * 9);
@@ -2640,6 +2723,16 @@ function objPose(t, o) {
     }
   }
 }
+/* what a motion does to the metal: landings and hits send a shock through it and flash */
+let OWN_HIT = null;
+function motionHits(t) {
+  const D = S.ex.dur, p = t / D, id = S.anim.obj, a = S.anim.amt; if (a < .05 || (S.anim.custom && S.anim.custom.on) || !LOGO_GROUP) return; if (!OWN_HIT || OWN_HIT.g !== LOGO_GROUP) { OWN_HIT = hitsOf(LOGO_GROUP); OWN_HIT.g = LOGO_GROUP; }
+  const H = OWN_HIT, n = cycles(BASE_CYC[id] || 1), u = fract(n * p), T = D / n, B = beats(), ub = fract(B * p + 1e-6) * D / B, h = LOGO_DIM.h / 2, w = LOGO_DIM.w / 2, z = LOGO_DIM.d / 2 + .3; H.k = .035 * Math.min(1.2, a);
+  const land = (q, k) => { if (q < 0 || q > 1.6) return; H.shock(W3A.set(0, -h, 0), W3B.set(0, k, 0), q, 1.1); H.light(W3A.set(0, -h * 1.2, z), WHITE_L, .9, 1.1 * k * Math.exp(-q * 6)); }, face = (q, k, x = 0) => { if (q < 0 || q > 1.6) return; H.shock(W3A.set(x, 0, 0), W3B.set(0, 0, k), q, 1.0); H.light(W3A.set(x, 0, z + .2), WHITE_L, .9, .9 * k * Math.exp(-q * 7)); };
+  if (id === 'bounce') land(u * T, .35); else if (id === 'toss') land((u - .8) * T, .5); else if (id === 'hang') land((u - .85) * T, .55); else if (id === 'heavy') land((u - .635) * T, 1.1); else if (id === 'spring') face((u - .43) * T, .7);
+  else if (id === 'punch') face(ub, .5); else if (id === 'pulse' || id === 'heartbeat') face(ub, .28); else if (id === 'snap') face(ub, .25, (Math.floor(B * p + 1e-6) % 2 ? .5 : -.5) * w); else if (id === 'whip') { const m = Math.max(1, Math.round(B / 4)); face((fract(m * p) - .3) * D / m, .5); } else if (id === 'bassdrop') { const m = Math.max(1, Math.round(B / 8)); face((fract(m * p) - .5) * D / m, 1.1); }
+}
+const W3A = new THREE.Vector3(), W3B = new THREE.Vector3(), WHITE_L = new THREE.Color('#ffffff');
 function camPose(t, c) {
   const D = S.ex.dur, p = t / D, id = S.anim.cam, m = S.ex.loop ? Math.max(1, Math.round(S.anim.camSpeed * D / 10)) : S.anim.camSpeed * D / 10;
   const u = fract(m * p), ramp = u < .82 ? easeIO(u / .82) : 1 - easeIO((u - .82) / .18);
@@ -2656,6 +2749,10 @@ function camPose(t, c) {
     case 'closeups': { const W = LOGO_DIM.w, z = 1 - sstep(.60, .74, u) + sstep(.86, 1, u), v = u < .8 ? clamp(u / .70, 0, 1) : 0; c.ox += lerp(-.34, .30, v) * W * z; c.oy += .10 * LOGO_DIM.h * Math.sin(v * 5) * z; c.dist *= lerp(1, .40, z); c.az += lerp(-.55, .5, v) * z; c.el += .16 * Math.sin(v * 4) * z; break; }
     case 'hero': { const w = Math.sin(TAU * m * p); c.az += .8 * w; c.el -= .30 + .05 * Math.cos(2 * TAU * m * p); c.dist *= .92; c.roll += .05 * w; break; }
     case 'rush': { const N = Math.max(1, Math.round(beats() / 4)), v = fract(N * p), e = v < .12 ? easeIO(v / .12) : 1 - easeIO((v - .12) / .88); c.dist *= 1 - .36 * e; c.fov += 10 * Math.sin(Math.PI * clamp(v / .16, 0, 1)); c.az += .16 * (Math.floor(N * p) % 2 ? 1 : -1) * e; break; }
+    case 'drone': { const w = TAU * m * p, W = LOGO_DIM.w; c.az += .85 * Math.sin(w); c.el += .36 * Math.sin(2 * w + .7) - .04; c.dist *= .84 - .22 * Math.cos(2 * w) * .8; c.ox += .16 * W * Math.sin(w + 1.2); c.oy += .10 * LOGO_DIM.h * Math.cos(2 * w); c.roll += -.24 * Math.cos(w) + .05 * Math.sin(2 * w); c.fov += 7 + 5 * Math.cos(2 * w); break; }
+    case 'bullet': { const V = [[-.62, .06], [.62, .10]], e = easeIO(clamp(u / .22, 0, 1)) - easeIO(clamp((u - .5) / .22, 0, 1)), g = Math.sin(Math.PI * clamp(u / .22, 0, 1)) + Math.sin(Math.PI * clamp((u - .5) / .22, 0, 1)); c.az += lerp(V[0][0], V[1][0], e) + .14 * Math.sin(TAU * u); c.el += lerp(V[0][1], V[1][1], e) - .10 * g; c.dist *= .92 - .20 * g; c.roll += .10 * g * (u < .4 ? 1 : -1); c.fov += 9 * g; break; }
+    case 'whippan': { const N = S.ex.loop ? Math.max(2, Math.round(beats() / 4) * 2) : beats() / 2, x = N * p + 1e-6, i = Math.floor(x), f = fract(x), V = [[-.55, .08, -.06], [.50, -.14, .05], [-.18, .30, .03], [.72, .12, -.07]], A = V[(((i - 1) % N + N) % N) % 4], C = V[(i % N) % 4], e = easeOutBack(clamp(f / .26, 0, 1)), q = Math.sin(Math.PI * clamp(f / .22, 0, 1)); c.az += lerp(A[0], C[0], e) + .05 * f; c.el += lerp(A[1], C[1], e); c.roll += lerp(A[2], C[2], e); c.fov += 6 * q; c.dist *= .95 - .05 * f * (1 - sstep(.9, 1, f)); break; }
+    case 'snapzoom': { const N = Math.max(1, Math.round(beats() / 4)), v = fract(N * p + 1e-6) * 4, st = x => 1 - Math.pow(1 - clamp(x / .16, 0, 1), 3), z = v < 1 ? st(v) * .5 : v < 2 ? .5 + .5 * st(v - 1) : 1 - easeIO(clamp((v - 2) / 1.8, 0, 1)); c.dist *= 1 - .40 * z; c.roll += .035 * z * (Math.floor(N * p + 1e-6) % 2 ? 1 : -1); c.az += .12 * z * (Math.floor(N * p + 1e-6) % 2 ? -1 : 1); c.fov += 5 * ((v < .16 ? Math.sin(Math.PI * v / .16) : 0) + (v > 1 && v < 1.16 ? Math.sin(Math.PI * (v - 1) / .16) : 0)); break; }
     case 'spiral': c.az += TAU * m * p; c.el += .42 * Math.sin(TAU * m * p); c.dist *= 1 - .12 * Math.cos(TAU * m * p); break;
   }
 }
@@ -2717,12 +2814,12 @@ function applyTime(t) {
   const el = clamp(c.el, -1.35, 1.35);
   CAM.fov = c.fov; CAM.updateProjectionMatrix();
   CAM.position.set(Math.sin(c.az) * Math.cos(el) * c.dist + c.ox, Math.sin(el) * c.dist + c.oy, Math.cos(c.az) * Math.cos(el) * c.dist);
-  CAM.up.set(Math.sin(c.roll), Math.cos(c.roll), 0); CAM.lookAt(c.ox, c.oy, 0);
+  CAM.up.set(Math.sin(c.roll), Math.cos(c.roll), 0); CAM.lookAt(c.ox, c.oy, 0); CAM.position.y += lift();
   if (LED.sc) LED.sc.update(p, S.led.motion);
   if (WALL_TEX) WALL_TEX.offset.x = -fract(segCycles(1, 1) * p);
   SCENE.environmentRotation.y = LED.sc ? 0 : .5 * Math.sin(TAU * segCycles(1, 1) * p);
-  animateSegs(p); drawReveal(); animateSweep(p); animateCoils(p); 
-  animateAir(p);
+  hitReset(); motionHits(p * D); animateSegs(p); drawReveal(); animateSweep(p); animateCoils(p);
+  animateAir(p); applyHits();
   /* contact shadow follows the footprint and height */
   PIVOT.updateMatrixWorld(true);
   if (LOGO_MESH && SHADOW.visible) {
@@ -2732,7 +2829,7 @@ function applyTime(t) {
     SHADOW.material.opacity = S.bg.shadowAmt * clamp(1 - lift * .55, .25, 1) * (RV ? RV.vis * clamp(RV.k + .1, 0, 1) * clamp(RV.x * 3, 0, 1) : 1);
   }
   /* key light orbits a little with the camera so reflections stay alive */
-  KEY.position.set(3 * Math.cos(c.az) + 5 * Math.sin(c.az), 4, 5 * Math.cos(c.az) - 3 * Math.sin(c.az));
+  KEY.position.set(2.4 * Math.cos(c.az) + 4.6 * Math.sin(c.az), 4.8, 4.6 * Math.cos(c.az) - 2.4 * Math.sin(c.az));
   updatePost(p, c);
 }
 
@@ -2786,13 +2883,40 @@ function updatePost(p, c) {
   if (SCENE.fog) SCENE.fog.density = fx.fog * .09;
 }
 
+/* What the objects do to the logo in this frame: pushes, turns, squeezes, shocks, heat and light. Every coil, model and
+   effect fills this in from the position in the loop alone, so preview and export match and the loop closes. */
+const HIT = {p: new THREE.Vector3(), r: new THREE.Vector3(), q: 0, l: [], h: [], w: []}, GLOWS = [], HEATS = [], SHOCKS = []; let FXQ = 2;   /* 2 all of it, 1 without contact shade and mirror, 0 no shadows either: the preview steps down on slow devices */
+function hitReset() { HIT.p.set(0, 0, 0); HIT.r.set(0, 0, 0); HIT.q = 0; HIT.l.length = HIT.h.length = HIT.w.length = 0; }
+/* places are given in the space of `g`, the group of the object. o.k: how strongly it acts on the logo, o.b: how bright it is */
+function hitsOf(g) {
+  const o = {k: 1, b: 1, col: null, push(x, y, z = 0) { HIT.p.x += x * o.k; HIT.p.y += y * o.k; HIT.p.z += z * o.k; }, turn(x, y, z = 0) { HIT.r.x += x * o.k; HIT.r.y += y * o.k; HIT.r.z += z * o.k; }, squash(q) { HIT.q += q * o.k; },
+    shock(p, d, t, r = .7) { if (t >= 0 && t < 1.6 && o.k > .01) HIT.w.push({g, p: p.clone(), d: d.clone().multiplyScalar(o.k), t, r}); }, heat(p, r, k) { if (k * o.k > .01) HIT.h.push({g, p: p.clone(), r, k: k * Math.min(1.3, o.k)}); }, light(p, c, r, k) { if (k * o.b > .004) HIT.l.push({g, p: p.clone(), c: o.col || c, r, k: k * o.b}); }};
+  return o;
+}
+function applyHits() {
+  const g = LOGO_GROUP, q = clamp(HIT.q, -.35, .35); if (!OVR.freeze) { g.position.add(HIT.p); g.rotation.x += HIT.r.x; g.rotation.y += HIT.r.y; g.rotation.z += HIT.r.z; g.scale.x *= 1 + q * .55; g.scale.z *= 1 + q * .4; g.scale.y *= 1 - q; }
+  PIVOT.updateMatrixWorld(true); FREE.updateMatrixWorld(true); GLOWS.length = HEATS.length = SHOCKS.length = 0;
+  for (const l of HIT.l) GLOWS.push({p: l.g.localToWorld(l.p), c: l.c, r: l.r, k: l.k}); if (OVR.freeze) return;
+  for (const h of HIT.h) HEATS.push({p: h.g.localToWorld(h.p), r: h.r, k: h.k}); for (const w of HIT.w) { const m = w.g.localToWorld(w.p.clone().add(w.d)); w.g.localToWorld(w.p); SHOCKS.push({p: w.p, d: m.sub(w.p), t: w.t, r: w.r}); }
+}
+const LOGO_MATS = new Set();
+function shadePass(seed) {
+  const f = S.fx.shade, q = EXPORTING ? 2 : FXQ, all = RV ? clamp(RV.k * 1.4 - .4, 0, 1) * clamp(RV.x * 3 - 1, 0, 1) : 1;
+  for (const g of [LOGO_GROUP, COILS, FREE, FLY_GROUP]) tagSolid(g); if (LED.sc) tagSolid(LED.sc.group);
+  const F = FRAME.isEmpty() ? null : FRAME, ext = Math.hypot(Math.max(LOGO_DIM.w / 2, AURA_EXT.x, F ? Math.max(-F.min.x, F.max.x) : 0), Math.max(LOGO_DIM.h / 2, AURA_EXT.y, F ? Math.max(-F.min.y, F.max.y) : 0)) * 1.02 + .35;
+  SH.uShK.value.y = .75; SH.uShK.value.z = f.glow; setGlows(GLOWS); setHeat(HEATS); setShocks(SHOCKS);
+  const front = COILS.children.length + FREE.children.length + FLY_GROUP.children.length > 0; LOGO_MATS.clear(); LOGO_GROUP.traverse(o => { for (const m of o.material ? [].concat(o.material) : []) if (m.isMeshStandardMaterial) LOGO_MATS.add(m); });
+  mirrorScene(R, SCENE, CAM, {amt: front && q > 1 && !OVR.freeze ? f.mirror * all : 0, mats: LOGO_MATS, keep: [PIVOT, FREE, FLY_GROUP], hide: [LOGO_GROUP, ...(RVFX ? [RVFX.group] : [])], pivot: PIVOT, ex: LOGO_DIM.w / 2 + .75, ey: LOGO_DIM.h / 2 + .75, far: 2.6, size: !EXPORTING && innerWidth < 900 ? 640 : 1024});
+  shadeScene(R, SCENE, CAM, {w: Math.round(SIZE.w * SIZE.ss), h: Math.round(SIZE.h * SIZE.ss), shadow: q > 0 ? f.shadow * all : 0, contact: q > 1 ? f.contact * all : 0, dir: KEY.position, ext, soft: .34, map: !EXPORTING && innerWidth < 900 ? 1024 : 2048, seed});
+}
+function drawScene(seed = 0) { shadePass(seed); COMPOSER.render(); SH.uShK.value.x = SH.uShK.value.z = 0; SH.uOn.value.set(0, 0, 0, 0); }
 /* Render one frame. `sub` sub-frames are blended for motion blur (shutter = mblur). */
 function renderFrame(t, sub = 1, fps = 30) {
   const shutter = S.fx.cam.mblur;
-  if (sub <= 1 || shutter < .02) { applyTime(t); COMPOSER.render(); present(COMPOSER.readBuffer.texture); return; }
+  if (sub <= 1 || shutter < .02) { applyTime(t); drawScene(); present(COMPOSER.readBuffer.texture); return; }
   for (let k = 0; k < sub; k++) {
     const tk = t - shutter * (1 - (k + .5) / sub) / fps;
-    applyTime(tk); COMPOSER.render();
+    applyTime(tk); drawScene(k);
     const src = COMPOSER.readBuffer.texture, dst = ACC[k % 2], prev = ACC[(k + 1) % 2];
     ACCQ.material.uniforms.a.value = k ? prev.texture : src; ACCQ.material.uniforms.b.value = src; ACCQ.material.uniforms.w.value = 1 / (k + 1);
     R.setRenderTarget(dst); ACCQ.render(R);
@@ -2931,6 +3055,29 @@ const H = {
   sub: t => `<div class="l3sub">${esc(T(t))}</div>`,
   note: (t, c = '') => `<p class="l3note ${c}">${esc(T(t))}</p>`,
 };
+/* ---- small pictures on the buttons. Every sheet is a plain picture file next to index.html; if one is missing, its buttons
+   show their names only. Moving sheets have one row per choice and PV_N pictures across; still sheets are 10 across. */
+const PV_N = 14;
+const PV = {
+  obj: {f: 'pv-motion.jpg', keys: OBJ_ANIMS.flatMap(g => g[1].map(a => a[0])), n: PV_N}, let: {f: 'pv-letters.jpg', keys: LETTER_ANIMS.flatMap(g => g[1].map(a => a[0])), n: PV_N},
+  cam: {f: 'pv-camera.jpg', keys: CAM_ANIMS.map(a => a[0]), n: PV_N}, rev: {f: 'pv-reveal.jpg', keys: REVEAL_GROUPS.flatMap(g => g[1]), n: PV_N},
+  fx: {f: 'pv-effects.jpg', keys: [...LOOKS.map(a => 'look:' + a[0]), ...LIGHTS.map(a => 'light:' + a[0]), ...GRADES.map(a => 'grade:' + a[0]), ...LED_THEMES.map(a => 'led:' + a[0]), ...COIL_LIST.map(a => 'coil:' + a[0]), ...PART_LIST.map(a => 'part:' + a[0]), ...FLY_LIST.map(a => 'fly:' + a[0]), ...Object.keys(AURA_KINDS).flatMap(c => AURA_KINDS[c].filter(k => k[0]).map(k => `kind:${c}:${k[0]}`))]},
+};
+/* seconds one round takes in the picture */
+const PV_T = {obj: {tumble: 3, turntable: 3, spinfloat: 3, gyro: 2.8, speedspin: 2.6, showcase: 3, figure8: 3, circle: 3, bassdrop: 2.8, scratch: 2.2, slowmo: 2.6, bounce: 1.1, pulse: .9, heartbeat: 1.1, punch: 1.2, nod: .9, whip: 1.8, shake: 1.2}, let: {beat: 2, bars: 1.6, glitch: 1.2, keys: 2, wave: 1.8}, cam: {cuts: 4, whippan: 3.2, snapzoom: 2, rush: 2, closeups: 3.4, orbit: 3, spiral: 3}, rev: {}};
+const PV_BAD = new Set();
+function loadPics() { for (const k in PV) { const im = new Image(); im.onerror = () => { PV_BAD.add(k); if (ROOT) renderPane(); }; im.src = PV[k].f; } }
+function picOf(sheet, key) {
+  if (/^kind:\w+:$/.test(key)) key = 'coil:' + key.split(':')[1];   /* the first type is the coil's own picture */
+  const P = PV[sheet], i = P.keys.indexOf(key); if (i < 0 || PV_BAD.has(sheet)) return '';
+  if (P.n) return `<i class="mv" style="background-image:url(${P.f});background-size:${P.n * 100}% ${P.keys.length * 100}%;background-position-y:${P.keys.length > 1 ? i * 100 / (P.keys.length - 1) : 0}%;--pt:${(PV_T[sheet] || {})[key] || 2.2}s${sheet === 'obj' || sheet === 'cam' ? ';--p0:15.38%' : ''}"></i>`;
+  const rows = Math.ceil(P.keys.length / 10); return `<i style="background-image:url(${P.f});background-size:1000% ${rows * 100}%;background-position:${(i % 10) * 100 / 9}% ${rows > 1 ? Math.floor(i / 10) * 100 / (rows - 1) : 0}%"></i>`;
+}
+H.pics = (path, opts, sheet, pre = '', tog = false) => `<div class="l3pics${PV_BAD.has(sheet) ? ' nopic' : ''}">${opts.map(([v, l]) => { const on = tog ? getP(S, path + '.' + v) > 0 : getP(S, path) === v; return `<button type="button" ${tog ? `data-tog="${path}.${v}"` : `data-pick="${path}" data-v="${v}"`} class="${on ? 'on' : ''}" aria-pressed="${on}">${picOf(sheet, pre + v)}<span>${esc(T(l))}</span></button>`; }).join('')}</div>`;
+/* folding sections: closed ones show what is switched on */
+let FOLD = {looks: 1}; try { FOLD = {...FOLD, ...JSON.parse(lsGet('l3d.fold') || '{}')}; } catch (e) { /* nothing saved */ }
+H.fold = (id, t, sum, body) => { const o = !!FOLD[id]; return `<section class="l3c l3fold${o ? ' open' : ''}"><button type="button" class="l3fh" data-fold="${id}" aria-expanded="${o}"><b>${esc(T(t))}</b><span>${esc(sum || '')}</span><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 10l5 5 5-5"/></svg></button>${o ? `<div class="l3fb">${body()}</div>` : ''}</section>`; };
+const onNames = (base, list) => { const on = list.filter(([v]) => getP(S, base + '.' + v) > 0).map(a => T(a[1])); return !on.length ? T('None') : on.length < 3 ? on.join(', ') : `${on[0]} +${on.length - 1}`; }, nameIn = (list, v) => T((list.find(a => a[0] === v) || ['', '–'])[1]);
 function toast(msg, ms = 2600) { const t = UI.toast; if (!t) return; t.textContent = msg; t.classList.add('on'); clearTimeout(toast.h); toast.h = setTimeout(() => t.classList.remove('on'), ms); }
 function busy(msg) { UI.busy.textContent = msg || ''; UI.busy.classList.toggle('on', !!msg); }
 
@@ -2947,9 +3094,9 @@ function coilCard() {
   const h = H.sub('Tap one to change it') + `<div class="l3chips" id="l3Coil">${on.map(([id, l]) => `<button type="button" data-coil="${id}" class="${CSEL === id ? 'on' : ''}">${esc(T(l))}</button>`).join('')}</div>`;
   if (!CSEL || !(S.fx.coils[CSEL] > 0)) return h + H.note('You can also tap an object on the stage. Then drag it, turn it or make it as small as you like.');
   const id = CSEL, it = coilSet(id), k = 'fx.auraPos.' + id, wrap = AURA_INFO.wraps.includes(id);
-  return h + H.note(T(AURA_INFO.text[id] || '')) + placeUI(k) + H.sub('Shape') + H.sl('fx.coils.' + id, wrap ? 'Thickness' : 'Weight', .05, 1, .01, 'pct') + H.sl(k + '.fit', wrap ? 'Loose or tight' : 'Space round the logo', .5, 2, .01, 'pct') +
+  return h + H.note(T(AURA_INFO.text[id] || '')) + (AURA_KINDS[id] ? H.sub('Type') + H.pics(k + '.kind', AURA_KINDS[id].map(a => a), 'fx', 'kind:' + id + ':') : '') + placeUI(k) + H.sub('Shape') + H.sl('fx.coils.' + id, wrap ? 'Thickness' : 'Weight', .05, 1, .01, 'pct') + H.sl(k + '.fit', wrap ? 'Loose or tight' : 'Space round the logo', .5, 2, .01, 'pct') +
     H.sub('Its own look') + H.chips(k + '.metal', [['', 'Same for all'], ...AURA_METALS]) + H.sl(k + '.bright', 'Brightness', .2, 2.5, .05, 'pct') + H.sl(k + '.glow', 'Glow', 0, 1.5, .01, 'pct') + H.tg(k + '.own', 'Its own glow colour') + (it.own ? `<div class="l3row">${H.col(k + '.col')}</div>` : '') +
-    H.sub('Its own motion') + H.chips(k + '.enter', COIL_ENTERS) + H.sl(k + '.beat', 'Jump on the beat', 0, 1, .01, 'pct') + H.sl(k + '.float', 'Float', 0, 1.5, .01, 'pct') + H.sl(k + '.turn', 'Turn round the logo', -3, 3, 1, 'x') + H.tg(k + '.follow', 'Moves with the logo') +
+    H.sub('Its own motion') + H.chips(k + '.enter', COIL_ENTERS) + H.sl(k + '.react', 'The logo reacts to it', 0, 2, .01, 'pct') + H.sl(k + '.beat', 'Jump on the beat', 0, 1, .01, 'pct') + H.sl(k + '.float', 'Float', 0, 1.5, .01, 'pct') + H.sl(k + '.turn', 'Turn round the logo', -3, 3, 1, 'x') + H.tg(k + '.follow', 'Moves with the logo') +
     `<div class="l3row"><button type="button" class="l3btn sm ghost" data-act="coilReset">${esc(T('Standard settings'))}</button></div>`;
 }
 /* settings for the particles and flying objects that are switched on */
@@ -2959,7 +3106,7 @@ function airCard(k, amounts) {
   return H.sub('How many') + amounts + H.sub('Size') + H.sl(p ? b + 'size' : 'fx.flySize', 'Size', .3, 2.5, .05, 'pct') +
     (p ? '' : H.sl(b + 'mix', 'Mix of small and big', 0, 1, .01, 'pct') + H.sub('Size effect') + H.chips(b + 'sizeFx', SIZE_FX) + (F.sizeFx !== 'steady' ? H.sl(b + 'sizeFxAmt', 'Size effect strength', 0, 1, .01, 'pct') : '')) +
     H.sub('Motion') + (p ? '' : H.chips(b + 'mode', FLY_MODES)) + H.sl(b + 'speed', 'Speed', .25, 3, .05, 'x') + (p ? '' : H.sl(b + 'spin', 'Spin', 0, 3, .05, 'x')) + H.sl(b + 'wind', 'Wind (left or right)', -1, 1, .01, 'dec2') +
-    (p ? H.sub('Look') + H.sl(b + 'glow', 'Glow', .2, 2.5, .05, 'pct') + H.sl(b + 'blur', 'Focus blur', 0, 1.5, .01, 'pct') : H.sub('Look')) +
+    (p ? H.sub('Look') + H.sl(b + 'glow', 'Glow', .2, 2.5, .05, 'pct') + H.sl(b + 'blur', 'Focus blur', 0, 1.5, .01, 'pct') + (S.fx.parts.snow > 0 || S.fx.parts.storm > 0 || S.fx.parts.rain > 0 ? H.sl(b + 'land', 'Snow and water on the logo', 0, 1, .01, 'pct') : '') : H.sub('Look')) +
     H.tg(b + 'own', 'Choose the colour') + (getP(S, b + 'own') ? `<div class="l3row">${H.col(b + 'color')}</div>` : '') +
     `<div class="l3row" style="margin-top:12px"><button type="button" class="l3btn sm acc" data-act="airShuffle" data-id="${k}">${esc(T('Shuffle'))}</button><button type="button" class="l3btn sm ghost" data-act="airStd" data-id="${k}">${esc(T('Standard'))}</button></div>`;
 }
@@ -2982,7 +3129,7 @@ function shell() {
       <canvas id="l3Cv" aria-label="${esc(T('3D preview. Drag to turn the view, pinch or scroll to zoom.'))}"></canvas>
       <div class="l3chip" id="l3Chip"></div>
       <div class="l3giz" id="l3Giz" hidden>${[['translate', 'Move', 'G'], ['rotate', 'Rotate', 'R'], ['scale', 'Scale', 'S']].map(([v, l, k]) => `<button type="button" data-act="giz" data-v="${v}" class="${v === 'translate' ? 'on' : ''}" title="${esc(T(l))} (${k})">${esc(T(l))}</button>`).join('')}<button type="button" data-act="gizDone" title="Esc">${esc(T('Done'))}</button></div>
-      <button type="button" class="l3btn sm l3reset" id="l3Reset">${esc(T('Reset view'))}</button>
+      <button type="button" class="l3btn l3reset" id="l3Reset" title="${esc(T('Reset view'))}" aria-label="${esc(T('Reset view'))}" hidden><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V5a1 1 0 0 1 1-1h4M20 9V5a1 1 0 0 0-1-1h-4M4 15v4a1 1 0 0 0 1 1h4M20 15v4a1 1 0 0 1-1 1h-4"/><circle cx="12" cy="12" r="2.6"/></svg></button>
       <div class="l3drop">${esc(T('Drop your logo here'))}</div>
       <div class="l3busy" id="l3Busy"></div>
     </div>
@@ -3045,8 +3192,10 @@ function renderTabs() {
 function edgeNote() {
   return H.note(S.obj.edge === 'auto' ? (LOGO.soft ? 'A glow or shadow was found around the logo. It is left out of the 3D shape so the letters stay apart.' : 'No glow or shadow found: the whole cut-out becomes 3D.') : S.obj.edge === 'solid' ? 'Only the solid part of the logo becomes 3D. Soft glow, shadows and faint edges are left out.' : 'Everything that is at least half visible becomes 3D, glow and shadow included.');
 }
+/* a soft fade at the end of the section bar says there is more to the side */
+function tabFade() { const t = UI.tabs, m = t.scrollWidth - t.clientWidth; t.classList.toggle('ml', m > 4 && t.scrollLeft > 6); t.classList.toggle('mr', m > 4 && t.scrollLeft < m - 6); }
 function renderPane() {
-  renderTabs(); if (SCENE && keyId() !== BG_KEY) updateBackground();
+  renderTabs(); tabFade(); if (SCENE && keyId() !== BG_KEY) updateBackground();
   const f = PANES[TAB]; UI.pane.innerHTML = f ? f() : '';
   const h4 = UI.pane.querySelector('.l3c > h4'); if (h4 && h4.textContent.trim().toLowerCase() === T(TAB_HEAD[TAB][0]).toLowerCase()) h4.classList.add('dup');   /* the section title says it already */
   if (TAB === 'material') matThumbs();
@@ -3098,7 +3247,7 @@ const PANES = {
   led() {
     const L = S.led, on = L.id !== 'none', th = LED_THEMES.find(t => t[0] === L.id);
     let h = H.card('LED Visual', H.note('Puts your logo inside a 3D set made for LED screens and stage walls, with balloons, props and an LED pixel wall. Every set loops perfectly.') +
-      `<div class="l3chips"><button type="button" data-pick="led.id" data-v="none" class="${on ? '' : 'on'}">${esc(T('Off'))}</button>${LED_THEMES.map(([v, l]) => `<button type="button" data-pick="led.id" data-v="${v}" class="${L.id === v ? 'on' : ''}">${esc(T(l))}</button>`).join('')}</div>` +
+      `<div class="l3chips" style="margin-bottom:8px"><button type="button" data-pick="led.id" data-v="none" class="${on ? '' : 'on'}">${esc(T('Off'))}</button></div>` + H.pics('led.id', LED_THEMES, 'fx', 'led:') +
       (th ? H.desc(th[1], th[2]) : ''));
     if (on) {
       h += H.card('Set', H.sl('led.props', 'Props', 0, 1, .01, 'pct') + H.sl('led.motion', 'Prop motion', 0, 1.5, .01, 'pct') + H.sl('led.dots', 'LED dots', 0, 1, .01, 'pct') + H.sl('led.glow', 'Screen brightness', .3, 2, .01, 'pct') +
@@ -3131,21 +3280,21 @@ const PANES = {
   animation() {
     const a = S.anim, on = animName(a.obj), cn = camName(a.cam), nk = Object.values(a.custom.tracks).reduce((s, l) => s + l.length, 0);
     let h = H.seg('anim.sub', [['object', 'Object', on[1]], ['camera', 'Camera', cn[1]], ['custom', 'Make Your Own', a.custom.on ? nk + ' ' + T('keys') : 'By hand']]);
+    const none = (path, v) => `<div class="l3chips"><button type="button" data-pick="${path}" data-v="none" class="${v === 'none' ? 'on' : ''}">${esc(T('None'))}</button></div>`;
     const L = a.letters, ln = letterName(L.id); h = h.replace('<button type="button" data-pick="anim.sub" data-v="camera"', `<button type="button" data-pick="anim.sub" data-v="letters" class="${a.sub === 'letters' ? 'on' : ''}">${esc(T('Letters'))}<small>${esc(T(ln[1]))}</small></button>$&`);
     if (a.sub === 'object') {
-      h += H.card('Object motion', H.desc(on[1], on[2]) + `<div class="l3chips"><button type="button" data-pick="anim.obj" data-v="none" class="${a.obj === 'none' ? 'on' : ''}">${esc(T('None'))}</button></div>` +
-        OBJ_ANIMS.map(([g, l]) => H.sub(g) + H.chips('anim.obj', l)).join(''));
-      h += H.card('Speed', H.sl('anim.speed', 'Speed', .25, 3, .05, 'x') + H.sl('anim.amt', 'Intensity', 0, 2, .05, 'pct') + (['pulse', 'heartbeat', 'shake', 'punch', 'nod', 'snap', 'whip', 'glitch', 'groove'].includes(a.obj) || ['cuts', 'rush'].includes(a.cam) ? H.sl('anim.bpm', 'Beat', 60, 180, 1, 'bpm') : '') +
+      h += H.card('Now', H.desc(on[1], on[2]) + H.sl('anim.speed', 'Speed', .25, 3, .05, 'x') + H.sl('anim.amt', 'Intensity', 0, 2, .05, 'pct') + (['pulse', 'heartbeat', 'shake', 'punch', 'nod', 'snap', 'whip', 'glitch', 'groove', 'scratch', 'bassdrop'].includes(a.obj) || ['cuts', 'rush', 'whippan', 'snapzoom'].includes(a.cam) ? H.sl('anim.bpm', 'Beat', 60, 180, 1, 'bpm') : '') +
         H.note(S.ex.loop ? 'Perfect loop is on: the speed snaps to whole turns so the end meets the start.' : 'Perfect loop is off (Export tab): motion may jump when the video repeats.'));
+      h += H.card('Object motion', none('anim.obj', a.obj) + OBJ_ANIMS.map(([g, l]) => H.sub(g) + H.pics('anim.obj', l, 'obj')).join(''));
     } else if (a.sub === 'letters') {
-      const nl = SEGS.filter(q => q.u.gn).length, bt = ['beat', 'bars', 'glitch'].includes(L.id);
-      h += H.card('Letters move one by one', H.desc(ln[1], ln[2]) + `<div class="l3chips"><button type="button" data-pick="anim.letters.id" data-v="none" class="${L.id === 'none' ? 'on' : ''}">${esc(T('None'))}</button></div>` + LETTER_ANIMS.map(([g, l]) => H.sub(g) + H.chips('anim.letters.id', l)).join(''));
-      if (L.id !== 'none') h += H.card('Timing', (bt ? H.sl('anim.bpm', 'Beat', 60, 180, 1, 'bpm') : H.sl('anim.letters.speed', 'Speed', .25, 3, .05, 'x') + H.sl('anim.letters.gap', 'Delay between letters', 0, 1, .01, 'pct')) + H.sl('anim.letters.amt', 'Intensity', 0, 2, .05, 'pct') +
-        (['bars', 'glitch'].includes(L.id) ? '' : H.sub('Order') + H.chips('anim.letters.order', [['ltr', 'Left to right'], ['rtl', 'Right to left'], ['mid', 'From the middle'], ['random', 'Random']])) +
+      const nl = SEGS.filter(q => q.u.gn).length, bt = ['beat', 'bars', 'glitch', 'keys'].includes(L.id);
+      if (L.id !== 'none') h += H.card('Now', H.desc(ln[1], ln[2]) + (bt ? H.sl('anim.bpm', 'Beat', 60, 180, 1, 'bpm') : H.sl('anim.letters.speed', 'Speed', .25, 3, .05, 'x') + H.sl('anim.letters.gap', 'Delay between letters', 0, 1, .01, 'pct')) + H.sl('anim.letters.amt', 'Intensity', 0, 2, .05, 'pct') +
+        (['bars', 'glitch', 'keys', 'gears', 'magnet', 'stairs', 'spread'].includes(L.id) ? '' : H.sub('Order') + H.chips('anim.letters.order', [['ltr', 'Left to right'], ['rtl', 'Right to left'], ['mid', 'From the middle'], ['random', 'Random']])) +
         H.note('This works together with the Object motion. For the clearest effect set Object to None or Gentle Sway.'));
+      h += H.card('Letters move one by one', none('anim.letters.id', L.id) + LETTER_ANIMS.map(([g, l]) => H.sub(g) + H.pics('anim.letters.id', l, 'let')).join(''));
       h += H.note(L.id !== 'none' && nl < 2 ? 'Only one piece was found, so there are no separate letters to move. Typed text always works.' : 'Works best with typed text. In a picture, letters that touch are cut apart where they join.');
     } else if (a.sub === 'camera') {
-      h += H.card('Camera motion', H.desc(cn[1], cn[2]) + H.chips('anim.cam', CAM_ANIMS)) + H.card('Speed', H.sl('anim.camSpeed', 'Speed', .25, 3, .05, 'x') + H.note('Drag on the stage to set the starting angle. Pinch or scroll to zoom.'));
+      h += H.card('Now', H.desc(cn[1], cn[2]) + H.sl('anim.camSpeed', 'Speed', .25, 3, .05, 'x') + (['cuts', 'rush', 'whippan', 'snapzoom'].includes(a.cam) ? H.sl('anim.bpm', 'Beat', 60, 180, 1, 'bpm') : '') + H.note('Drag on the stage to set the starting angle. Pinch or scroll to zoom.')) + H.card('Camera motion', H.pics('anim.cam', CAM_ANIMS, 'cam'));
     } else {
       const c = a.custom;
       h += H.card('Make your own', H.tg('anim.custom.on', 'Use my keyframes') + H.note('Keyframes are added on top of the Object and Camera motion. Set those to None and Still for full control.') +
@@ -3160,7 +3309,7 @@ const PANES = {
   reveal() {
     const r = S.reveal, D = REVEALS[r.id], mv = ['gates', 'flips'].includes(r.id);
     let h = H.card('Logo reveal', (D ? H.desc(D.n, D.d) : H.note('Choose how your logo arrives at the start of the video. It works together with every motion, material and effect.')) + `<div class="l3chips"><button type="button" data-pick="reveal.id" data-v="none" class="${D ? '' : 'on'}">${esc(T('None'))}</button></div>` +
-      REVEAL_GROUPS.map(([g, l]) => H.sub(g) + H.chips('reveal.id', l.map(i => [i, REVEALS[i].n]))).join(''));
+      REVEAL_GROUPS.map(([g, l]) => H.sub(g) + H.pics('reveal.id', l.map(i => [i, REVEALS[i].n]), 'rev')).join(''));
     if (!D) return h;
     h += H.card('Timing', `<button type="button" class="l3btn sm" data-act="rvPlay">${ICON.play} ${esc(T('Play the reveal'))}</button>` + H.sl('reveal.dur', 'Length of the reveal', .8, 6, .1, 's') + (mv ? H.sub('Order') + H.chips('reveal.order', [['mid', 'From the middle'], ['ltr', 'Left to right'], ['rtl', 'Right to left'], ['random', 'Random']]) : ''));
     h += H.card('How it leaves', H.chips('reveal.leave', [['reverse', 'Backwards'], ['fade', 'Dissolve'], ['flash', 'Flash away'], ['stay', 'Stays']]) + (r.leave === 'stay' ? H.note('The logo stays to the last frame. When the video repeats it cuts back to the start.') : H.sl('reveal.out', 'Length of the exit', .4, 4, .1, 's') + H.note('The first and last frame are both empty, so the video still loops.')));
@@ -3169,15 +3318,16 @@ const PANES = {
   },
   effect() {
     const fx = S.fx, act = (base, list, extra = '') => { const on = list.filter(([v]) => getP(S, base + '.' + v) > 0); return on.map(([v, l]) => H.sl(base + '.' + v, l, .05, 1, .01, 'pct')).join('') + extra; };
-    return H.card('One-click looks', H.chips('fx.look', LOOKS) + (fx.look !== 'clean' ? H.sl('fx.lookAmt', 'Look strength', 0, 1, .01, 'pct') : '')) +
-      H.card('Coils and aura', AURA_GROUPS.map(([g, l]) => H.sub(g) + H.togs('fx.coils', l)).join('') + (act('fx.coils', COIL_LIST) ? coilCard() + H.sub('All of them: brightness and glow') + H.sl('fx.auraBright', 'Brightness', .3, 2.5, .05, 'pct') + H.sl('fx.auraShine', 'Glow', 0, 1.5, .01, 'pct') + varCard() + H.sub('Material') + H.chips('fx.auraMetal', AURA_METALS) + `<div style="margin-top:12px">${H.tg('fx.auraOwn', 'Choose the glow colour')}${fx.auraOwn ? `<div class="l3row">${H.col('fx.auraGlow')}</div>` : ''}</div>` : '') + H.note('You can choose more than one. They wrap or frame the logo and follow its animation. Bloom, looks, lighting and exposure work on them too, the same as on the logo. In the Blender export, wraps and lightning hold still and flames are left out.')) +
-      H.card('Particles and weather', PART_GROUPS.map(([g, l]) => H.sub(g) + H.togs('fx.parts', l)).join('') + airCard('part', act('fx.parts', PART_LIST))) +
-      H.card('Flying objects', FLY_GROUPS.map(([g, l]) => H.sub(g) + H.togs('fx.fly', l)).join('') + airCard('fly', act('fx.fly', FLY_LIST))) +
-      H.card('Lighting', H.chips('fx.light', LIGHTS) + H.sl('fx.lightAmt', 'Light intensity', .2, 2, .01, 'pct')) +
-      H.card('Colour grading', H.chips('fx.grade.preset', GRADES) + H.sl('fx.grade.exposure', 'Exposure', .3, 2, .01, 'pct') + H.sl('fx.grade.contrast', 'Contrast', -.6, .8, .01, 'dec2') + H.sl('fx.grade.saturation', 'Saturation', -1, 1, .01, 'dec2') +
+    return H.fold('looks', 'One-click looks', nameIn(LOOKS, fx.look), () => H.pics('fx.look', LOOKS, 'fx', 'look:') + (fx.look !== 'clean' ? H.sl('fx.lookAmt', 'Look strength', 0, 1, .01, 'pct') : '')) +
+      H.fold('coils', 'Coils and aura', onNames('fx.coils', COIL_LIST), () => AURA_GROUPS.map(([g, l]) => H.sub(g) + H.pics('fx.coils', l, 'fx', 'coil:', true)).join('') + (act('fx.coils', COIL_LIST) ? coilCard() + H.sub('All of them: brightness and glow') + H.sl('fx.auraBright', 'Brightness', .3, 2.5, .05, 'pct') + H.sl('fx.auraShine', 'Glow', 0, 1.5, .01, 'pct') + varCard() + H.sub('Material') + H.chips('fx.auraMetal', AURA_METALS) + `<div style="margin-top:12px">${H.tg('fx.auraOwn', 'Choose the glow colour')}${fx.auraOwn ? `<div class="l3row">${H.col('fx.auraGlow')}</div>` : ''}</div>` : '') + H.note('You can choose more than one. They wrap or frame the logo and follow its animation. Bloom, looks, lighting and exposure work on them too, the same as on the logo. In the Blender export, wraps and lightning hold still and flames are left out.')) +
+      H.fold('parts', 'Particles and weather', onNames('fx.parts', PART_LIST), () => PART_GROUPS.map(([g, l]) => H.sub(g) + H.pics('fx.parts', l, 'fx', 'part:', true)).join('') + airCard('part', act('fx.parts', PART_LIST))) +
+      H.fold('fly', 'Flying objects', onNames('fx.fly', FLY_LIST), () => FLY_GROUPS.map(([g, l]) => H.sub(g) + H.pics('fx.fly', l, 'fx', 'fly:', true)).join('') + airCard('fly', act('fx.fly', FLY_LIST))) +
+      H.fold('light', 'Lighting', nameIn(LIGHTS, fx.light), () => H.pics('fx.light', LIGHTS, 'fx', 'light:') + H.sl('fx.lightAmt', 'Light intensity', .2, 2, .01, 'pct')) +
+      H.fold('grade', 'Colour grading', nameIn(GRADES, fx.grade.preset), () => H.pics('fx.grade.preset', GRADES, 'fx', 'grade:') + H.sl('fx.grade.exposure', 'Exposure', .3, 2, .01, 'pct') + H.sl('fx.grade.contrast', 'Contrast', -.6, .8, .01, 'dec2') + H.sl('fx.grade.saturation', 'Saturation', -1, 1, .01, 'dec2') +
         `<div class="l3row">${H.col('fx.grade.tint')}</div>` + H.sl('fx.grade.tintAmt', 'Tint', 0, 1, .01, 'pct')) +
-      H.card('Camera effects', H.sl('fx.cam.dof', 'Depth of field', 0, 1, .01, 'pct') + H.sl('fx.cam.mblur', 'Motion blur', 0, 1, .01, 'pct') + H.sl('fx.cam.shake', 'Camera shake', 0, 1, .01, 'pct') + H.sl('fx.cam.ca', 'Chromatic aberration', 0, 1, .01, 'pct') + H.sl('fx.cam.flare', 'Lens flare', 0, 1, .01, 'pct')) +
-      H.card('Glow and atmosphere', H.sl('fx.bloom', 'Bloom / volume glow', 0, 1.5, .01, 'pct') + H.sl('fx.bloomSafe', 'Keep the letters clear', 0, 1, .01, 'pct') + H.sl('fx.sweep', 'Shine sweep', 0, 1, .01, 'pct') + H.sl('fx.vignette', 'Vignette', 0, 1, .01, 'pct') + H.sl('fx.fog', 'Fog', 0, 1, .01, 'pct') + (fx.fog > 0 || fx.parts.smoke > 0 ? H.tg('fx.fogGlow', 'Fog takes the colour of the glow') : '') + H.sl('fx.grain', 'Film grain', 0, .5, .01, 'pct'));
+      H.fold('camfx', 'Camera effects', ['dof', 'mblur', 'shake', 'ca', 'flare'].filter(k => fx.cam[k] > 0).map(k => T({dof: 'Depth of field', mblur: 'Motion blur', shake: 'Camera shake', ca: 'Chromatic aberration', flare: 'Lens flare'}[k])).slice(0, 2).join(', ') || T('None'), () => H.sl('fx.cam.dof', 'Depth of field', 0, 1, .01, 'pct') + H.sl('fx.cam.mblur', 'Motion blur', 0, 1, .01, 'pct') + H.sl('fx.cam.shake', 'Camera shake', 0, 1, .01, 'pct') + H.sl('fx.cam.ca', 'Chromatic aberration', 0, 1, .01, 'pct') + H.sl('fx.cam.flare', 'Lens flare', 0, 1, .01, 'pct')) +
+      H.fold('shade', 'Shadows and reflections', T(fx.shade.shadow + fx.shade.contact + fx.shade.mirror > 0 ? 'On' : 'Off'), () => H.sl('fx.shade.shadow', 'Shadows between objects', 0, 1, .01, 'pct') + H.sl('fx.shade.contact', 'Contact shading', 0, 1.5, .01, 'pct') + H.sl('fx.shade.mirror', 'Objects mirrored in the logo', 0, 1.5, .01, 'pct') + H.sl('fx.shade.glow', 'Effects light the logo', 0, 1.5, .01, 'pct') + H.note('Coils, models and flying objects cast shadows on the logo, show up in its metal and light it. Slow phones show less of this in the preview, but the video always gets all of it.')) +
+      H.fold('glow', 'Glow and atmosphere', `${T('Bloom')} ${Math.round(fx.bloom * 100)}%`, () => H.sl('fx.bloom', 'Bloom / volume glow', 0, 1.5, .01, 'pct') + H.sl('fx.bloomSafe', 'Keep the letters clear', 0, 1, .01, 'pct') + H.sl('fx.sweep', 'Shine sweep', 0, 1, .01, 'pct') + H.sl('fx.vignette', 'Vignette', 0, 1, .01, 'pct') + H.sl('fx.fog', 'Fog', 0, 1, .01, 'pct') + (fx.fog > 0 || fx.parts.smoke > 0 ? H.tg('fx.fogGlow', 'Fog takes the colour of the glow') : '') + H.sl('fx.grain', 'Film grain', 0, .5, .01, 'pct'));
   },
   export() {
     const e = S.ex, custom = e.size === 'custom';
@@ -3253,10 +3403,10 @@ function drawKeys() {
 function movePlayheads() { const kf = UI.pane && UI.pane.querySelector('#l3Kf'); if (!kf) return; const p = tNow / S.ex.dur * 100; kf.querySelectorAll('.kf-ph').forEach(e => e.style.left = p + '%'); }
 
 /* ---------------------------------------------------------------- state changes */
-const JOBS = new Set(); let jobT = 0;
+const JOBS = new Set(); let jobT = 0, JOB_ON = 0;
 function schedule(job, delay = 60) { JOBS.add(job); clearTimeout(jobT); jobT = setTimeout(runJobs, delay); }
 async function runJobs() {
-  const j = new Set(JOBS); JOBS.clear();
+  const j = new Set(JOBS); JOBS.clear(); JOB_ON++;
   try {
     if (j.has('text')) { const c = await renderTextLogo(); LOGO.src = c; LOGO.name = (S.text.value || 'text').split('\n')[0]; j.add('cut'); }
     if (j.has('cut')) { if (!prepareLogo()) return; updateLogoTexture(); traceLogo(); j.add('geo'); j.add('mat'); renderSrcThumb(); if (TAB === 'parts') renderPane(); const en = document.getElementById('l3EdgeNote'); if (en) en.innerHTML = edgeNote(); }
@@ -3273,7 +3423,7 @@ async function runJobs() {
     if (j.has('light')) applyLighting();
     if (j.has('size')) layout();
     updateInfo();
-  } catch (e) { console.error(e); toast(e.message || T('Something went wrong with this image.'), 5000); }
+  } catch (e) { console.error(e); toast(e.message || T('Something went wrong with this image.'), 5000); } finally { JOB_ON--; }
   DIRTY = true;
 }
 function renderSrcThumb() { const im = UI.srcBox && UI.srcBox.querySelector('.l3file img'); if (im) im.src = LOGO.thumb; const nm = UI.srcBox && UI.srcBox.querySelector('.l3file .nm'); if (nm) nm.innerHTML = esc(LOGO.name) + (LOGO.vector && !S.text.on ? ' <span class="l3vec">SVG</span>' : ''); }
@@ -3309,7 +3459,7 @@ function onChange(path) {
   }
   else if (path === 'ex.dur') tNow = Math.min(tNow, S.ex.dur - .001);
   else if (top === 'led') {
-    if (path === 'led.id' && S.led.id !== 'none') { const c = LED_COLS[S.led.id]; S.led.c1 = c[0]; S.led.c2 = c[1]; S.fx.light = LED_LIGHT[S.led.id]; S.bg.reflect = false; schedule('bg', 0); }
+    if (path === 'led.id') ledSwitch();
     if (path !== 'led.motion') schedule('led', path === 'led.id' ? 0 : 160);
     if (path === 'led.id') DIRTY = true;
   }
@@ -3498,7 +3648,7 @@ async function openProject(file) {
     MSEL = ''; SEG.sel = -1; syncGizmo();
     for (const u of MSEGS.splice(0)) u.base.removeFromParent();
     MODEL_RECS.length = 0; await IDB.set('models', recs);
-    S = merge(deep(DEF), set); SEG.user = user; await IDB.set('parts', user);
+    S = healLed(merge(deep(DEF), set), set); SEG.user = user; await IDB.set('parts', user);
     await applyAll({...deep(DEF), text: {}}); await restoreModels();
     HIST.length = REDO.length = 0; clearTimeout(histT); snap(); updHist(); saveLater(); hideTips(); toast(T('Project opened'));
   } catch (e) { console.error(e); toast(T('Could not open this project. The file may be damaged.'), 5000); }
@@ -3518,8 +3668,10 @@ function hideTips() { const t = ROOT && ROOT.querySelector('#l3Tip'); if (t) t.r
 let tNow = 0, playing = true, lastNow = 0, avgDt = 1 / 60, Q = 1, qT = 0;
 function layout() {
   if (!R || !ACTIVE || EXPORTING) return;
-  const st = UI.stage.getBoundingClientRect(), ctlH = 56, pad = innerWidth < 900 ? 16 : 32;
-  const aw = Math.max(80, st.width - pad), ah = Math.max(80, st.height - ctlH - pad), A = S.ex.w / S.ex.h;
+  /* on phones the preview takes only the height the picture needs, so wide videos leave more room for the controls */
+  const small = innerWidth < 900; UI.stage.style.setProperty('--sh', small ? Math.max(150, Math.round((innerWidth - 20) * S.ex.h / S.ex.w) + 62) + 'px' : '100vh');
+  const st = UI.stage.getBoundingClientRect(), ctlH = small ? 48 : 56, pad = small ? 14 : 32;
+  const aw = Math.max(80, st.width - (small ? 20 : pad)), ah = Math.max(80, st.height - ctlH - pad), A = S.ex.w / S.ex.h;
   let fw = aw, fh = aw / A; if (fh > ah) { fh = ah; fw = ah * A; }
   UI.frame.style.width = Math.round(fw) + 'px'; UI.frame.style.height = Math.round(fh) + 'px';
   const dpr = Math.min(devicePixelRatio || 1, 2) * Q;
@@ -3527,8 +3679,11 @@ function layout() {
   if (S.bg.type === 'image') fitBgImage();
   DIRTY = true;
 }
+/* the reset button shows only when the view was turned or zoomed by hand */
+let fxHold = 0;
+function viewBtn() { const h = Math.abs(S.view.az) < .5 && Math.abs(S.view.el) < .5 && Math.abs(S.obj.zoom - 1) < .005; if (UI.reset && UI.reset.hidden !== h) UI.reset.hidden = h; }
 function loop(now) {
-  requestAnimationFrame(loop);
+  requestAnimationFrame(loop); if (ACTIVE) viewBtn();
   if (!ACTIVE || EXPORTING || document.hidden || !R) { lastNow = now; return; }
   const dt = Math.min(.1, Math.max(0, (now - lastNow) / 1000)); lastNow = now;
   if (playing) { tNow = (tNow + dt) % S.ex.dur; DIRTY = true; avgDt = avgDt * .95 + dt * .05; }
@@ -3541,7 +3696,12 @@ function loop(now) {
   /* lower the preview resolution on slow devices, raise it back when there is room */
   if (playing && now - qT > 1500) {
     qT = now;
-    if (avgDt > 1 / 32 && Q > .5) { Q = Math.max(.5, Q - .15); layout(); }
+    /* first a little less sharp, then fewer shadows and mirrors, then less sharp again. The video always gets everything. */
+    if (avgDt > 1 / 32 && Q > .71) { Q = Math.max(.7, Q - .15); layout(); }
+    else if (avgDt > 1 / 28 && FXQ > 0) { FXQ--; fxHold = now + 20000; }
+    else if (avgDt > 1 / 32 && Q > .5) { Q = Math.max(.5, Q - .1); layout(); }
+    else if (avgDt < 1 / 55 && Q < .7) { Q = Math.min(.7, Q + .1); layout(); }
+    else if (avgDt < 1 / 55 && FXQ < 2 && now > fxHold) { FXQ++; fxHold = now + 6000; }
     else if (avgDt < 1 / 55 && Q < 1) { Q = Math.min(1, Q + .1); layout(); }
   }
   UI.scrub.value = Math.round(tNow / S.ex.dur * 1000); UI.scrub.style.setProperty('--p', (tNow / S.ex.dur * 100).toFixed(1) + '%');
@@ -3631,11 +3791,12 @@ async function doExport() {
   if (TAB !== 'export') { TAB = 'export'; renderPane(); }
   const fmt = S.ex.format, W = Math.max(128, S.ex.w & ~1), Hh = Math.max(128, S.ex.h & ~1), fps = +S.ex.fps, N = Math.round(S.ex.dur * fps);
   if (fmt === 'webm' && !c.alpha) { toast(T('This browser cannot make a transparent WebM. Choose PNG frames or Green screen instead.'), 6000); return; }
+  if (COIL_WAIT) { await COIL_WAIT; await new Promise(f => setTimeout(f, 400)); }
   EXP.busy = true; EXP.cancel = false; if (EXP.url) URL.revokeObjectURL(EXP.url); EXP.url = ''; EXP.blob = null;
   const o = ROOT.querySelector('#l3Out'); if (o) { o.innerHTML = ''; delete o.dataset.shown; }
   updExportUI();
   const wasPlaying = playing; playing = false; updPlay();
-  EXPORTING = true;
+  EXPORTING = true; ROOT.classList.add('rendering');
   const ss = exportSS(W, Hh), sub = S.fx.cam.mblur > .02 ? RQ[S.ex.render].sub : 1;
   const bitrate = Math.round(W * Hh * fps * ({low: .05, medium: .09, high: .15, max: .26}[S.ex.quality] || .15));
   if (fmt === 'green') { OVR.green = true; updateBackground(); }
@@ -3677,7 +3838,7 @@ async function doExport() {
     }
   } catch (e) { console.error(e); toast(T('Export failed:') + ' ' + (e.message || e), 7000); prog(0, T('Export failed. Try a smaller size or the Standard quality.')); }
   if (S.bg.type !== bg0) S.bg.type = bg0;
-  OVR.green = false; OVR.opaque = false; EXPORTING = false; EXP.busy = false; busy('');
+  OVR.green = false; OVR.opaque = false; EXPORTING = false; EXP.busy = false; ROOT.classList.remove('rendering'); busy('');
   updateBackground(); layout();
   if (blob && !EXP.cancel) {
     EXP.blob = blob; EXP.url = URL.createObjectURL(blob);
@@ -3993,6 +4154,7 @@ function bind() {
       if (d.pick.startsWith('text.')) renderSrc(); else renderPane();
       return;
     }
+    if (d.fold) { FOLD[d.fold] = FOLD[d.fold] ? 0 : 1; lsSet('l3d.fold', JSON.stringify(FOLD)); renderPane(); const f = UI.pane.querySelector(`[data-fold="${d.fold}"]`); if (f) { f.focus({preventScroll: true}); if (FOLD[d.fold]) { const y = f.getBoundingClientRect().top - UI.scroll.getBoundingClientRect().top; if (y > UI.scroll.clientHeight * .45) UI.scroll.scrollBy({top: y - 8, behavior: 'smooth'}); } } return; }
     if (d.coil) { CSEL = CSEL === d.coil ? '' : d.coil; renderPane(); DIRTY = true; return; }
     if (d.tog) { setP(S, d.tog, getP(S, d.tog) > 0 ? 0 : .6); if (d.tog.startsWith('fx.coils.')) CSEL = getP(S, d.tog) > 0 ? d.tog.slice(9) : ''; onChange(d.tog); snapLater(); renderPane(); return; }
     if (d.mat) { const m = matDef(d.mat); S.mat.id = m.id; Object.assign(S.mat, m.p); if (m.side && S.obj.colorMode === 'solid') S.obj.color = m.base; onChange('mat.id'); snapLater(); renderPane(); return; }
@@ -4027,7 +4189,7 @@ function bind() {
     else if (a === 'share') { const f = new File([EXP.blob], EXP.file, {type: EXP.blob.type}); if (navigator.canShare && navigator.canShare({files: [f]})) navigator.share({files: [f]}).catch(() => { }); else download(EXP.blob, EXP.file); }
     else if (a === 'saveProj') saveProject();
     else if (a === 'saveStyle') { const s = deep(S); delete s.view; lsSet('l3d.myStyle', JSON.stringify(s)); download(new Blob([JSON.stringify(s, null, 1)], {type: 'application/json'}), 'my-logo3d-style.json'); renderPresets(); toast(T('Style saved in this browser and downloaded as a file')); }
-    else if (a === 'myStyle') { try { const before = deep(S); snap(); S = merge(merge(deep(DEF), {view: S.view}), JSON.parse(lsGet('l3d.myStyle'))); applyAll(before); toast(T('My style loaded')); } catch (e) { toast(T('Could not load the saved style.')); } }
+    else if (a === 'myStyle') { try { const before = deep(S); snap(); const my = JSON.parse(lsGet('l3d.myStyle')); S = healLed(merge(merge(deep(DEF), {view: S.view}), my), my); applyAll(before); toast(T('My style loaded')); } catch (e) { toast(T('Could not load the saved style.')); } }
     else if (a === 'resetAll') { const before = deep(S); snap(); const keepText = S.text; S = deep(DEF); S.text = keepText; applyAll(before); toast(T('Settings reset')); }
     else if (a === 'ledCols') { const c = LED_COLS[S.led.id]; if (c) { S.led.c1 = c[0]; S.led.c2 = c[1]; onChange('led.c1'); renderPane(); } }
     else if (a === 'ledBalloon' || a === 'ledChrome') {
@@ -4077,7 +4239,7 @@ function bind() {
   });
   UI.style.addEventListener('change', async e => {
     const f = e.target.files[0]; e.target.value = ''; if (!f) return;
-    try { const j = JSON.parse(await f.text()); if (!j || typeof j !== 'object' || !j.obj) throw 0; const before = deep(S); snap(); S = merge(merge(deep(DEF), {view: S.view}), j); S.models = deep(before.models); applyAll(before); toast(T('Style loaded')); }
+    try { const j = JSON.parse(await f.text()); if (!j || typeof j !== 'object' || !j.obj) throw 0; const before = deep(S); snap(); S = healLed(merge(merge(deep(DEF), {view: S.view}), j), j); S.models = deep(before.models); applyAll(before); toast(T('Style loaded')); }
     catch (err) { toast(T('That file is not a Logo 3D style.'), 4000); }
   });
   UI.font.addEventListener('change', async e => {
@@ -4145,7 +4307,7 @@ function bind() {
 export async function mount(root) {
   ROOT = root;
   if (!document.getElementById('l3dCss')) { const st = document.createElement('style'); st.id = 'l3dCss'; st.textContent = CSS; document.head.appendChild(st); }
-  try { const s = JSON.parse(lsGet('l3d.v1.state') || 'null'); if (s && s.v === 1) S = merge(deep(DEF), s); } catch (e) { }
+  try { const s = JSON.parse(lsGet('l3d.v1.state') || 'null'); if (s && s.v === 1) S = healLed(merge(deep(DEF), s), s); } catch (e) { }
   shell();
   if (!initRenderer(UI.cv)) {
     UI.stage.innerHTML = `<div class="l3c" style="max-width:520px"><h4>${esc(T('3D is not available'))}</h4><p>${esc(T('This browser or device has WebGL switched off, so Logo 3D cannot run. Try a recent Chrome, Edge, Safari or Firefox, and check that hardware acceleration is on.'))}</p></div>`;
@@ -4154,6 +4316,7 @@ export async function mount(root) {
   R.domElement.addEventListener('webglcontextlost', e => { e.preventDefault(); toast(T('The graphics card was reset. Reload the page if the preview stays black.'), 6000); });
   bind(); initGizmo(); applyLighting();
   { const im = new Image(); im.onerror = () => UI.presets.classList.add('nopic'); im.src = 'looks.jpg'; }
+  UI.tabs.addEventListener('scroll', tabFade, {passive: true}); addEventListener('resize', tabFade); loadPics();
   await restoreUserFonts();
   const saved = await IDB.get('logo');
   if (saved && saved.blob) { try { LOGO.src = await decodeLogo(saved.blob, saved.name); LOGO.name = saved.name; } catch (e) { LOGO.src = null; } }
@@ -4173,12 +4336,12 @@ export async function mount(root) {
   restoreModels().catch(e => console.error(e));
   if (window.ResizeObserver) new ResizeObserver(() => layout()).observe(UI.stage);
   requestAnimationFrame(loop);
-  window.__l3d = {S: () => S, setS: s => { const b = deep(S); S = merge(deep(DEF), s); applyAll(b); }, renderFrame, applyTime, loopCheck, doExport, savePNG, exportBlender, makeZip, pose: t => { applyTime(t); PIVOT.updateMatrixWorld(true); return {pivot: PIVOT.matrixWorld.toArray().map(v => +v.toFixed(4)), cam: CAM.matrixWorld.toArray().map(v => +v.toFixed(4)), fov: CAM.fov, aspect: CAM.aspect, segs: SEGS.map(x => [x.it.anim, x.group.matrixWorld.toArray().map(v => +v.toFixed(3))])}; }, info: () => TRACE && {outers: TRACE.outers, holes: TRACE.holes, points: TRACE.points, wd: TRACE.wd, hd: TRACE.hd, halfStroke: TRACE.halfStroke, shapes: TRACE.shapes.length, parts: SEG.parts.map(p => ({name: p.name, kind: p.kind, n: p.n, letters: p.letters.length})), segs: SEGS.length}, pickSeg, SEG, dbg: () => ({cam: CAM.position.toArray(), dim: LOGO_DIM, floor: FLOOR.y, segs: SEGS.map(x => [x.style, x.box.min.toArray(), x.box.max.toArray()]), led: !!LED.sc, ledN: LED.sc && LED.sc.group.children.length}), openPaint, closePaint, PAINT, dbgPart: (k, budget = 3000) => { const fd = partField(k); const r = traceField(TRACE.F, fd.v, fd.gw, fd.gh, fd.ox, fd.oy, budget); return {gw: fd.gw, gh: fd.gh, ox: fd.ox, oy: fd.oy, outers: r.outers, holes: r.holes, shapes: r.shapes.map(sh => ({n: sh.getPoints().length, holes: sh.holes.length, bb: (() => { const p = sh.getPoints(); return [Math.min(...p.map(q => q.x)), Math.min(...p.map(q => q.y)), Math.max(...p.map(q => q.x)), Math.max(...p.map(q => q.y))].map(v => +v.toFixed(2)); })()}))}; }, setTime: t => { tNow = t; playing = false; updPlay(); DIRTY = true; }, EXP, caps, loadCanvas, applyPreset,
+  window.__l3d = {ready: async () => { for (let i = 0; i < 200 && (COIL_WAIT || JOBS.size || JOB_ON); i++) await new Promise(f => setTimeout(f, 50)); }, S: () => S, setS: s => { const b = deep(S); S = merge(deep(DEF), s); applyAll(b); }, renderFrame, applyTime, loopCheck, doExport, savePNG, exportBlender, makeZip, pose: t => { applyTime(t); PIVOT.updateMatrixWorld(true); return {pivot: PIVOT.matrixWorld.toArray().map(v => +v.toFixed(4)), cam: CAM.matrixWorld.toArray().map(v => +v.toFixed(4)), fov: CAM.fov, aspect: CAM.aspect, segs: SEGS.map(x => [x.it.anim, x.group.matrixWorld.toArray().map(v => +v.toFixed(3))])}; }, info: () => TRACE && {outers: TRACE.outers, holes: TRACE.holes, points: TRACE.points, wd: TRACE.wd, hd: TRACE.hd, halfStroke: TRACE.halfStroke, shapes: TRACE.shapes.length, parts: SEG.parts.map(p => ({name: p.name, kind: p.kind, n: p.n, letters: p.letters.length})), segs: SEGS.length}, pickSeg, SEG, dbg: () => ({cam: CAM.position.toArray(), dim: LOGO_DIM, floor: FLOOR.y, segs: SEGS.map(x => [x.style, x.box.min.toArray(), x.box.max.toArray()]), led: !!LED.sc, ledN: LED.sc && LED.sc.group.children.length}), openPaint, closePaint, PAINT, dbgPart: (k, budget = 3000) => { const fd = partField(k); const r = traceField(TRACE.F, fd.v, fd.gw, fd.gh, fd.ox, fd.oy, budget); return {gw: fd.gw, gh: fd.gh, ox: fd.ox, oy: fd.oy, outers: r.outers, holes: r.holes, shapes: r.shapes.map(sh => ({n: sh.getPoints().length, holes: sh.holes.length, bb: (() => { const p = sh.getPoints(); return [Math.min(...p.map(q => q.x)), Math.min(...p.map(q => q.y)), Math.max(...p.map(q => q.x)), Math.max(...p.map(q => q.y))].map(v => +v.toFixed(2)); })()}))}; }, setTime: t => { tNow = t; playing = false; updPlay(); DIRTY = true; }, EXP, caps, loadCanvas, applyPreset,
     models: () => MSEGS.map(u => ({id: u.id, name: S.models[u.id] && S.models[u.id].name, tris: Math.round(u.tris), clips: u.clips.length, on: !!S.models[u.id], thumb: u.thumb.length, parent: u.base.parent && u.base.parent.name, mats: (() => { const n = []; u.base.traverse(o => { if (o.isMesh) n.push([].concat(o.material).map(m => m.type + ':' + m.name).join('|')); }); return n.slice(0, 3); })()})),
     gizmo: () => ({attached: !!(GIZ.tc && GIZ.tc.object), mode: GIZ.tc && GIZ.tc.mode, axis: GIZ.tc && GIZ.tc.axis, bar: !ROOT.querySelector('#l3Giz').hidden}),
     screenOf: (id, k = -1) => { const u = id ? MSEGS.find(m => m.id === id) : SEGS.find(s => s.u.k === k); if (!u) return null; SCENE.updateMatrixWorld(true); const v = new THREE.Vector3().setFromMatrixPosition(u.base.matrixWorld).project(CAM), r = UI.cv.getBoundingClientRect(); return {x: r.left + (v.x + 1) / 2 * r.width, y: r.top + (1 - v.y) / 2 * r.height}; },
     still: (t, w, h, ss = 1.5, type = 'image/jpeg') => { EXPORTING = true; setRenderSize(w, h, ss); renderFrame(t, 1, 30); const c = canvas(w, h); c.getContext('2d').drawImage(R.domElement, 0, 0); EXPORTING = false; layout(); return c.toDataURL(type, .93); },
-    coil: id => { CSEL = id || ''; TAB = 'effect'; renderPane(); DIRTY = true; }, cunits: () => CUNITS,
+    PV, PV_T, coil: id => { CSEL = id || ''; TAB = 'effect'; FOLD.coils = 1; renderPane(); DIRTY = true; }, cunits: () => CUNITS,
     lib: addLibModel, LIB, LIB_IDS, segs: () => SEGS, msegs: () => MSEGS,
     select: (id, k = -1) => { MSEL = id || ''; SEG.sel = k; TAB = 'parts'; renderPane(); DIRTY = true; },
     frame: () => [FRAME.min.toArray().map(v => +v.toFixed(2)), FRAME.max.toArray().map(v => +v.toFixed(2))]};

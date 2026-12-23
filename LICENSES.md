@@ -9,7 +9,7 @@ The third-party files next to `index.html` are copies of these npm packages, pin
 | webm-muxer-5.1.4.js | webm-muxer (build/webm-muxer.js) | 5.1.4 | MIT | https://github.com/Vanilagy/webm-muxer |
 | delaunator.js | delaunator (delaunator.min.js, wrapped as a module; includes robust-predicates, public domain) | 5.0.1 | ISC | https://github.com/mapbox/delaunator |
 
-The 3D models in the library (`m-*.glb`), `models.jpg` and `looks.jpg` are original work made for this tool.
+The 3D models in the library (`m-*.glb`) and the pictures `models.jpg`, `looks.jpg` and `pv-*.jpg` are original work made for this tool. The anatomy under `m-hand.glb` and `m-skull.glb` starts from the Human Base Meshes bundle by Blender Studio (https://www.blender.org/download/demo-files/), which is CC0 (public domain).
 
 ## delaunator
 

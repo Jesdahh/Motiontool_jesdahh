@@ -11,7 +11,7 @@ Two browser tools in one page. Switch between them with **PSD Poster / Logo 3D**
 2. Choose **Auto-animate for me** (the tool guesses layer roles, picks a style and starts playing) or **I'll choose myself** (start from the still poster and follow a 5-step checklist). The **Auto / Manual** switch in the header works at any time.
 3. Preview live, then **Export** to get a 10-second loop as MP4 (H.264), or WebM where MP4 encoding isn't available.
 
-It is a static site: `index.html`, `logo3d.js`, `ledscene.js`, `aura.js`, `weather.js`, `models3d.js`, `reveal.js`, `carve.js`, `webm-alpha.js`, `yuv709.js`, `looks.jpg`, `models.jpg`, the 3D models (`m-*.glb`), `setup_blender.py` and pinned libraries, all side by side in one folder (no subfolders, so you can upload everything to GitHub in one drag). It needs no backend, no build step and no environment variables.
+It is a static site: `index.html`, `logo3d.js`, `shade.js`, `ledscene.js`, `aura.js`, `weather.js`, `models3d.js`, `reveal.js`, `carve.js`, `webm-alpha.js`, `yuv709.js`, `looks.jpg`, `models.jpg`, `pv-*.jpg`, the 3D models (`m-*.glb`), `setup_blender.py` and pinned libraries, all side by side in one folder (no subfolders, so you can upload everything to GitHub in one drag). It needs no backend, no build step and no environment variables.
 
 ## Features
 
@@ -134,7 +134,9 @@ No special headers are needed. The tool does not use `SharedArrayBuffer`, so it 
 | `logo3d.js` | Logo 3D (loaded when you open it) |
 | `ledscene.js` | The LED Visual sets for Logo 3D |
 | `aura.js` | Coils and aura for Logo 3D: chains, snake, thorns, wings, crown and more |
-| `models3d.js`, `m-*.glb`, `models.jpg` | The 3D model library: the code, the 26 models (original work made for this tool) and their small pictures |
+| `models3d.js`, `m-*.glb`, `models.jpg` | The 3D model library: the code, the 26 models and their small pictures |
+| `shade.js` | Shadows, reflections, light and hits between the logo and everything around it |
+| `pv-motion.jpg`, `pv-letters.jpg`, `pv-camera.jpg`, `pv-reveal.jpg`, `pv-effects.jpg` | The small preview pictures on the buttons. If one is missing, its buttons show their names only |
 | `reveal.js` | The logo reveals |
 | `carve.js`, `delaunator.js` | The carved letter shape, and the triangulation library it uses (Delaunator 5.0.1, ISC) |
 | `weather.js` | Particles, weather and flying objects for Logo 3D |
