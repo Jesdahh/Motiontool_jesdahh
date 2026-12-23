@@ -26,7 +26,7 @@ const DETAIL = {
   lips: {H: 'dn(d*70.)*.0008', R: 'float g=dn(d*vec3(20.,7.,9.));RG=clamp(.09+.15*g*g+.06*dl(d*60.),0.,1.);', C: 'CO*=.80+.42*df(d*vec3(9.,4.,4.));'},
   skin: {H: '(dn(d*75.)*.0014+abs(dn(d*vec3(26.,60.,26.))-.5)*.0022)', R: 'RG=clamp(RG+(df(d*7.)-.45)*.3,.12,1.);', C: 'CO*=.86+.28*df(d*4.);'},
   /* living skin: pores and fine lines, uneven colour, and light that spreads under the surface so the shadows turn warm */
-  flesh: {H: '(dn(d*320.)*.00035+abs(dn(d*vec3(60.,190.,60.))-.5)*.0006+df(d*17.)*.0011)', R: 'RG=clamp(RG+(df(d*11.)-.45)*.34+(dn(d*210.)-.5)*.12,.16,1.);', C: 'float g=df(d*5.);CO*=.90+.20*g;CO=mix(CO,CO*vec3(1.10,.80,.74),smoothstep(.38,.62,df(d*9.+3.))*.45);CO*=1.-.10*smoothstep(.62,.8,dn(d*85.));if(abs(uTat)>.01&&vRz<-.15){vec2 q=vec2(.5-(d.x+.07)/.80,(d.y-.47)/.80+.5);if(uTat<0.)q=1.-q;if(q.x>0.&&q.x<1.&&q.y>0.&&q.y<1.){float a=texture2D(tTat,q).a*(.86+.14*dn(d*140.))*smoothstep(-.15,-.4,vRz);CO=mix(CO,CO*vec3(.05,.065,.11),a*min(1.,abs(uTat))*.97);}}',
+  flesh: {H: '(dn(d*320.)*.00035+abs(dn(d*vec3(60.,190.,60.))-.5)*.0006+df(d*17.)*.0011)', R: 'RG=clamp(RG+(df(d*11.)-.45)*.34+(dn(d*210.)-.5)*.12,.16,1.);', C: 'float g=df(d*5.);CO*=.90+.20*g;CO=mix(CO,CO*vec3(1.06,.88,.84),smoothstep(.36,.64,df(d*6.+3.))*.28);CO*=1.-.03*smoothstep(.62,.8,dn(d*85.));if(abs(uTat)>.01&&vRz<-.15){vec2 q=vec2(.5-(d.x+.07)/.80,(d.y-.47)/.80+.5);if(uTat<0.)q=1.-q;if(q.x>0.&&q.x<1.&&q.y>0.&&q.y<1.){float a=texture2D(tTat,q).a*(.86+.14*dn(d*140.))*smoothstep(-.15,-.4,vRz);CO=mix(CO,CO*vec3(.05,.065,.11),a*min(1.,abs(uTat))*.97);}}',
     V: 'vRz=normal.z;', VD: 'varying float vRz;', fn: 'varying float vRz;uniform sampler2D tTat;uniform float uTat;',
     E: '{vec3 L1=normalize(vec3(-.35,.75,.55)),L2=normalize(vec3(.8,.2,.45));float a=dot(normal,L1),b=dot(normal,L2),w=pow(.5+.5*a,2.)-max(a,0.)*.8+.5*(pow(.5+.5*b,2.)-max(b,0.)*.8);totalEmissiveRadiance+=diffuseColor.rgb*vec3(.56,.30,.24)*max(w,0.)*1.35+vec3(.22,.07,.05)*diffuseColor.r*pow(1.-clamp(dot(normal,V),0.,1.),3.)*.5;}'},
   bone: {H: '(df(d*14.)*.004+smoothstep(.55,.75,dn(d*46.))*-.0022+dn(d*130.)*.0008)', R: 'RG=clamp(RG+(df(d*7.)-.45)*.4,.2,1.);', C: 'float g=df(d*3.4);CO*=.74+.46*g;CO=mix(CO,CO*vec3(.72,.55,.36),smoothstep(.50,.72,df(d*7.+9.))*.65);'},
@@ -71,7 +71,7 @@ export function detail(m, kind, scale = 1) {
     if (D.H) f = f.replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>\n{vec3 d=vDet;float h0=${D.H};float lod=1.-smoothstep(.004,.03,length(fwidth(vDet)));vec2 dh2=vec2(dFdx(h0),dFdy(h0))*lod*${(1 / scale).toFixed(3)};vec3 sx=dFdx(-vViewPosition),sy=dFdy(-vViewPosition);vec3 r1=cross(sy,normal),r2=cross(normal,sx);float dt=dot(sx,r1)*faceDirection;vec3 gr=sign(dt)*(dh2.x*r1+dh2.y*r2);normal=normalize(abs(dt)*normal-gr*uDetS);}`).replace('varying vec3 vDet;', 'varying vec3 vDet;uniform float uDetS;');
     if (D.T) { s.vertexShader = 'varying vec3 vRad;\n' + s.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvRad=normalMatrix*vec3(position.xy,0.);'); f = 'varying vec3 vRad;\n' + f; }
     /* a coloured light from behind: it draws the outline of dark parts on a dark stage */
-    f = f.replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n{vec3 V=normalize(vViewPosition);float fr=pow(1.-clamp(abs(dot(normal,V)),0.,1.),2.6);float s1=max(0.,dot(normal,normalize(vec3(-.85,.35,-.25)))),s2=max(0.,dot(normal,normalize(vec3(.8,.55,-.25))));totalEmissiveRadiance+=uRim*fr*(s1*1.25+s2*.7+.05);if(uGelK>.001){float a=clamp(dot(normal,normalize(vec3(-.92,.18,.30)))*.62+.38,0.,1.),b=clamp(dot(normal,normalize(vec3(.92,.05,.30)))*.62+.38,0.,1.),m0=metalnessFactor;vec3 base=mix(diffuseColor.rgb,vec3(dot(diffuseColor.rgb,vec3(.33))),.25);vec3 g=uGelA*a*a*(1.+2.*fr)+uGelB*b*b*(1.+2.*fr);totalEmissiveRadiance+=uGelK*g*(base*mix(.62,.50,m0)+fr*.22);}' + (D.E || '') + '}').replace('varying vec3 vDet;', 'varying vec3 vDet;uniform vec3 uRim,uGelA,uGelB;uniform float uGelK;');
+    f = f.replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n{vec3 V=normalize(vViewPosition);float fr=pow(1.-clamp(abs(dot(normal,V)),0.,1.),2.6);float s1=max(0.,dot(normal,normalize(vec3(-.85,.35,-.25)))),s2=max(0.,dot(normal,normalize(vec3(.8,.55,-.25))));totalEmissiveRadiance+=uRim*fr*(s1*1.25+s2*.7+.05);if(uGelK>.001){float a=clamp(dot(normal,normalize(vec3(-.92,.18,.30)))*.62+.38,0.,1.),b=clamp(dot(normal,normalize(vec3(.92,.05,.30)))*.62+.38,0.,1.),m0=metalnessFactor;vec3 base=mix(diffuseColor.rgb,vec3(dot(diffuseColor.rgb,vec3(.33))),.25);vec3 g=uGelA*a*a*a*(1.+2.6*fr)+uGelB*b*b*b*(1.+2.6*fr);totalEmissiveRadiance+=uGelK*g*(base*mix(.66,.16,m0)+fr*mix(.34,.75,m0));}' + (D.E || '') + '}').replace('varying vec3 vDet;', 'varying vec3 vDet;uniform vec3 uRim,uGelA,uGelB;uniform float uGelK;');
     const U = m.userData; s.uniforms.uGelA = U.gelA || (U.gelA = {value: new THREE.Color(0, 0, 0)}); s.uniforms.uGelB = U.gelB || (U.gelB = {value: new THREE.Color(0, 0, 0)}); s.uniforms.uGelK = U.gelK || (U.gelK = {value: 0}); if (D.V) { s.uniforms.tTat = U.tTat || (U.tTat = {value: null}); s.uniforms.uTat = U.uTat || (U.uTat = {value: 0}); }
     s.uniforms.uRim = m.userData.rim || (m.userData.rim = {value: new THREE.Color(0, 0, 0)});
     s.uniforms.uDetS = m.userData.detS || (m.userData.detS = {value: 1});
@@ -86,8 +86,13 @@ const SURF = {
   Gold2: () => P({color: '#dfe3ea', metalness: 1, roughness: .14, envMapIntensity: 1.2}, 'chrome'),
   Chrome: () => P({color: '#eef1f7', metalness: 1, roughness: .055, envMapIntensity: 1.35}, 'chrome'),
   Scale: () => P({color: '#e9ecf3', metalness: 1, roughness: .13, envMapIntensity: 1.35}),
-  Skin: c => { const m = P({color: !c.c1 || c.c1 === '#e9edf5' ? '#e8bfa6' : c.c1, metalness: 0, roughness: .43, clearcoat: .22, clearcoatRoughness: .38, envMapIntensity: 1.25, specularIntensity: .8}, 'flesh'); m.userData.tTat = {value: null}; m.userData.uTat = {value: 0}; if (c.tat && c.logo) { const t = tex(canvasOf(512, 512, x => drawLogo(x, c.logo, 6, 6, 500, 500))); m.userData.tTat.value = t; m.userData.uTat.value = 1; m.addEventListener('dispose', () => t.dispose()); } return m; },
+  Skin: c => { const m = P({color: !c.c1 || c.c1 === '#e9edf5' ? '#e8bfa6' : c.c1, metalness: 0, roughness: .43, clearcoat: .22, clearcoatRoughness: .38, envMapIntensity: 1.25, specularIntensity: .8}, 'flesh'); /* light that scatters inside the skin: shadows stay warm */ m.emissive.copy(m.color).multiply(new THREE.Color('#ffb9a4')); m.emissiveIntensity = .09; m.userData.tTat = {value: null}; m.userData.uTat = {value: 0}; if (c.tat && c.logo) { const t = tex(canvasOf(512, 512, x => drawLogo(x, c.logo, 6, 6, 500, 500))); m.userData.tTat.value = t; m.userData.uTat.value = 1; m.addEventListener('dispose', () => t.dispose()); } return m; },
   Nail: c => P({color: c.c2, metalness: .15, roughness: .07, clearcoat: 1, clearcoatRoughness: .02, envMapIntensity: 1.6}),
+  Satin: () => P({color: '#9298a3', metalness: .62, roughness: .33, envMapIntensity: 1.5, clearcoat: .35, clearcoatRoughness: .3}),
+  Gloss: () => P({color: '#08080b', metalness: .15, roughness: .16, clearcoat: 1, clearcoatRoughness: .05, envMapIntensity: 1.5}),
+  Onyx: () => P({color: '#0a0b0f', metalness: .2, roughness: .05, clearcoat: 1, envMapIntensity: 1.8}),
+  Chip: () => P({color: '#1d3fc4', metalness: 0, roughness: .34, clearcoat: .6, clearcoatRoughness: .2}),
+  ChipW: () => P({color: '#f2f3f7', metalness: 0, roughness: .34, clearcoat: .6, clearcoatRoughness: .2}),
   Bone: () => P({color: '#e2d4b6', metalness: 0, roughness: .50, clearcoat: .15, clearcoatRoughness: .5, envMapIntensity: .8}, 'bone'),
   Marble: () => P({color: '#f1efec', metalness: 0, roughness: .22, clearcoat: .6, clearcoatRoughness: .1}, 'marble'),
   Grill: () => P({color: '#f2f5fb', metalness: .92, roughness: .16, envMapIntensity: 2.4, emissive: '#b9c4da', emissiveIntensity: .26}, 'chrome'),
@@ -132,6 +137,12 @@ export const surface = (name, c = {c1: '#c4123a', c2: '#2b7bff'}) => (SURF[name]
 /* ---------------------------------------------------------------- the models */
 /* L = size of the logo. spot(L) gives where a model starts: x, y, z, s (its longest side) and turns in degrees */
 const mid = (a, b) => (a + b) / 2;
+/* the jaw of the skull for a gap between the teeth: how far it opens (the head leans back by half of that) and where the upper teeth then are */
+const JAW = {u: [-.478, .672], l: [-.336, .687], j: [-.13, -.03], max: .66};
+function jawFor(gap) {
+  const at = th => { const c = Math.cos(th / 2), n = Math.sin(th / 2), y = JAW.u[0] * c + JAW.u[1] * n, z = -JAW.u[0] * n + JAW.u[1] * c, a = JAW.l[0] * c - JAW.l[1] * n, b = JAW.j[0] * c + JAW.j[1] * n; return {th, y, z, gap: y - (a + b)}; };
+  let a = 0, b = JAW.max; for (let i = 0; i < 22; i++) { const c = (a + b) / 2; if (at(c).gap < gap) a = c; else b = c; } return at((a + b) / 2);
+}
 export const LIB = {
   headphones: {n: 'Headphones', d: 'Studio headphones that hold the name between the ear cups.', c1: '#c4123a', c2: '#2f7dff', o: ['spin', 'glow'], hits: 1, sp: 'Nod', spot: L => ({y: .16, z: -.05, s: clamp(L.w * 1.22, 1.3, 3)})},
   turntable: {n: 'DJ Turntable', d: 'The record spins with your logo on its label.', c1: '#c4123a', c2: '#2f7dff', text: 'DJ SET', o: ['spin', 'glow'], sp: 'Record speed', spot: L => ({y: -L.h * .5 - .42, z: .1, s: clamp(L.w * .85, 1, 2), rx: -58})},
@@ -148,8 +159,8 @@ export const LIB = {
   portal: {n: 'Star Portal', d: 'A sci-fi gate with turning rings, cables and a whirl of light behind your name.', c1: '', c2: '#22c8ff', o: ['spin', 'glow'], hits: 1, sp: 'Turning speed', spot: L => { const s = clamp(Math.max(L.h * 2.7, L.w * .95), 1.3, 2.8); return {z: -s * .06 - L.d / 2 - .1, s}; }},
   mech: {n: 'Mech Frame', d: 'Armour plates, pistons and cables on both sides. It fits itself to your logo and pumps on the beat.', c1: '#d7dce6', c2: '#ff7a1a', o: ['spin', 'glow'], hits: 1, sp: 'Punch', spot: L => ({s: clamp(Math.max(L.w + .9, L.h * 3), 1.6, 5), z: -.05})},
   santa: {n: 'Santa Hat', d: 'A soft hat with fluffy fur for the corner of your name.', c1: '#c40f1f', c2: '#ffb0a0', o: ['spin'], sp: 'Wobble', spot: L => { const s = clamp(L.h * .95, .4, .9); return {x: -L.w / 2 + s * .22, y: L.h / 2 + s * .22, z: .02, s, rz: 16, rx: 10}; }},
-  hand: {n: 'Real Hand', d: 'A real hand with nails, rings and a watch. Choose how it holds the name. The fingers stop where they touch the letters.', c1: '#e8bfa6', c2: '#a3122f', o: ['spin'], opts: [['pose', 'Pose', () => POSE_OPTS], ['nails', 'Nails', [['', 'Long and sharp'], ['short', 'Natural']]], ['wrist', 'Wrist', [['watch', 'Watch'], ['chain', 'Chains'], ['both', 'Both'], ['none', 'Nothing']]]], togs: [['rings', 'Rings'], ['tat', 'Your logo as a tattoo on the back']], touch: 1, def: {pose: '', nails: '', wrist: 'watch', rings: true, tat: true}, sp: 'Finger motion', kinds: [['', 'Real skin'], ['chrome', 'Chrome'], ['black', 'Black chrome'], ['gold', 'Gold'], ['marble', 'Statue']], hits: 1, spot: (L, it) => { const k = clamp(Math.max(L.h * 1.3, L.w * .60), .7, 1.9); return {y: .10 * k, z: -.10 * k - L.d / 2, s: 2.28 * k}; }},
-  skull: {n: 'Skull', d: 'A real human skull with gold teeth and glowing eyes. The jaw laughs on the beat and bites the name.', kinds: [['', 'Chrome'], ['bone', 'Real bone'], ['black', 'Black chrome'], ['gold', 'Gold'], ['marble', 'Stone']], hits: 1, c1: '#e9edf5', c2: '#ff2a2a', o: ['spin', 'glow'], sp: 'Jaw and head motion', spot: L => { const k = clamp(Math.max(L.h * 1.7, L.w * .62), .8, 1.8); return {y: L.h / 2 + .44 * k, z: -.66 * k - L.d / 2, s: 1.54 * k}; }},
+  hand: {n: 'Real Hand', d: 'A smooth hand with real jewellery that holds your name and turns round with it. Pick a style, then change the pose, the rings and how it moves.', c1: '#eec4ad', c2: '#a3122f', o: ['spin'], pics: {pose: 'pose:', set: 'ring:', wrist: 'wrist:', extra: 'extra:'}, opts: [['move', 'How it moves', () => HAND_MOVES], ['pose', 'Pose', () => POSE_OPTS], ['set', 'Rings', [['none', 'None'], ['slim', 'Slim'], ['bold', 'Bold bands'], ['stack', 'Iced'], ['horn', 'Beast ring'], ['tip', 'Crown on the finger'], ['', 'Classic gold']]], ['wrist', 'Wrist', [['none', 'Nothing'], ['watch', 'Gold watch'], ['silver', 'Silver watch'], ['curb', 'Heavy chains'], ['strap', 'Studded band'], ['chain', 'Fine chains'], ['both', 'Watch and chains']]], ['extra', 'Extra', [['none', 'None'], ['charm', 'Hanging charm'], ['chip', 'Poker chip'], ['cash', 'Cash'], ['phones', 'Headphones'], ['notes', 'Neon notes']]], ['nails', 'Nails', [['none', 'None'], ['', 'Long and sharp']]]], togs: [['tat', 'Your logo as a tattoo on the back']], touch: 1, def: {style: 'dj', pose: '', nails: 'none', wrist: 'watch', set: 'bold', extra: 'notes', move: 'flip', tat: true, gel: 'red', rings: true}, sp: 'Speed', kinds: [['', 'Real skin'], ['steel', 'Steel'], ['gloss', 'Black gloss'], ['chrome', 'Mirror chrome'], ['black', 'Black chrome'], ['gold', 'Gold'], ['marble', 'Statue']], hits: 1, spot: (L, it) => { const k = clamp(Math.max(L.h * 1.3, L.w * .57), .7, 1.9); return {y: .10 * k, z: -.10 * k - L.d / 2, s: 2.28 * k}; }},
+  skull: {n: 'Skull', d: 'A real human skull with gold teeth and glowing eyes. It bites the name once and holds it between its teeth.', opts: [['move', 'How it moves', [['', 'Bites once, then holds'], ['hold', 'Holds it, jaw still'], ['chew', 'Chews on the beat']]]], kinds: [['', 'Chrome'], ['bone', 'Real bone'], ['black', 'Black chrome'], ['gold', 'Gold'], ['marble', 'Stone']], touch: 1, hits: 1, c1: '#e9edf5', c2: '#ff2a2a', o: ['spin', 'glow'], sp: 'Head motion', spot: L => { const k = Math.max(L.h / .29, L.w * .70, 1); if (k <= Math.max(2.5, L.w * 1.2)) { const j = jawFor(L.h / k); return {y: L.h / 2 - j.y * k, z: .1 * L.d - j.z * k, s: k}; } const q = clamp(Math.max(L.h * 1.7, L.w * .62), .8, 1.8); return {y: L.h / 2 + .44 * q, z: -.66 * q - L.d / 2, s: 1.54 * q}; }},
   tribal: {n: 'Tribal Frame', d: 'Sharp liquid-chrome strokes on both sides. It fits itself to the width of your logo.', c1: '#e9edf5', c2: '#9a4bff', o: ['spin'], hits: 1, sp: 'Breathing', spot: L => ({s: clamp(L.w + 1.5, 1.6, 4.2), z: -.04})},
   star: {n: 'Y2K Star', d: 'A big chrome star with sharp orbits, the look of early 2000s logos.', c1: '', c2: '#8fb6ff', o: ['spin'], hits: 1, sp: 'Turning speed', spot: L => { const s = clamp(Math.max(L.h * 4, L.w * 1.25), 1.5, 3.6); return {z: -s * .20 - L.d / 2, s}; }},
   butterfly: {n: 'Chrome Butterfly', d: 'Liquid chrome wings with coloured glass. It flaps its wings.', c1: '', c2: '#a35bff', o: ['spin', 'glow'], hits: 1, sp: 'Wing speed', spot: L => { const s = clamp(Math.max(L.h * 3, L.w * 1.1), 1.3, 2.9); return {y: s * .08, z: -s * .16 - L.d / 2, s}; }},
@@ -161,6 +172,19 @@ export const LIB = {
   boombox: {n: 'Boombox', d: 'A chrome tape player. The speakers punch and the display follows the beat.', c1: '#dfe3ec', c2: '#ff2f6d', o: ['spin', 'glow'], hits: 1, sp: 'Punch', spot: L => { const s = clamp(L.w * 1.15, 1.5, 2.8); return {y: L.h / 2 + s * .19, z: -s * .16 - L.d / 2, s}; }},
 };
 for (const k in LIB) { const m = LIB[k]; m.opts = [...(m.opts || []), ['gel', 'Coloured light', () => GEL_OPTS]]; }
+/* ready hands: pose, skin, light, jewellery and motion that go together */
+const HS = (n, o) => [n, {pose: '', kind: '', set: 'none', wrist: 'none', extra: 'none', nails: 'none', move: 'flip', tat: true, tilt: 10, rz: -10, gel: '', c1: '#eec4ad', c2: '#ffb070', ...o}];
+export const HAND_STYLES = {
+  dj: HS('DJ Fever', {set: 'bold', wrist: 'watch', extra: 'notes', gel: 'red', c2: '#ff3322'}),
+  steel: HS('Steel Grip', {kind: 'steel', set: 'horn', wrist: 'curb', gel: 'rose', move: 'spin', c2: '#ff9ad8'}),
+  drop: HS('Golden Drop', {tilt: 0, rz: 0, pose: 'above', set: 'horn', wrist: 'curb', gel: 'gold', move: 'turn', c2: '#ffb52e', c1: '#f4d3bd'}),
+  lucky: HS('Lucky Cross', {pose: 'cross', set: 'stack', wrist: 'silver', extra: 'chip', gel: 'duo', c2: '#4a7dff'}),
+  ice: HS('Ice Point', {pose: 'point', set: 'stack', wrist: 'strap', gel: 'ice', c2: '#4fd0ff'}),
+  gloss: HS('Black Gloss', {pose: 'rock', kind: 'gloss', set: 'slim', wrist: 'curb', gel: 'violet', c2: '#a35bff'}),
+  king: HS('Crowned', {pose: 'peace', set: 'tip', wrist: 'silver', extra: 'cash', gel: 'coral', c2: '#ff6a5a'}),
+  attitude: HS('Attitude', {pose: 'mid', set: 'horn', wrist: 'watch', extra: 'cash', gel: 'purple', c2: '#c05bff'}),
+  call: HS('Call Me', {pose: 'shaka', set: 'bold', wrist: 'watch', extra: 'phones', gel: 'sunset', c2: '#ff8a3a'}),
+};
 export const LIB_GROUPS = [['DJ and music', ['headphones', 'turntable', 'speaker', 'mic', 'disco', 'helmet', 'boombox']], ['Y2K chrome', ['star', 'butterfly', 'dragon', 'liquid', 'heart', 'cross', 'cherry', 'phone', 'pet', 'cd', 'tribal']], ['Street', ['wheel', 'lips', 'hand', 'pendant', 'skull']], ['Sci-fi and season', ['portal', 'mech', 'santa']]];
 
 /* ---------------------------------------------------------------- loading */
@@ -202,9 +226,9 @@ function skinOf(o, bones) {
 }
 /* other looks of a model: which surface is replaced by which */
 /* two coloured lamps, one from each side */
-const GELS = {purple: ['#8a2bff', '#ff4fd0'], duo: ['#ff1f14', '#1f4dff'], ice: ['#35d6ff', '#2f49ff'], gold: ['#ffa412', '#ff6a08'], red: ['#ff1408', '#ff3a1c'], acid: ['#43ff2a', '#16d6a0'], sunset: ['#ff7a1a', '#c02bff']};
-const GEL_OPTS = [['', 'Off'], ['purple', 'Purple'], ['duo', 'Red and blue'], ['ice', 'Ice blue'], ['gold', 'Gold'], ['red', 'Red'], ['acid', 'Acid green'], ['sunset', 'Sunset']];
-const KINDS = {hand: {chrome: {Skin: 'Chrome', Nail: 'DarkChrome'}, black: {Skin: 'BlackChrome'}, marble: {Skin: 'Marble', Nail: 'Gold'}, gold: {Skin: 'GoldSkin'}}, skull: {bone: {Metal: 'Bone', Gold: 'Tooth'}, gold: {Metal: 'GoldSkin', Tooth: 'Chrome', Gold: 'Chrome'}, black: {Metal: 'BlackChrome', Tooth: 'Chrome'}, marble: {Metal: 'Marble'}}};
+export const GELS = {purple: ['#8a2bff', '#ff4fd0'], duo: ['#ff1f14', '#1f4dff'], ice: ['#35d6ff', '#2f49ff'], gold: ['#ffa412', '#ff6a08'], red: ['#ff1408', '#ff3a1c'], acid: ['#43ff2a', '#16d6a0'], sunset: ['#ff7a1a', '#c02bff'], rose: ['#27c7c9', '#ff6fd2'], violet: ['#5a2bff', '#b04bff'], coral: ['#ff5a48', '#ff8f7a']};
+const GEL_OPTS = [['', 'Off'], ['purple', 'Purple'], ['duo', 'Red and blue'], ['ice', 'Ice blue'], ['gold', 'Gold'], ['red', 'Red'], ['acid', 'Acid green'], ['sunset', 'Sunset'], ['rose', 'Pink and teal'], ['violet', 'Violet'], ['coral', 'Coral']];
+const KINDS = {hand: {steel: {Skin: 'Satin', Nail: 'DarkChrome'}, gloss: {Skin: 'Gloss'}, chrome: {Skin: 'Chrome', Nail: 'DarkChrome'}, black: {Skin: 'BlackChrome'}, marble: {Skin: 'Marble', Nail: 'Gold'}, gold: {Skin: 'GoldSkin'}}, skull: {bone: {Metal: 'Bone', Gold: 'Tooth'}, gold: {Metal: 'GoldSkin', Tooth: 'Chrome', Gold: 'Chrome'}, black: {Metal: 'BlackChrome', Tooth: 'Chrome'}, marble: {Metal: 'Marble'}}};
 /* a ready model: {root, nodes, mats, set(settings, info), update(p, e), dispose()} */
 export async function loadLib(id) {
   const src = (await rawModel(id)).scene, root = new THREE.Group(), nodes = {}, mats = {}, bones = {}; src.updateMatrixWorld(true); const own = [];
@@ -219,9 +243,9 @@ export async function loadLib(id) {
   if (SETUP[id]) await SETUP[id](lib);
   if (!nodes.body) nodes.body = nodes.root || root;
   lib.set = (it, info) => {
-    const c = {c1: it.c1 || LIB[id].c1, c2: it.c2 || LIB[id].c2, ...it, ...info}, key = JSON.stringify([c.c1, c.c2, c.kind, c.tat, c.text, info && info.key]); lib.kids.forEach(q => q.set({kind: it.skin || '', c1: it.hc || '', c2: c.c2, tat: 0}, info)); if (lib.key === key) return; lib.key = key; lib.c2 = c.c2; lib.logo = c.logo; lib.c1b = new THREE.Color(c.c2).offsetHSL(.12, 0, .12).getStyle();
+    const c = {c1: it.c1 || LIB[id].c1, c2: it.c2 || LIB[id].c2, ...it, ...info}, key = JSON.stringify([c.c1, c.c2, c.kind, c.tat, c.text, c.wrist === 'silver', info && info.key]); lib.kids.forEach(q => q.set({kind: it.skin || '', c1: it.hc || '', c2: c.c2, tat: 0}, info)); if (lib.key === key) return; lib.key = key; lib.c2 = c.c2; lib.logo = c.logo; lib.c1b = new THREE.Color(c.c2).offsetHSL(.12, 0, .12).getStyle();
     for (const k in mats) { const q = mats[k]; for (const t of ['map', 'emissiveMap', 'alphaMap']) if (q[t] && q[t].userData.own) q[t].dispose(); q.dispose(); delete mats[k]; }
-    const swap = (KINDS[id] || {})[c.kind] || {}; root.traverse(o => { if (!o.isMesh || !o.userData.surf || (o.userData.kid && !lib.kid)) return; const s = swap[o.userData.surf] || o.userData.surf; if (!mats[s]) { mats[s] = (SPECIAL[s] || SURF[s] || SURF.Chrome)(c, lib); mats[s].name = LIB[id].n + ' ' + s; } o.material = o.userData.orig = mats[s]; });
+    const swap = (KINDS[id] || {})[c.kind] || {}; root.traverse(o => { if (!o.isMesh || !o.userData.surf || (o.userData.kid && !lib.kid)) return; let s = swap[o.userData.surf] || o.userData.surf; if (c.wrist === 'silver' && o.parent === nodes.watch && /^Gold/.test(s)) s = 'Chrome'; if (!mats[s]) { mats[s] = (SPECIAL[s] || SURF[s] || SURF.Chrome)(c, lib); if (id === 'hand' && /^(Gold|Gold2|Chrome|Diamond)$/.test(s)) { mats[s].envMapIntensity = 2.3; mats[s].roughness = Math.max(.12, mats[s].roughness); mats[s].emissive.copy(mats[s].color).multiplyScalar(.10); } mats[s].name = LIB[id].n + ' ' + s; } o.material = o.userData.orig = mats[s]; });
   };
   lib.update = (p, e) => { const G = GELS[e.it.gel]; for (const M0 of [mats, ...lib.kids.map(q => q.mats)]) for (const k in M0) { const U = M0[k].userData; if (!U.gelK) { U.gelA = {value: new THREE.Color()}; U.gelB = {value: new THREE.Color()}; U.gelK = {value: 0}; } U.gelK.value = G ? (e.it.glow ?? 1) : 0; if (G) { U.gelA.value.set(G[0]); U.gelB.value.set(G[1]); } }
     if (G && e.hit) { const w = e.dim.w / 2 / (e.k || 1), z = .55 / (e.k || 1); e.hit.light(W1.set(-w, .1, z), W_RED.set(G[0]).clone(), .8, .5); e.hit.light(W1.set(w, .1, z), W_RED.set(G[1]).clone(), .8, .5); }
@@ -242,6 +266,12 @@ function led(m, W, H, cell, tick, draw) {
 const HEART = ['01101100', '11111110', '11111110', '01111100', '00111000', '00010000'], STAR = ['0001000', '0001000', '0011100', '1111111', '0011100', '0001000', '0001000'];
 const stamp = (x, a, X, Y) => a.forEach((l, j) => [...l].forEach((c, i) => { if (c === '1') x.fillRect(X + i, Y + j, 1, 1); }));
 const SPECIAL = {
+  /* our own play money */
+  Cash: () => { const m = new THREE.MeshPhysicalMaterial({vertexColors: true, metalness: 0, roughness: .55, side: THREE.DoubleSide, envMapIntensity: .8, map: tex(canvasOf(512, 224, (x, w, h) => {
+    x.fillStyle = '#cfdcc0'; x.fillRect(0, 0, w, h); const g = x.createLinearGradient(0, 0, w, h); g.addColorStop(0, '#8fae85'); g.addColorStop(.5, '#dbe4cd'); g.addColorStop(1, '#7f9f79'); x.fillStyle = g; x.fillRect(12, 12, w - 24, h - 24);
+    x.strokeStyle = '#33543a'; x.lineWidth = 5; x.strokeRect(14, 14, w - 28, h - 28); x.lineWidth = 1.5; for (let i = 0; i < 9; i++) x.strokeRect(22 + i * 2.6, 22 + i * 2.6, w - 44 - i * 5.2, h - 44 - i * 5.2); x.globalAlpha = .5; for (let i = 0; i < 26; i++) { x.beginPath(); x.ellipse(w / 2, h / 2, 40 + i * 6, 22 + i * 3, i * .24, 0, TAU); x.stroke(); } x.globalAlpha = 1;
+    x.fillStyle = '#e6edd9'; x.beginPath(); x.ellipse(w / 2, h / 2, 62, 78, 0, 0, TAU); x.fill(); x.lineWidth = 5; x.stroke(); x.fillStyle = '#33543a'; const st = (cx, cy, r) => { x.beginPath(); for (let i = 0; i < 10; i++) { const a = -Math.PI / 2 + i * Math.PI / 5, q = i % 2 ? r * .42 : r; x.lineTo(cx + Math.cos(a) * q, cy + Math.sin(a) * q); } x.fill(); }; st(w / 2, h / 2, 48); for (const [a, b] of [[58, 54], [w - 58, 54], [58, h - 54], [w - 58, h - 54]]) st(a, b, 20); })) }); return m; },
+  Neon: c => new THREE.MeshStandardMaterial({color: '#000000', emissive: new THREE.Color(c.c2).lerp(new THREE.Color('#ffffff'), .35), emissiveIntensity: 3}),
   Screen: c => { const m = new THREE.MeshPhysicalMaterial({color: '#030405', roughness: .08, metalness: 0, clearcoat: 1, clearcoatRoughness: .02, emissive: '#ffffff', emissiveIntensity: 2, envMapIntensity: .9}); return m; },
   /* the whirl of light inside the portal. Its noise walks round a circle, so it closes with the loop */
   Energy: c => new THREE.ShaderMaterial({transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, uniforms: {uP: {value: 0}, uN: {value: 1}, uC: {value: new THREE.Color(c.c2)}, uK: {value: 1}, uB: {value: 0}},
@@ -256,7 +286,7 @@ const SPECIAL = {
   },
 };
 /* ---------------------------------------------------------------- parts that are made here */
-const nil = () => {}, NOHIT = {k: 0, b: 0, push: nil, turn: nil, squash: nil, shock: nil, heat: nil, light: nil}, V3 = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
+const nil = () => {}, NOHIT = {k: 0, b: 0, spin: nil, push: nil, turn: nil, squash: nil, shock: nil, heat: nil, light: nil}, V3 = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
 /* a long body that follows a curve. Its shape is made once, lying straight; every frame it is laid along the curve */
 class Serpent {
   constructor(M = 260) { this.M = M; for (const k of 'CTNB') this[k] = Array.from({length: M + 1}, () => V3()); this.len = 1; this.parts = []; this.q = Array.from({length: 161}, () => V3()); this.l = new Float32Array(161); }
@@ -324,14 +354,16 @@ const touching = e => e.solid && e.M && e.it.touch !== false ? {s: e.solid, M: e
 /* ---------------------------------------------------------------- hands */
 const UPF = [.03, .07, .05], FIST = [1.32, 1.62, .92], POSES = {
   grip: {a: [[.75, .60, .45], [.72, .95, .62], [.74, .98, .62], [.76, 1.0, .62], [.80, 1.02, .62]], sp: [0, -.04, 0, .03, .08]},
-  point: {a: [[.62, .55, .45], UPF, FIST, FIST, FIST], sp: [0, -.03, 0, 0, 0]},
+  point: {a: [[-.10, .12, .10], UPF, [1.05, 1.28, .66], [1.10, 1.32, .70], [1.14, 1.34, .72]], sp: [0, -.03, 0, 0, 0]},
   peace: {a: [[.98, .80, .55], UPF, UPF, FIST, FIST], sp: [0, -.17, .13, 0, 0]},
   rock: {a: [[-.10, .02, .02], UPF, FIST, FIST, UPF], sp: [0, -.10, 0, 0, .10]},
   cross: {a: [[.95, .78, .55], [.10, .10, .08], [.30, .16, .10], [.90, 1.25, .70], [.95, 1.30, .70]], sp: [0, .20, -.12, 0, 0]},
   shaka: {a: [[-.32, -.06, 0], FIST, FIST, FIST, UPF], sp: [0, 0, 0, 0, .22]},
+  mid: {a: [[-.12, .10, .06], [1.02, 1.22, .62], UPF, [1.10, 1.32, .70], [1.16, 1.36, .74]], sp: [0, -.06, 0, .04, .12]},
   above: {a: [[.45, .40, .25], [.62, .62, .34], [.60, .60, .32], [.62, .60, .32], [.66, .62, .34]], sp: [0, -.10, -.02, .08, .20]},
   pinch: {a: [[.80, .52, .30], [.98, .82, .30], [.74, .72, .36], [.56, .62, .32], [.42, .52, .30]], sp: [0, .02, 0, .05, .14]},
-}, POSE_OPTS = [['', 'Holds it'], ['grip', 'Grips it'], ['point', 'Points up'], ['peace', 'Peace'], ['rock', 'Rock'], ['cross', 'Fingers crossed'], ['shaka', 'Call me'], ['above', 'From above']];
+}, POSE_OPTS = [['', 'Holds it'], ['grip', 'Grips it'], ['point', 'Points up'], ['peace', 'Peace'], ['rock', 'Rock'], ['cross', 'Fingers crossed'], ['shaka', 'Call me'], ['mid', 'Middle finger'], ['above', 'From above']];
+const HAND_MOVES = [['flip', 'Shows both sides'], ['spin', 'The name spins'], ['turn', 'Slow full turn'], ['', 'Stays in front']];
 const OPENF = [[-.34, -.05, 0], [-.10, .03, .02]], hq = [0, 1, 2, 3].map(() => new THREE.Quaternion()), hp = [0, 1, 2, 3, 4].map(() => V3()), hv = V3(), hw2 = V3();
 /* the joints of one finger for these angles: hp[0…3] = knuckle, joints, tip; hp[4] = point of the nail */
 function fingerAt(m, F, A, sp) {
@@ -357,7 +389,12 @@ function setFingers(m, A, SP, T) {
   });
 }
 /* rings, watch, chain, nails: what the hand wears */
-function handWear(m, it, D = 8) { const N = m.nodes, S = m.special, w = it.wrist ?? 'watch', long = it.nails !== 'short'; if (N.watch) N.watch.visible = w === 'watch' || w === 'both'; if (N.chains) N.chains.visible = w === 'chain' || w === 'both'; const rg = it.rings !== false; S.long = long; for (const o of S.nails) o.visible = long; for (const o of S.rings) o.visible = rg; if (N.charm) N.charm.visible = rg && it.charm !== false; }
+function handWear(m, it) {
+  const N = m.nodes, S = m.special, w = it.wrist ?? 'watch', long = it.nails === '' || it.nails === undefined, set = it.rings === false ? 'none' : it.set || '', x = it.extra ?? (it.rings !== false && it.charm !== false ? 'charm' : 'none'), vis = (n, v) => { if (N[n]) N[n].visible = v; };
+  vis('watch', w === 'watch' || w === 'both' || w === 'silver'); vis('chains', w === 'chain' || w === 'both'); S.long = long; for (const o of S.nails) o.visible = long; for (const o of S.rings) o.visible = set === '';
+  for (const k in N) { const i = k.indexOf('X'); if (i > 0) { const q = k.slice(0, i); N[k].visible = q === set || q === w || q === x || (q === 'wing' && set === 'horn'); } }
+  vis('charm', x === 'charm'); vis('phones', x === 'phones'); vis('notes', x === 'notes'); vis('cash', x === 'cash');
+}
 /* pushes the hand back until the palm and the bent fingers just touch the back of the logo */
 function settle(m, T, A, SP) {
   const S = m.special, key = T ? [...T.M.elements.map(v => v.toFixed(3)), S.pose, S.long, T.s.w, T.s.h, T.s.d].join() : ''; if (S.sk === key) return S.dz; S.sk = key; S.dz = 0; if (!T) return 0; const O = V3(), k = T.k; let z = 0;
@@ -365,20 +402,50 @@ function settle(m, T, A, SP) {
   return S.dz = Math.min(z, 2);
 }
 /* what is put together when a model is loaded: {id: lib => …} */
+/* how hand and name turn. 'flip': they stand still, whip half way round, show the back, and whip on. 'spin': the hand opens, the name
+   turns over in front of it and is caught again. 'turn': one slow turn that lingers on the front */
+const Q2 = new THREE.Quaternion(), Y1 = new THREE.Vector3(0, 1, 0), MT = new THREE.Matrix4(), MI = new THREE.Matrix4(), smoother = t => t * t * t * (t * (t * 6 - 15) + 10);
+function handMove(m, p, e) {
+  const S = m.special, id = e.it.move || '', sp = e.it.speed2 || 0, o = {wave: () => 0, open: 0, back: 0, swing: 0}, D = e.D, T = touching(e), s = e.k || 1; S.o.matrixAutoUpdate = false; S.o.matrix.identity(); e.hit.spin(0, 0, 0, (e.it.tilt || 0) * Math.PI / 180); if (!id || !sp) return o;
+  const zc = (e.dim.d / 2 + .10 * s);
+  if (id === 'turn') { const w = TAU * e.cyc(1 * sp) * p; e.hit.spin(0, w - .55 * Math.sin(w), zc); o.wave = i => .5 * Math.max(0, Math.sin(w * 3 - i * .7)) ** 2; o.swing = .12 * Math.sin(w * 2); return o; }
+  const H = (id === 'flip' ? 2 : 1) * e.cyc(id === 'flip' ? 2 * sp : 2 * sp), x = fract(p) * H, i = Math.floor(x + 1e-7), u = x - i, L = D / H, len = Math.min(id === 'flip' ? .80 : 1.25, L * .62), t = u * L, a = clamp((t - (L - len)) / len, 0, 1);
+  if (id === 'flip') {
+    /* a short wind up, a fast turn, and a small swing back after it stops */
+    const after = Math.exp(-t * 5.5) * Math.sin(t * 13) * .16 * sstep(0, .06, t) * sstep(L - len, L - len - .25, t), wind = -.10 * bump(a, 0, .16, .18, .42);
+    e.hit.spin(0, Math.PI * (i + smoother(clamp((a - .10) / .90, 0, 1))) + after + wind, zc); o.wave = k => bump(clamp(a - .035 * k, 0, 1), .05, .30, .45, .85); o.swing = .45 * bump(a, .2, .6, .7, 1) - after * 1.2; const c = Math.sin(Math.PI * a); e.hit.push(0, .03 * c * c, 0);
+    if (t < 1.2) e.hit.light(W1.set(0, .1, .5), WHITE, .7, .55 * Math.exp(-t * 6) * (e.it.glow ?? 1)); return o;
+  }
+  /* the name turns over: round the long side when it is wide, so it never cuts through the hand */
+  const wide = e.dim.w > e.dim.h * 1.5, th = TAU * smoother(clamp((a - .16) / .68, 0, 1)), R = (wide ? e.dim.h : e.dim.w) / 2; o.open = bump(a, 0, .16, .80, 1); o.back = o.open * Math.max(0, R - e.dim.d / 2 + .10) / s; o.wave = k => .8 * bump(clamp(u * L / Math.max(.5, L - len) - .06 * k, 0, 1), .30, .42, .50, .62);
+  e.hit.spin(wide ? th : 0, wide ? 0 : th, 0); if (T) { const tl = (e.it.tilt || 0) * Math.PI / 180; MT.makeRotationFromEuler(new THREE.Euler(wide ? th : 0, wide ? 0 : th, tl)).invert(); MI.copy(T.M).invert(); S.o.matrix.copy(MI).multiply(MT).multiply(MT.makeRotationZ(tl)).multiply(T.M); }
+  if (t < 1.2 && a <= 0) { e.hit.shock(W1.set(0, .1, 0), W2.set(0, 0, 1), t, .8); e.hit.squash(.10 * sstep(0, .09, t) * Math.exp(-t * 6) * Math.cos(t * 22)); } return o;
+}
 const FINGERS = ['thumb', 'index', 'mid', 'ring', 'pinky'], Q1 = new THREE.Quaternion(), bump = (x, a, b, c, d) => sstep(a, b, x) * sstep(d, c, x);
+/* paper money that fans out behind the wrist, and neon notes that float round the hand */
+function handExtras(m) {
+  const S = m.special, N = m.nodes, col = g => { g.setAttribute('color', new THREE.BufferAttribute(new Float32Array(g.attributes.position.count * 3).fill(1), 3)); m.own.push(g); return g; }, put = (g, surf, to) => { const q = new THREE.Mesh(col(g), new THREE.MeshBasicMaterial()); q.userData.surf = surf; q.name = surf; to.add(q); return q; };
+  const c = N.cash = new THREE.Group(); c.name = 'cash'; m.bones.palm.add(c); c.position.set(.12, .40, 0);
+  for (let i = 0; i < 4; i++) { const g = new THREE.PlaneGeometry(.92, .40, 14, 4), p = g.attributes.position; for (let j = 0; j < p.count; j++) { const x = p.getX(j), y = p.getY(j); p.setZ(j, .05 * Math.sin(x * 4.2 + i) + .03 * Math.cos(y * 6 + i * 2)); } g.computeVertexNormals(); const q = put(g, 'Cash', c); q.position.set(-.30 + i * .19, -.42 + .05 * i, -.30 - .035 * i); q.rotation.set(-.10, .06 * (i - 1), 2.55 - i * .62); }
+  const n = N.notes = new THREE.Group(); n.name = 'notes'; S.g.add(n); S.nt = [];
+  const tb = (P, r, seg = 40) => new THREE.TubeGeometry(new THREE.CatmullRomCurve3(P.map(q => V3(q[0], q[1], 0))), seg, r, 7), line = (a, b, r) => tb([a, [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2], b], r, 4), head = (x, y) => { const g = new THREE.SphereGeometry(.052, 16, 10); g.scale(1.25, .9, .5); g.rotateZ(.4); g.translate(x, y, 0); return g; };
+  const eighth = [head(0, 0), line([.055, .01], [.055, .27], .013), tb([[.055, .27], [.10, .21], [.15, .17], [.135, .09]], .013, 14)], beam = [head(0, 0), head(.21, .03), line([.055, .01], [.055, .25], .013), line([.265, .04], [.265, .28], .013), line([.055, .25], [.265, .28], .022)], clef = [tb([[.005, -.05], [.05, .0], [.0, .05], [-.07, .01], [-.06, -.08], [.02, -.11], [.09, -.05], [.08, .06], [-.02, .15], [-.03, .25], [.03, .33], [.06, .26], [.03, .10], [.01, -.10], [.0, -.22], [-.05, -.23], [-.05, -.19]], .013, 90)];
+  for (const [l, x, y, s] of [[clef, -1.10, .55, 1.15], [beam, 1.05, 1.45, .95], [eighth, 1.18, .30, .9], [eighth, -.98, 1.62, .8]]) { const g = new THREE.Group(); g.userData.p = [x, y, s]; l.forEach(q => put(q.clone(), 'Neon', g)); n.add(g); S.nt.push(g); }
+}
 const SETUP = {
   /* nails, rings and chain go onto the bones they belong to; every joint learns round which axis it bends */
   hand(m) {
     const G0 = m.special.g = new THREE.Group(); G0.add(...m.root.children); m.root.add(G0); m.special.touch = [0, 0, 0, 0, 0]; m.special.cur = [];
     const B = m.bones, N = m.nodes, S = m.special; m.root.updateMatrixWorld(true);
-    for (const k in N) { const b = k[0] === 'x' ? B[k.slice(1)] : k === 'watch' || k === 'chains' ? B.palm : k === 'charm' ? B.pinky0 : null; if (!b) continue; N[k].position.sub(b.userData.home); b.add(N[k]); }
+    for (const k in N) { const b = k[0] === 'x' ? B[k.slice(1)] : k.includes('X') ? B[k.slice(k.indexOf('X') + 1)] : k === 'watch' || k === 'chains' ? B.palm : k === 'charm' ? B.pinky0 : k === 'phones' ? B.thumb1 : null; if (!b) continue; N[k].position.sub(b.userData.home); b.add(N[k]); }
     S.f = FINGERS.map(n => [0, 1, 2].map(i => { const b = B[n + i], h = b.userData.home, q = i < 2 ? B[n + (i + 1)].userData.home : V3().copy(h).multiplyScalar(2).sub(B[n + (i - 1)].userData.home), d = V3().copy(q).sub(h).normalize(); return {b, h, v: V3().copy(q).sub(h), ax: n === 'thumb' ? V3().crossVectors(d, V3(-.62, .10, .78)).normalize() : V3().crossVectors(d, V3(0, 0, 1)).normalize()}; }));
-    let me = null; m.root.traverse(o => { if (o.isSkinnedMesh) me = o; }); S.skin = me; S.nails = []; S.rings = []; m.root.traverse(o => { if (!o.isMesh || o.isSkinnedMesh) return; if (o.userData.surf === 'Nail') S.nails.push(o); else if (o.parent !== N.watch && o.parent !== N.chains && o.parent !== N.charm) S.rings.push(o); });
+    let me = null; m.root.traverse(o => { if (o.isSkinnedMesh) me = o; }); S.skin = me; S.nails = []; S.rings = []; m.root.traverse(o => { if (!o.isMesh || o.isSkinnedMesh) return; if (o.userData.surf === 'Nail') S.nails.push(o); else if (/^x/.test(o.parent.name)) S.rings.push(o); });
+    S.o = new THREE.Group(); S.o.name = 'turn'; m.root.add(S.o); S.o.add(G0); handExtras(m);
     S.palm = []; if (me) { const p = me.geometry.attributes.position, n = me.geometry.attributes.normal, best = new Map(); for (let i = 0; i < p.count; i++) { const x = p.getX(i), y = p.getY(i), z = p.getZ(i); if (y < -.35 || y > .95 || n.getZ(i) < .30 || x > .62) continue; const k = Math.round(x * 11) + ',' + Math.round(y * 9), b = best.get(k); if (!b || z > b.z) best.set(k, V3(x, y, z)); } S.palm = [...best.values()]; }
     /* a little more blood in the finger tips, the knuckles and the ball of the thumb */
     if (me) { const p = me.geometry.attributes.position, c = me.geometry.attributes.color, w = V3(), H = []; FINGERS.forEach(n => { const t = V3().copy(B[n + 2].userData.home).multiplyScalar(2).sub(B[n + 1].userData.home); H.push([t, .20, .9], [B[n + 1].userData.home, .13, .5], [B[n + 0].userData.home, .17, n === 'thumb' ? .6 : .35]); }); for (let i = 0; i < p.count; i++) { w.fromBufferAttribute(p, i); let k = 0; for (const [q, r, a] of H) k = Math.max(k, a * Math.exp(-w.distanceToSquared(q) / (r * r))); c.setXYZ(i, c.getX(i) * (1 + .04 * k), c.getY(i) * (1 - .20 * k), c.getZ(i) * (1 - .22 * k)); } }
-    m.box = new THREE.Box3(V3(-.95, -.36, -.4), V3(.95, 1.92, .4)); const FULL = new THREE.Box3(V3(-.95, -.78, -.4), V3(.95, 2.3, .4)), e0 = {it: {speed2: 0, glow: 0}, kick: 0, hit: NOHIT};
-    m.reach = e => { if (e.it.pose !== 'above') return FULL.clone(); ACT.hand(m, 0, {...e, kick: 0, hit: NOHIT}); const y = S.g.position.y; return new THREE.Box3(V3(-.7, .2, -.4), V3(.7, y + .50, .45)); }; void e0;
+    m.box = new THREE.Box3(V3(-.80, -.36, -.3), V3(.80, 1.60, .3)); const FULL = new THREE.Box3(V3(-.95, -.78, -.4), V3(.95, 2.3, .4)), BARE = new THREE.Box3(V3(-.80, -.72, -.3), V3(.80, 1.98, .3)), e0 = {it: {speed2: 0, glow: 0}, kick: 0, hit: NOHIT};
+    m.reach = e => { if (e.it.pose !== 'above') { const b = (e.it.nails === 'none' ? BARE : FULL).clone(); if (e.it.nails === 'none') { if (!POSES[e.it.pose]) b.max.y = 1.72; if (e.it.extra === 'notes') { b.min.x = -1.18; b.max.x = 1.28; } } return b; } ACT.hand(m, 0, {...e, kick: 0, hit: NOHIT}); const y = S.g.position.y; return new THREE.Box3(V3(-.7, .2, -.4), V3(.7, y + .76, .45)); }; void e0;
   },
   /* two hands hold up a chain; the name hangs from its bail */
   async pendant(m) {
@@ -425,46 +492,58 @@ const ACT = {
     const W = x => 1 - Math.pow(Math.abs(x), 2.4), r = N.ring, d = N.stud; if (r) { const h = r.userData.home, k = W(h.x); r.position.set(h.x, h.y + Lw * k, h.z + fw * .7 * k); r.rotation.x = .12 * Math.sin(w * 2) + .5 * after * Math.cos(t * 24); } if (d) { const h = d.userData.home, k = W(h.x); d.position.set(h.x, h.y + U * k, h.z + fw * k); }
     if (N.throat) { N.throat.scale.set(1.12, (U - Lw + .62) / .80, 1); N.throat.position.y = (U + Lw) / 2; }
     S.g.position.set(0, 0, 0); S.g.scale.set(1 - .04 * open, 1, 1); e.hit.turn(.02 * Math.sin(w), .05 * Math.sin(w + 1) * calm + .07 * tug * Math.sin(t * 9), .03 * Math.sin(w) + .035 * tug * Math.sin(t * 9 + 1)); e.hit.push(0, .012 * Math.sin(w * 2) * calm, .05 * open - .03 * after);
-    if (t > 0) { e.hit.shock(W1.set(0, top, 0), W2.set(0, -.8, 0), t, .7); e.hit.shock(W1.set(0, bot, 0), W2.set(0, .8, 0), t, .7); e.hit.squash(.12 * Math.exp(-t * 6) * Math.cos(t * 24)); }
+    if (t > 0) { e.hit.shock(W1.set(0, top, 0), W2.set(0, -.8, 0), t, .7); e.hit.shock(W1.set(0, bot, 0), W2.set(0, .8, 0), t, .7); e.hit.squash(.12 * sstep(0, .06, t) * Math.exp(-t * 6) * Math.cos(t * 24)); }
     const li = (.30 + .9 * after + .25 * e.kick) * e.it.glow; e.hit.light(W1.set(-.42, top + .1, .25), W_RED.set('#ffb648').clone(), .30, li); e.hit.light(W1.set(.42, top + .1, .25), W_RED.clone(), .30, li); e.hit.light(W1.set(0, bot - .25, .35), W_RED.set(e.it.c1 || '#c20f2e').clone(), .55, .35 * e.it.glow);
   },
   hand(m, p, e) {
+    const mv = handMove(m, p, e);
     /* the fingers breathe and drum along the edge of the name one after another, then the whole hand grips it. In the other poses it moves with the beat */
-    const it = e.it, S = m.special, n = e.cyc(1 * it.speed2), w = TAU * n * p, u = fract(n * p), g = bump(u, .60, .67, .78, .90), gr = g + .10 * Math.sin(w * 2) * (1 - g), Pz = POSES[it.pose], T = touching(e), k = e.kick * it.speed2; let hitK = 0; S.pose = it.pose || ''; handWear(m, it); S.flip = it.pose === 'above'; if (m.mats.Skin && m.mats.Skin.userData.uTat && it.tat) m.mats.Skin.userData.uTat.value = S.flip ? -1 : 1; S.g.scale.setScalar(S.flip ? .74 : 1);
+    const it = e.it, S = m.special, n = e.cyc(1 * it.speed2), w = TAU * n * p, u = fract(n * p), g = bump(u, .60, .67, .78, .90), gr = g + .10 * Math.sin(w * 2) * (1 - g), Pz = POSES[it.pose], T = touching(e), k = e.kick * it.speed2; let hitK = 0; S.pose = it.pose || ''; handWear(m, it); S.flip = it.pose === 'above'; if (m.mats.Skin && m.mats.Skin.userData.uTat && it.tat) m.mats.Skin.userData.uTat.value = S.flip ? -1 : 1; S.g.scale.setScalar(S.flip ? .92 : 1);
     const A = [], SP = Pz ? Pz.sp.slice() : [0, 0, 0, 0, 0];
-    for (let i = 0; i < 5; i++) { const th = i === 0, idle = .05 * Math.sin(w * 2 + i * .9);
-      if (Pz) { const a = Pz.a[i], up = a[0] < .5, q = up ? idle * .6 + .10 * k : .03 * Math.sin(w * 2 + i) - .06 * k; A.push([a[0] + q * (th ? .5 : 1), a[1] + q * .9, a[2] + q * .6]); continue; }
-      const v = fract(u - (4 - i) * .030), tap = th ? 0 : Math.max(bump(v, .10, .15, .17, .205), bump(v, .28, .33, .35, .385)), lift = tap * .30; hitK += bump(v, .195, .21, .21, .24) * (th ? 0 : 1); if (!th) SP[i] = (i - 2.4) * (.05 - .05 * gr);
-      A.push(th ? [.30 + .20 * gr + idle * .4, .30 + .24 * gr, .16 + .30 * gr] : [.10 + .05 * i - lift + .40 * gr + idle, .24 + .06 * i - lift * .3 + .52 * gr + idle, .18 + .04 * i + .34 * gr]); }
+    for (let i = 0; i < 5; i++) { const th = i === 0, idle = .05 * Math.sin(w * 2 + i * .9), rp = mv.wave(i);
+      if (Pz) { const a = Pz.a[i], up = a[0] < .5, q = (up ? idle * .6 + .10 * k + .42 * rp : .03 * Math.sin(w * 2 + i) - .06 * k - .16 * rp) - .5 * mv.open * (up ? 0 : 1); A.push([a[0] + q * (th ? .5 : 1), a[1] + q * .9, a[2] + q * .6]); continue; }
+      const v = fract(u - (4 - i) * .030), tap = th ? 0 : Math.max(bump(v, .10, .15, .17, .205), bump(v, .28, .33, .35, .385)), lift = tap * .30 + .55 * mv.open + .22 * rp; hitK += bump(v, .195, .21, .21, .24) * (th ? 0 : 1); if (!th) SP[i] = (i - 2.4) * (.05 - .05 * gr) * (1 + mv.open);
+      A.push(th ? [.30 + .20 * gr + idle * .4 - .45 * mv.open, .30 + .24 * gr - .2 * mv.open, .16 + .30 * gr] : [.10 + .05 * i - lift + .40 * gr + idle, .24 + .06 * i - lift * .3 + .52 * gr + idle, .18 + .04 * i + .34 * gr]); }
     const f = Pz ? .7 : 1; m.bones.palm.rotation.set(0, 0, 0); S.g.rotation.set(0, 0, 0); S.g.position.set(0, 0, 0);
     if (S.flip) { hangOver(m, T, A, SP); } else { S.g.position.z = -settle(m, T, Pz && it.pose !== 'grip' ? Pz.a : null, SP); m.bones.palm.rotation.set(.030 * f * Math.sin(w + 1) + (Pz ? .03 * k : 0), .035 * f * Math.sin(w), .025 * f * Math.sin(w + 2)); if (T) { S.g.position.z -= .02; } }
-    setFingers(m, A, SP, T); e.hit.turn(.03 * f * Math.sin(w + 1), .045 * f * Math.sin(w), .035 * f * Math.sin(w + 2) + .004 * hitK);
+    if (mv.back) S.g.position.z -= mv.back; setFingers(m, A, SP, T); e.hit.turn(.03 * f * Math.sin(w + 1), .045 * f * Math.sin(w), .035 * f * Math.sin(w + 2) + .004 * hitK);
     const pr = Pz ? 0 : bump(u, .64, .70, .74, .80); e.hit.squash(.05 * pr + .03 * (Pz ? k : 0)); e.hit.push(0, -.006 * hitK - (S.flip ? .02 * k : 0), -.03 * pr + (Pz ? .03 * k : 0));
+    if (S.nt && m.nodes.notes.visible) S.nt.forEach((g, i) => { const [x, y, z] = g.userData.p, a = w + i * 1.9; g.position.set(x + .07 * Math.sin(a), y + .10 * Math.sin(a * 2 + i), .15 + .12 * Math.cos(a)); g.rotation.set(0, .35 * Math.sin(a + 1), .16 * Math.sin(a * 2)); g.scale.setScalar(z * (1 + .16 * e.kick)); });
+    if (m.mats.Neon) { m.mats.Neon.emissiveIntensity = (1.9 + 1.7 * e.kick) * (it.glow ?? 1); if (m.nodes.notes.visible) for (const x of [-1, 1]) e.hit.light(W1.set(x, .5, .2), W_RED.set(it.c2 || '#ff3322').clone(), .5, .5 + .5 * e.kick); }
+    const PH = m.nodes.phones; if (PH && PH.visible) { PH.parent.getWorldQuaternion(hq[0]); m.root.getWorldQuaternion(hq[1]); PH.quaternion.copy(hq[0].invert().multiply(hq[1])).multiply(Q1.setFromAxisAngle(Z1, .14 * Math.sin(2 * w) + mv.swing * .5)).multiply(Q2.setFromAxisAngle(Y1, .5 * Math.sin(w + 1))); }
     /* the charm hangs straight down and swings, whatever the finger does */
-    const C = m.nodes.charm; if (C) { C.parent.getWorldQuaternion(hq[0]); m.root.getWorldQuaternion(hq[1]); C.quaternion.copy(hq[0].invert().multiply(hq[1])).multiply(Q1.setFromAxisAngle(Z1, .16 * Math.sin(2 * w + .6) + .05 * Math.sin(4 * w))); }
+    const C = m.nodes.charm; if (C) { C.parent.getWorldQuaternion(hq[0]); m.root.getWorldQuaternion(hq[1]); C.quaternion.copy(hq[0].invert().multiply(hq[1])).multiply(Q1.setFromAxisAngle(Z1, .16 * Math.sin(2 * w + .6) + .05 * Math.sin(4 * w) + mv.swing)); }
   },
   skull(m, p, e) {
-    /* laughs with the beat, looks round, then opens wide and bites down on the name */
-    const N = m.nodes, S = m.special; if (!S.h) { S.h = new THREE.Group(); S.h.add(N.head, N.jaw); m.root.add(S.h); }
-    const n = e.cyc(1 * e.it.speed2), w = TAU * n * p, u = fract(n * p), D = e.D / Math.max(1, n), q = Math.min(1, D / 5), t = (u - .5) * D / q, open = sstep(-1.0, -.20, t) * sstep(.02, -.07, t), bite = sstep(-.06, .02, t) * sstep(.95, .35, t), quiet = 1 - sstep(-1.3, -.9, t) * sstep(1.6, 1.0, t), laugh = .17 * e.kick * e.it.speed2 * quiet, s = e.k || 1;
-    N.jaw.rotation.x = .045 + laugh + .52 * open + .02 * Math.sin(w * 3) * quiet; N.head.rotation.x = -.05 * laugh * 3;
-    S.h.rotation.set(-.20 * open + .16 * bite + .03 * Math.sin(w) + .05 * e.kick * quiet, .24 * Math.sin(w + .8) * quiet, .05 * Math.sin(w + 2) * quiet); S.h.position.set(0, .05 * open - .085 * bite, .02 * open + .10 * bite); glow(m, e, 2.6 + 3 * e.kick + 4 * open);
-    for (const x of [-1, 1]) e.hit.light(W1.set(.215 * x, .02, .62).applyEuler(S.h.rotation).add(S.h.position), W_RED.set(e.it.c2 || '#ff2a2a'), .32, (.55 + .5 * e.kick + open) * e.it.glow);
-    if (t > 0) { e.hit.shock(W1.set(0, -.52, .55), W2.set(0, -1, 0), t, .8); e.hit.squash(.10 * Math.exp(-t * 6) * Math.cos(t * 22)); e.hit.push(0, -.05 * Math.exp(-t * 5) * Math.cos(t * 17), 0); e.hit.turn(.05 * Math.exp(-t * 5) * Math.cos(t * 15), 0, 0); }
+    /* opens once, bites, shakes the name like a dog and then keeps it between the teeth. The teeth stop on the edges of the letters */
+    const N = m.nodes, S = m.special, T = touching(e), s = e.k || 1, mv = e.it.move || ''; if (!S.h) { S.h = new THREE.Group(); S.h.add(N.head, N.jaw); m.root.add(S.h); }
+    const w = TAU * e.cyc(1 * e.it.speed2) * p, q = Math.min(1, e.D / 5), t = fract(p) * e.D / q - 1.16, one = !mv, open = one ? sstep(-1.05, -.25, t) * sstep(.0, -.10, t) : 0, after = one && t > 0 ? t : -1, sh = after > 0 ? bump(after, .25, .55, 1.0, 1.7) : 0, hit = after > 0 ? sstep(0, .06, after) * Math.exp(-after * 5) : 0, chew = mv === 'chew' ? .15 * e.kick * e.it.speed2 : 0;
+    let th = .05, lean = 0, y = 0, z = 0;
+    if (T) {
+      const M = T.M.elements, x = M[12], r = .20 * s, top = T.s.edge(x - r, x + r, true), bot = T.s.edge(x - r, x + r, false), d = T.s.d, g = (top - bot) / s, j = jawFor(g + .004);
+      if (g <= j.gap + .02 && top > bot) { const Y = (top - M[13]) / s - j.y, Z = (.1 * d - M[14]) / s - j.z; if (Math.abs(Y) < .5 && Math.abs(Z) < .5) { th = j.th; lean = -j.th / 2; y = Y; z = Z; } }
+      /* a name that is too tall for the mouth: the upper teeth hook over its top edge, the jaw closes behind it */
+      else { const Y = (top - M[13]) / s - .045 + .478, Z = (d / 2 - M[14]) / s + .03 - .672; if (Math.abs(Y) < .5 && Math.abs(Z) < .5) { y = Y; z = Z; th = clamp(.06 + d / s * 1.5, .1, .6); } }
+    }
+    N.jaw.rotation.x = th + .30 * open + chew; N.head.rotation.x = 0; S.h.rotation.set(lean - .16 * open, 0, 0); S.h.position.set(0, y + .10 * open, z - .02 * open); glow(m, e, 2.6 + 3 * e.kick + 4 * open + 5 * hit);
+    for (const x of [-1, 1]) e.hit.light(W1.set(.215 * x, .02, .62).applyEuler(S.h.rotation).add(S.h.position), W_RED.set(e.it.c2 || '#ff2a2a'), .32, (.55 + .5 * e.kick + open + hit) * e.it.glow);
+    /* it holds the name, so the head and the name move as one */
+    e.hit.turn(.035 * Math.sin(w + 1) + .05 * hit * Math.cos(t * 15), .13 * Math.sin(w) + .13 * sh * Math.sin(t * 15), .025 * Math.sin(w + 2) + .06 * sh * Math.sin(t * 15 + .7));
+    if (after > 0) { const L = x => W1.set(0, x, .6).applyEuler(S.h.rotation).add(S.h.position); e.hit.shock(L(-.47), W2.set(0, -.8, 0), after, .7); e.hit.shock(L(-.47 - (th > .1 ? .28 : 0)), W2.set(0, .8, 0), after, .7); e.hit.squash(.10 * sstep(0, .06, after) * Math.exp(-after * 6) * Math.cos(after * 22)); e.hit.push(0, -.04 * hit * Math.cos(after * 17), 0); }
   },
   tribal(m, p, e) {
     /* the hooks open, then close on the ends of the name and squeeze it; blades and whips follow a little later, like something alive */
     const s = e.k || 1, W = e.dim.w / 2 / s, N = m.nodes, T = touching(e), n = e.cyc(2 * e.it.speed2), w = TAU * n * p, D = e.D / Math.max(1, n), t = (fract(n * p) - .5) * D, op = (d = 0) => { const q = t - d; return sstep(-.9, -.18, q) * sstep(.02, -.05, q) + (q > 0 ? .30 * Math.exp(-q * 5) * Math.sin(q * 20) : 0); }, a = op(), b = op(.05), c = op(.12), br = .5 - .5 * Math.cos(w); glow(m, e, 3);
     for (const [q, d] of [['R', 1], ['L', -1]]) { const x = d * (W - 1 - .10), set = (k, o, r, y) => { const g = N[k + q]; if (!g) return; const h = g.userData.home; g.position.set(h.x + x + d * (.02 * br + .16 * o), h.y, h.z + .05 * o); g.rotation.set(0, d * (-.05 * br - .28 * o) * (y || 1), d * r * o); }; set('grip', a, .06); set('blade', b, -.10, 1.3); set('whip', c, .16, 1.7); set('gem', a, 0); const g = N['whip' + q]; if (g) g.rotation.z += .05 * Math.sin(w + d); if (N['gem' + q]) N['gem' + q].scale.setScalar(1 + .12 * e.kick);
       e.hit.light(W1.set(d * (W + .12), 0, .25), W_RED.set(e.it.c2 || '#9a4bff').clone(), .42, (.5 + .4 * e.kick + (t > 0 ? 1.2 * Math.exp(-t * 4) : 0)) * e.it.glow); if (t > 0) e.hit.shock(W1.set(d * W, 0, 0), W2.set(-d * .8, 0, 0), t, .7); }
-    if (t > 0) e.hit.squash(-.13 * Math.exp(-t * 6) * Math.cos(t * 22));
+    if (t > 0) e.hit.squash(-.13 * sstep(0, .06, t) * Math.exp(-t * 6) * Math.cos(t * 22));
   },
   mech(m, p, e) {
     /* the claws open, clamp down on the letters and hold them; pistons and frame jump on every beat */
     const s = e.k || 1, W = e.dim.w / 2 / s, N = m.nodes, T = touching(e), k = e.kick * e.it.speed2, n = e.cyc(1 * e.it.speed2), D = e.D / Math.max(1, n), t = (fract(n * p) - .5) * D, o = sstep(-1.3, -.35, t) * sstep(.02, -.05, t) + (t > 0 ? .10 * Math.exp(-t * 6) * Math.abs(Math.cos(t * 26)) : 0), my = T ? T.M.elements[13] : 0; glow(m, e, 2.2 + 3 * e.kick + 3 * o);
     for (const [q, d] of [['R', 1], ['L', -1]]) { const x = d * (W - 1 - .02), f = N['frame' + q]; if (f) { f.position.x = f.userData.home.x + x + d * (.030 * k + .05 * o); f.scale.y = clamp((e.dim.h / 2 / s + .20) / .62, .75, 2); }
       for (const [v, y] of [['U', 1], ['D', -1]]) { const c = N['claw' + v + q]; if (!c) continue; const h = c.userData.home, x0 = (h.x + x - d * 1.30) * s, e0 = T ? (T.s.edge(Math.min(x0 + d * .5 * s, x0 - d * .12 * s), Math.max(x0 + d * .5 * s, x0 - d * .12 * s), y > 0) - my) / s : y * e.dim.h / 2 / s; c.position.set(h.x + x + d * .03 * k, e0 + y * (.62 - .42 + .02 * k), h.z); c.rotation.z = -d * y * (.02 + .34 * o); const tx = h.x + x - d * 1.25; if (t > 0) { e.hit.shock(W1.set(tx, e0, 0), W2.set(0, -y * .6, 0), t, .5); } e.hit.light(W1.set(tx, e0 + y * .1, .2), W_RED.set(e.it.c2 || '#ff7a1a').clone(), .34, (.28 + (t > 0 ? 2.2 * Math.exp(-t * 7) : 0)) * e.it.glow); } }
-    if (t > 0) { e.hit.squash(.11 * Math.exp(-t * 7) * Math.cos(t * 26)); } e.hit.push(0, 0, .02 * k); e.hit.turn(0, .05 * Math.sin(TAU * n * p), .02 * o * Math.sin(t * 40));
+    if (t > 0) { e.hit.squash(.11 * sstep(0, .06, t) * Math.exp(-t * 7) * Math.cos(t * 26)); } e.hit.push(0, 0, .02 * k); e.hit.turn(0, .05 * Math.sin(TAU * n * p), .02 * o * Math.sin(t * 40));
   },
   portal(m, p, e) { const n = e.cyc(1 * e.it.speed2); m.nodes.outer.rotation.z = TAU / 6 * n * p; m.nodes.inner.rotation.z = -TAU * n * p; glow(m, e, 2.6 + 2.5 * e.kick); const u = m.mats.Energy && m.mats.Energy.uniforms; if (u) { u.uP.value = p; u.uN.value = n; u.uK.value = e.it.glow; u.uB.value = e.kick; } e.hit.light(W1.set(0, 0, .35), W_RED.set(e.it.c2 || '#22c8ff').clone(), 1.1, (.5 + .6 * e.kick) * e.it.glow); e.hit.turn(.03 * Math.sin(TAU * n * p), .05 * Math.cos(TAU * n * p), 0); e.hit.push(0, 0, -.03 * Math.sin(TAU * n * p) + .03 * e.kick); },
   santa(m, p, e) { const n = e.cyc(2 * e.it.speed2); m.nodes.body.rotation.z = .05 * Math.sin(TAU * n * p); },
@@ -478,7 +557,7 @@ const ACT = {
     const im = S.im, step = .050; let k = 0; const put = (a, b, c, x2, y2, tail) => { W2.set(x2 - a, y2 - b, .012 * Math.cos(k)).normalize(); const M = MX; Q1.setFromUnitVectors(Z1, W2); hq[0].setFromAxisAngle(W1.set(0, 1, 0), k % 2 ? .62 : -.62); Q1.multiply(hq[0]); M.compose(W3.set(a, b, c), Q1, hv.set(1, 1, 1)); im.setMatrixAt(k++, M); };
     for (const d of [-1, 1]) { let x = d > 0 ? step / 2 : -step / 2; while (Math.abs(x) < X && k < 380) { const sl = (f(x + d * .02) - f(x)) / .02, dx = d * step / Math.hypot(1, sl); put(x, f(x), .03 * Math.sin(w + x) * (Math.abs(x) / X) * (1 - Math.abs(x) / X), x + dx, f(x + dx)); x += dx; } const E = ends[d < 0 ? 0 : 1]; for (let i = 0; i < 7 && k < 415; i++) { const y = E.y - .03 - i * step, a = .10 * Math.sin(w + 1) * i / 12; put(E.x + d * .03 + a, y, -.05, E.x + d * .03 + a, y - .1); } } im.count = k; im.instanceMatrix.needsUpdate = true;
     /* hands: thumb and first finger meet on the chain */
-    m.kids.forEach((q, i) => { const G = S.h[i], d = i ? 1 : -1, S2 = q.special, a = POSES.pinch, id = .04 * Math.sin(w + i * 2); G.visible = show; if (!show) return; handWear(q, {nails: '', wrist: 'both', rings: true, charm: false}); S2.flip = false; S2.g.position.set(0, 0, 0); q.bones.palm.quaternion.identity(); setFingers(q, a.a.map((v, j) => j > 1 ? [v[0] + id * j * .6, v[1] + id * j * .4, v[2]] : v), a.sp, null);
+    m.kids.forEach((q, i) => { const G = S.h[i], d = i ? 1 : -1, S2 = q.special, a = POSES.pinch, id = .04 * Math.sin(w + i * 2); G.visible = show; if (!show) return; handWear(q, {nails: 'none', set: 'bold', wrist: 'curb', extra: 'none'}); S2.flip = false; S2.g.position.set(0, 0, 0); q.bones.palm.quaternion.identity(); setFingers(q, a.a.map((v, j) => j > 1 ? [v[0] + id * j * .6, v[1] + id * j * .4, v[2]] : v), a.sp, null);
       fingerAt(q, S2.f[0], a.a[0], 0); W1.copy(hp[3]); fingerAt(q, S2.f[1], a.a[1], a.sp[1]); W1.add(hp[3]).multiplyScalar(.5); G.scale.set(-d * kh, kh, kh); G.rotation.set(Math.PI * .93, 0, 0); G.rotation.order = 'ZXY'; G.rotation.z = -d * (.62 + .05 * Math.sin(w + i)); W1.multiply(G.scale).applyEuler(G.rotation); G.position.set(ends[i].x, ends[i].y, 0).sub(W1); });
     e.hit.light(W1.set(0, yb - .3, .4), W_RED.set('#ffffff').clone(), .35, .35 * e.it.glow);
   },
@@ -541,12 +620,12 @@ function screenLogo(m, p, e, W, H, k) {
 }
 /* the hand that holds the toy: behind it, fingers round one side, thumb on the front */
 function petHand(m, p, e) {
-  const S = m.special, a = m.kids[0], G = S.hg; if (!a) return; G.visible = e.it.hands !== false; if (!G.visible) return; const k = S.w * .92, w = TAU * e.cyc(1 * e.it.speed2) * p; G.scale.setScalar(k); G.rotation.set(0, 0, -.34); W1.set(.02, .52, 0).multiplyScalar(k).applyEuler(G.rotation); G.position.copy(S.c).sub(W1); G.position.z = S.c.z - S.sol.d / 2 - .02 * k; G.updateMatrix(); const S2 = a.special; handWear(a, {nails: '', wrist: 'chain', charm: false}); S2.flip = false; S2.pose = 'pet'; S2.g.position.set(0, 0, 0); S2.g.rotation.set(0, 0, 0);
+  const S = m.special, a = m.kids[0], G = S.hg; if (!a) return; G.visible = e.it.hands !== false; if (!G.visible) return; const k = S.w * .92, w = TAU * e.cyc(1 * e.it.speed2) * p; G.scale.setScalar(k); G.rotation.set(0, 0, -.34); W1.set(.02, .52, 0).multiplyScalar(k).applyEuler(G.rotation); G.position.copy(S.c).sub(W1); G.position.z = S.c.z - S.sol.d / 2 - .02 * k; G.updateMatrix(); const S2 = a.special; handWear(a, {nails: 'none', set: 'bold', wrist: 'curb', extra: 'none'}); S2.flip = false; S2.pose = 'pet'; S2.g.position.set(0, 0, 0); S2.g.rotation.set(0, 0, 0);
   const T = {s: S.sol, k, M: MX.makeTranslation(-S.c.x, -S.c.y, -S.c.z).clone().multiply(G.matrix)}; a.bones.palm.quaternion.identity(); S2.g.position.z = -settle(a, T, null, []) - .01; const tp = i => .16 * bump(fract(p * e.cyc(2) - i * .05), .3, .38, .4, .5); setFingers(a, [[1.05, .85, .55], ...[1, 2, 3, 4].map(i => [.95 - tp(i), 1.05 - tp(i), .75])], [0, -.05, 0, .05, .10], T); void w;
 }
 /* a hand from above: it comes down until the finger tips rest on the letters */
 function hangOver(m, T, A, SP) {
-  const S = m.special, g = S.g; g.rotation.set(Math.PI * .90, 0, 0); g.position.set(0, 0, 0); if (!T) { g.position.y = 1.9; return; } const key = T.M.elements.map(v => v.toFixed(3)).join() + T.s.w + T.s.h; let low = 9, tz = 0; const pts = []; S.f.forEach((F, i) => { fingerAt(m, F, A[i], SP[i]); for (const [j, rad] of [[1, .10], [2, .09], [3, .075], ...(S.long ? [[4, .01]] : [])]) { const q = hp[j].clone().multiplyScalar(.74).applyEuler(g.rotation); pts.push([q, rad * .74]); if (i && j === 3) tz += q.z / 4; } });
+  const S = m.special, g = S.g; g.rotation.set(Math.PI * .90, 0, 0); g.position.set(0, 0, 0); if (!T) { g.position.y = 1.9; return; } const key = T.M.elements.map(v => v.toFixed(3)).join() + T.s.w + T.s.h; let low = 9, tz = 0; const pts = []; S.f.forEach((F, i) => { fingerAt(m, F, A[i], SP[i]); for (const [j, rad] of [[1, .10], [2, .09], [3, .075], ...(S.long ? [[4, .01]] : [])]) { const q = hp[j].clone().multiplyScalar(.92).applyEuler(g.rotation); pts.push([q, rad * .92]); if (i && j === 3) tz += q.z / 4; } });
   const cx = .05; let y = 4; for (let it = 0; it < 40; it++) { let d = 9; for (const [q, rad] of pts) { hv.set(q.x - cx, q.y + y, q.z - tz).applyMatrix4(T.M); d = Math.min(d, T.s.at(hv) - rad * T.k); } d /= T.k; y -= d; if (d < .004) break; low = d; } g.position.set(-cx, y, -tz); void key; void low;
 }
 function glow(m, e, k) { if (m.mats.Glow) m.mats.Glow.emissiveIntensity = k * e.it.glow; }

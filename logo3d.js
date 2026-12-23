@@ -17,7 +17,7 @@ import {LED_THEMES, LED_COLS, LED_LIGHT, buildLed} from './ledscene.js';
 import {PART_GROUPS, PART_LIST, PART_SET, FLY_GROUPS, FLY_LIST, FLY_SET, FLY_MODES, SIZE_FX, buildParts, buildFly} from './weather.js';
 import {auraNeeds, loadAuraPart, AURA_KINDS, AURA_GROUPS, AURA_METALS, AURA_MOVES, AURA_INFO, hasAura, buildAura, tuneAura, outline} from './aura.js';
 import {alphaCodec, encodeAlpha} from './webm-alpha.js';
-import {LIB, LIB_GROUPS, loadLib, solidOf } from './models3d.js';
+import {LIB, LIB_GROUPS, HAND_STYLES, GELS, loadLib, solidOf } from './models3d.js';
 import {carveGeo} from './carve.js';
 import {SH, installShade, shadeScene, mirrorScene, tagSolid, setGlows, setHeat, setShocks} from './shade.js';
 import {REVEALS, REVEAL_GROUPS, REVEAL_SET, revealLetters, revealColor, patchReveal, makeRevealFx, revealAt, applyReveal, revealPose} from './reveal.js';
@@ -358,6 +358,9 @@ const CSS = `
 #l3d .l3pics i.mv{background-position-x:var(--p0,46.15%)}
 #l3d .l3pics span{flex:1;display:flex;align-items:center;justify-content:center;padding:5px 4px 6px;font-size:12px;font-weight:500;line-height:1.2;min-height:30px;overflow-wrap:anywhere}
 #l3d .l3pics.nopic button{min-height:38px}
+#l3d .l3in{margin:12px 0 4px;padding:2px 12px 12px;border-radius:10px;background:rgba(255,255,255,.035);border:1px solid rgba(255,255,255,.07)}
+#l3d .l3pics i.gel{aspect-ratio:3/1}
+#l3d .l3pics i.sq{aspect-ratio:1}
 #l3d .l3pics button.on{border-color:var(--acc);background:var(--soft);color:var(--ink);box-shadow:0 0 0 1px var(--acc)}
 #l3d .l3pics button.on span{font-weight:620}
 @keyframes l3pv{from{background-position-x:0%}to{background-position-x:100%}}
@@ -1752,13 +1755,34 @@ async function duplicateModel(id) {
   } catch (e) { console.error(e); toast(modelError(e), 5000); }
   busy('');
 }
+/* objects that hold the name, one tap on and off in Coils and aura. They are ordinary library models: hands in ready styles, and more */
+let HSEL = '', HOLD_JOB = false;
+const HOLDERS = [['skull', 'Biting skull'], ['lips', 'Biting lips'], ['pendant', 'Held on a chain'], ['dragon', 'Dragon'], ['mech', 'Robot claws'], ['tribal', 'Chrome claws']], HAND_LIST = Object.keys(HAND_STYLES).map(k => [k, HAND_STYLES[k][0]]);
+const handStyle = id => HAND_STYLES[id] ? {...HAND_STYLES[id][1], style: id, name: T(HAND_STYLES[id][0])} : {};
+const holders = () => MSEGS.filter(u => S.models[u.id] && u.rec.lib && (u.rec.lib === 'hand' || HOLDERS.some(h => h[0] === u.rec.lib)));
+async function toggleHold(kind, id) {
+  if (HOLD_JOB) return; const on = holders().find(u => u.rec.lib === (kind === 'hand' ? 'hand' : id));
+  if (on && (kind !== 'hand' || S.models[on.id].style === id)) { if (HSEL === on.id) HSEL = ''; removeModel(on.id); return; }
+  if (on) { HSEL = on.id; setP(S, `models.${on.id}.style`, id); onChange(`models.${on.id}.style`); snapLater(); renderPane(); return; }
+  HOLD_JOB = true; try { await addLibModel(kind === 'hand' ? 'hand' : id, kind === 'hand' ? id : '', 'effect'); } finally { HOLD_JOB = false; }
+}
+function holdUI() {
+  const on = holders(), tile = (kind, l, pre) => `<div class="l3pics">${l.map(([v, n]) => { const u = on.find(q => q.rec.lib === (kind === 'hand' ? 'hand' : v)), a = !!u && (kind !== 'hand' || S.models[u.id].style === v); return `<button type="button" data-act="hold" data-kind="${kind}" data-id="${v}" class="${a ? 'on' : ''}" aria-pressed="${a}">${picOf('hd', pre + v)}<span>${esc(T(n))}</span></button>`; }).join('')}</div>`;
+  let h = H.sub('Hands that hold your name') + tile('hand', HAND_LIST, 'hand:') + H.sub('Bite, grab and carry') + tile('lib', HOLDERS, 'hold:');
+  if (on.length) {
+    const u = on.find(q => q.id === HSEL) || on[on.length - 1], it = S.models[u.id], k = 'models.' + u.id; HSEL = u.id;
+    h += `<div class="l3in">` + (on.length > 1 ? H.sub('Tap one to change it') + `<div class="l3chips">${on.map(q => `<button type="button" data-act="holdSel" data-id="${q.id}" class="${q === u ? 'on' : ''}">${esc(S.models[q.id].name)}</button>`).join('')}</div>` : H.desc(it.name, LIB[u.rec.lib].d)) + libUI(u, it, k, true) + H.sub('Size and place') + H.sl(k + '.s', 'Size', .05, 4, .01, 'x') + H.sl(k + '.x', 'Left / right', -4, 4, .01) + H.sl(k + '.y', 'Down / up', -3, 3, .01) + H.sl(k + '.rz', 'Roll', -180, 180, 1, 'deg') +
+      `<div class="l3row"><button type="button" class="l3btn sm ghost" data-act="holdMove" data-id="${u.id}">${esc(T('Move it on the stage'))}</button><button type="button" class="l3btn sm ghost" data-act="holdDel" data-id="${u.id}">${esc(T('Remove'))}</button></div></div>`;
+  }
+  return h;
+}
 /* a model from the built-in library */
-async function addLibModel(lid) {
+async function addLibModel(lid, style = '', tab = 'models') {
   if (!LIB[lid]) return; busy(T('Loading 3D model…'));
   try {
     const id = 'm' + Date.now().toString(36) + Math.floor(Math.random() * 1296).toString(36), rec = {id, name: LIB[lid].n, files: [], lib: lid}, u = await buildModel(rec);
-    snap(); S.models[id] = modelDefaults(u); MSEGS.push(u); MODEL_RECS.push(rec); saveModelRecs(); LOGO_MESH.add(u.base); applyModelMaterial(u);
-    MSEL = id; SEG.sel = -1; TAB = 'models'; placeFloor(); renderPane(); snapLater(); saveLater(); DIRTY = true; toast(T('Model added. Drag the handles to place it.'), 3500); busy(''); return id;
+    snap(); S.models[id] = {...modelDefaults(u), ...(lid === 'hand' ? handStyle(style || LIB.hand.def.style) : {})}; MSEGS.push(u); MODEL_RECS.push(rec); saveModelRecs(); LOGO_MESH.add(u.base); applyModelMaterial(u);
+    if (tab === 'models') { MSEL = id; SEG.sel = -1; TAB = 'models'; } else HSEL = id; placeFloor(); renderPane(); snapLater(); saveLater(); DIRTY = true; if (tab === 'models') toast(T('Model added. Drag the handles to place it.'), 3500); busy(''); return id;
   } catch (e) { console.error(e); toast(T('Could not load this model. Check that all the m-….glb files are next to index.html.'), 6500); }
   busy('');
 }
@@ -1795,10 +1819,10 @@ function computeFrame() {
     if (u.model) { b.copy(u.box0); const c = u.lib && u.lib.reach && u.lib.reach(libEnv(it, 0, u.k * (it.s ?? 1) * (it.sx ?? 1), u)); if (c) b.union(c.applyMatrix4(u.inner.children[0].matrix)); } else { if (u.box.isEmpty()) continue; b.copy(u.box).translate(v.set(-u.c.x, -u.c.y, 0)); }
     const k = it.s ?? 1;
     m.compose(v.set(u.c.x + (it.x || 0), u.c.y + (it.y || 0), it.z || 0), q.setFromEuler(e.set(d(it.rx || 0), d(it.ry || 0), d(it.rz || 0))), sc.set(k * (it.sx ?? 1), k * (it.sy ?? 1), k * (it.sz ?? 1)));
-    FRAME.union(b.applyMatrix4(m)); if (u.model && it.center) up = 1;
+    FRAME.union(b.applyMatrix4(m)); if (u.model && it.center) up = Math.max(up, u.rec.lib === 'hand' ? 1.18 : 1);
   }
   if (FRAME.isEmpty()) FRAME.set(new THREE.Vector3(-LOGO_DIM.w / 2, -LOGO_DIM.h / 2, -LOGO_DIM.d / 2), new THREE.Vector3(LOGO_DIM.w / 2, LOGO_DIM.h / 2, LOGO_DIM.d / 2));
-  LIFT = up ? clamp((FRAME.max.y + FRAME.min.y) / 2, -3, 3) * .82 : 0;
+  LIFT = up ? clamp((FRAME.max.y + FRAME.min.y) / 2, -3, 3) * .82 * up : 0;
 }
 /* a tall model on one side of the name: the camera moves up or down a little, so the whole picture sits in the middle */
 let LIFT = 0;
@@ -1863,9 +1887,10 @@ const MODEL_MATS = () => [['own', 'Own look'], ['logo', 'Same as logo'], ...MATS
 const modelSummary = it => `${T((SEG_ANIMS.find(a => a[0] === it.anim) || SEG_ANIMS[0])[1])} · ${T((MODEL_MATS().find(m => m[0] === it.mat) || ['', 'Own look'])[1])}`;
 const LIB_IDS = LIB_GROUPS.flatMap(g => g[1]), libPos = id => { const i = LIB_IDS.indexOf(id), rows = Math.ceil(LIB_IDS.length / 4); return `${(i % 4) * 100 / 3}% ${rows > 1 ? Math.floor(i / 4) * 100 / (rows - 1) : 0}%`; };
 /* settings that only the library models have */
-function libUI(u, it, k) {
+function libUI(u, it, k, inner = false) {
   const m = LIB[u.rec.lib], o = m.o || [];
-  return H.sub('Look') + H.note(m.d) + (m.kinds ? H.sub('Type') + H.chips(k + '.kind', m.kinds) : '') + (m.opts || []).map(([q, l, o]) => H.sub(l) + H.chips(k + '.' + q, typeof o === 'function' ? o() : o)).join('') + (m.togs || []).map(([q, l]) => H.tg(k + '.' + q, l)).join('') + (m.touch ? H.tg(k + '.touch', 'Real contact: it stops where it touches the letters') : '') + (o.includes('text') || m.text ? `<label class="l3txt"><span>${esc(T('Name on it'))}</span><input type="text" maxlength="24" data-set="${k}.text" value="${esc(it.text || '')}"></label>` : '') +
+  const P = m.pics || {}, one = ([q, l, o]) => { const L = typeof o === 'function' ? o() : o; return H.sub(l) + (q === 'gel' ? H.pics(k + '.gel', L, 'gel') : P[q] ? H.pics(k + '.' + q, L, 'hd', P[q]) : H.chips(k + '.' + q, L)); };
+  return (inner ? '' : H.sub('Look') + H.note(m.d) + (u.rec.lib === 'hand' ? H.sub('Style') + H.pics(k + '.style', HAND_LIST, 'hd', 'hand:') : '')) + (m.kinds ? H.sub(u.rec.lib === 'hand' ? 'Skin' : 'Type') + H.pics(k + '.kind', m.kinds, 'hd', 'mk:' + u.rec.lib + ':') : '') + (m.opts || []).map(one).join('') + (m.togs || []).map(([q, l]) => H.tg(k + '.' + q, l)).join('') + (m.touch ? H.tg(k + '.touch', 'Real contact: it stops where it touches the letters') : '') + (o.includes('text') || m.text ? `<label class="l3txt"><span>${esc(T('Name on it'))}</span><input type="text" maxlength="24" data-set="${k}.text" value="${esc(it.text || '')}"></label>` : '') +
     `<div class="l3row">${m.c1 ? H.col(k + '.c1') : ''}${m.c2 ? H.col(k + '.c2') : ''}</div>` + (o.includes('glow') ? H.sl(k + '.glow', 'Light and glow', 0, 2, .01, 'pct') : '') + H.sl(k + '.rim', 'Edge light', 0, 3, .01, 'pct') + (o.includes('spin') ? H.sl(k + '.speed2', m.sp || 'Its own motion', 0, 3, .05, 'x') : '') + (m.hits ? H.sl(k + '.react', 'The logo reacts to it', 0, 2, .01, 'pct') : '');
 }
 function modelsPane(title = '3D models') {
@@ -2889,7 +2914,9 @@ const HIT = {p: new THREE.Vector3(), r: new THREE.Vector3(), q: 0, l: [], h: [],
 function hitReset() { HIT.p.set(0, 0, 0); HIT.r.set(0, 0, 0); HIT.q = 0; HIT.l.length = HIT.h.length = HIT.w.length = 0; }
 /* places are given in the space of `g`, the group of the object. o.k: how strongly it acts on the logo, o.b: how bright it is */
 function hitsOf(g) {
-  const o = {k: 1, b: 1, col: null, push(x, y, z = 0) { HIT.p.x += x * o.k; HIT.p.y += y * o.k; HIT.p.z += z * o.k; }, turn(x, y, z = 0) { HIT.r.x += x * o.k; HIT.r.y += y * o.k; HIT.r.z += z * o.k; }, squash(q) { HIT.q += q * o.k; },
+  const o = {k: 1, b: 1, col: null, push(x, y, z = 0) { HIT.p.x += x * o.k; HIT.p.y += y * o.k; HIT.p.z += z * o.k; }, turn(x, y, z = 0) { HIT.r.x += x * o.k; HIT.r.y += y * o.k; HIT.r.z += z * o.k; },
+    /* the whole logo turns, always in full; z: how far behind the logo the axis is */
+    spin(x, y, z = 0, roll = 0) { HIT.r.x += x; HIT.r.y += y; HIT.r.z += roll; HIT.p.x += z * Math.sin(y); HIT.p.z += z * (Math.cos(y) - 1); }, squash(q) { HIT.q += q * o.k; },
     shock(p, d, t, r = .7) { if (t >= 0 && t < 1.6 && o.k > .01) HIT.w.push({g, p: p.clone(), d: d.clone().multiplyScalar(o.k), t, r}); }, heat(p, r, k) { if (k * o.k > .01) HIT.h.push({g, p: p.clone(), r, k: k * Math.min(1.3, o.k)}); }, light(p, c, r, k) { if (k * o.b > .004) HIT.l.push({g, p: p.clone(), c: o.col || c, r, k: k * o.b}); }};
   return o;
 }
@@ -3061,7 +3088,11 @@ const PV_N = 14;
 const PV = {
   obj: {f: 'pv-motion.jpg', keys: OBJ_ANIMS.flatMap(g => g[1].map(a => a[0])), n: PV_N}, let: {f: 'pv-letters.jpg', keys: LETTER_ANIMS.flatMap(g => g[1].map(a => a[0])), n: PV_N},
   cam: {f: 'pv-camera.jpg', keys: CAM_ANIMS.map(a => a[0]), n: PV_N}, rev: {f: 'pv-reveal.jpg', keys: REVEAL_GROUPS.flatMap(g => g[1]), n: PV_N},
-  fx: {f: 'pv-effects.jpg', keys: [...LOOKS.map(a => 'look:' + a[0]), ...LIGHTS.map(a => 'light:' + a[0]), ...GRADES.map(a => 'grade:' + a[0]), ...LED_THEMES.map(a => 'led:' + a[0]), ...COIL_LIST.map(a => 'coil:' + a[0]), ...PART_LIST.map(a => 'part:' + a[0]), ...FLY_LIST.map(a => 'fly:' + a[0]), ...Object.keys(AURA_KINDS).flatMap(c => AURA_KINDS[c].filter(k => k[0]).map(k => `kind:${c}:${k[0]}`))]},
+  fx: {f: 'pv-effects.jpg', keys: [...LOOKS.map(a => 'look:' + a[0]), ...LIGHTS.map(a => 'light:' + a[0]), ...GRADES.map(a => 'grade:' + a[0]), ...LED_THEMES.map(a => 'led:' + a[0])]},
+  /* the objects themselves, without the logo */
+  ob: {f: 'pv-objects.jpg', keys: [...COIL_LIST.map(a => 'coil:' + a[0]), ...Object.keys(AURA_KINDS).flatMap(c => AURA_KINDS[c].filter(k => k[0]).map(k => `kind:${c}:${k[0]}`)), ...PART_LIST.map(a => 'part:' + a[0]), ...FLY_LIST.map(a => 'fly:' + a[0]), ...AURA_METALS.map(a => 'metal:' + a[0])]},
+  /* hands and other models: square pictures */
+  hd: {f: 'pv-hands.jpg', sq: 1, keys: [...HAND_LIST.map(a => 'hand:' + a[0]), ...HOLDERS.map(a => 'hold:' + a[0]), ...LIB.hand.opts.filter(o => LIB.hand.pics[o[0]]).flatMap(o => (typeof o[2] === 'function' ? o[2]() : o[2]).map(a => LIB.hand.pics[o[0]] + a[0])), ...LIB_IDS.filter(i => LIB[i].kinds).flatMap(i => LIB[i].kinds.map(k => `mk:${i}:${k[0]}`))]},
 };
 /* seconds one round takes in the picture */
 const PV_T = {obj: {tumble: 3, turntable: 3, spinfloat: 3, gyro: 2.8, speedspin: 2.6, showcase: 3, figure8: 3, circle: 3, bassdrop: 2.8, scratch: 2.2, slowmo: 2.6, bounce: 1.1, pulse: .9, heartbeat: 1.1, punch: 1.2, nod: .9, whip: 1.8, shake: 1.2}, let: {beat: 2, bars: 1.6, glitch: 1.2, keys: 2, wave: 1.8}, cam: {cuts: 4, whippan: 3.2, snapzoom: 2, rush: 2, closeups: 3.4, orbit: 3, spiral: 3}, rev: {}};
@@ -3069,9 +3100,10 @@ const PV_BAD = new Set();
 function loadPics() { for (const k in PV) { const im = new Image(); im.onerror = () => { PV_BAD.add(k); if (ROOT) renderPane(); }; im.src = PV[k].f; } }
 function picOf(sheet, key) {
   if (/^kind:\w+:$/.test(key)) key = 'coil:' + key.split(':')[1];   /* the first type is the coil's own picture */
+  if (sheet === 'gel') { const g = GELS[key]; return `<i class="gel" style="background:${g ? `linear-gradient(90deg,${g[0]},#14151b 50%,${g[1]})` : '#14151b'}"></i>`; } if (key === 'metal:') key = 'metal:auto';
   const P = PV[sheet], i = P.keys.indexOf(key); if (i < 0 || PV_BAD.has(sheet)) return '';
   if (P.n) return `<i class="mv" style="background-image:url(${P.f});background-size:${P.n * 100}% ${P.keys.length * 100}%;background-position-y:${P.keys.length > 1 ? i * 100 / (P.keys.length - 1) : 0}%;--pt:${(PV_T[sheet] || {})[key] || 2.2}s${sheet === 'obj' || sheet === 'cam' ? ';--p0:15.38%' : ''}"></i>`;
-  const rows = Math.ceil(P.keys.length / 10); return `<i style="background-image:url(${P.f});background-size:1000% ${rows * 100}%;background-position:${(i % 10) * 100 / 9}% ${rows > 1 ? Math.floor(i / 10) * 100 / (rows - 1) : 0}%"></i>`;
+  const rows = Math.ceil(P.keys.length / 10); return `<i${P.sq ? ' class="sq"' : ''} style="background-image:url(${P.f});background-size:1000% ${rows * 100}%;background-position:${(i % 10) * 100 / 9}% ${rows > 1 ? Math.floor(i / 10) * 100 / (rows - 1) : 0}%"></i>`;
 }
 H.pics = (path, opts, sheet, pre = '', tog = false) => `<div class="l3pics${PV_BAD.has(sheet) ? ' nopic' : ''}">${opts.map(([v, l]) => { const on = tog ? getP(S, path + '.' + v) > 0 : getP(S, path) === v; return `<button type="button" ${tog ? `data-tog="${path}.${v}"` : `data-pick="${path}" data-v="${v}"`} class="${on ? 'on' : ''}" aria-pressed="${on}">${picOf(sheet, pre + v)}<span>${esc(T(l))}</span></button>`; }).join('')}</div>`;
 /* folding sections: closed ones show what is switched on */
@@ -3091,11 +3123,11 @@ function varCard() {
 /* everything about one coil: its size and place, look and motion */
 function coilCard() {
   const on = COIL_LIST.filter(([id]) => S.fx.coils[id] > 0); if (!on.length) return '';
-  const h = H.sub('Tap one to change it') + `<div class="l3chips" id="l3Coil">${on.map(([id, l]) => `<button type="button" data-coil="${id}" class="${CSEL === id ? 'on' : ''}">${esc(T(l))}</button>`).join('')}</div>`;
+  const h = H.sub('Tap one to change it') + `<div class="l3pics" id="l3Coil">${on.map(([id, l]) => `<button type="button" data-coil="${id}" class="${CSEL === id ? 'on' : ''}">${picOf('ob', AURA_KINDS[id] && coilSet(id).kind ? `kind:${id}:${coilSet(id).kind}` : 'coil:' + id)}<span>${esc(T(l))}</span></button>`).join('')}</div>`;
   if (!CSEL || !(S.fx.coils[CSEL] > 0)) return h + H.note('You can also tap an object on the stage. Then drag it, turn it or make it as small as you like.');
   const id = CSEL, it = coilSet(id), k = 'fx.auraPos.' + id, wrap = AURA_INFO.wraps.includes(id);
-  return h + H.note(T(AURA_INFO.text[id] || '')) + (AURA_KINDS[id] ? H.sub('Type') + H.pics(k + '.kind', AURA_KINDS[id].map(a => a), 'fx', 'kind:' + id + ':') : '') + placeUI(k) + H.sub('Shape') + H.sl('fx.coils.' + id, wrap ? 'Thickness' : 'Weight', .05, 1, .01, 'pct') + H.sl(k + '.fit', wrap ? 'Loose or tight' : 'Space round the logo', .5, 2, .01, 'pct') +
-    H.sub('Its own look') + H.chips(k + '.metal', [['', 'Same for all'], ...AURA_METALS]) + H.sl(k + '.bright', 'Brightness', .2, 2.5, .05, 'pct') + H.sl(k + '.glow', 'Glow', 0, 1.5, .01, 'pct') + H.tg(k + '.own', 'Its own glow colour') + (it.own ? `<div class="l3row">${H.col(k + '.col')}</div>` : '') +
+  return h + H.note(T(AURA_INFO.text[id] || '')) + (AURA_KINDS[id] ? H.sub('Type') + H.pics(k + '.kind', AURA_KINDS[id].map(a => a), 'ob', 'kind:' + id + ':') : '') + placeUI(k) + H.sub('Shape') + H.sl('fx.coils.' + id, wrap ? 'Thickness' : 'Weight', .05, 1, .01, 'pct') + H.sl(k + '.fit', wrap ? 'Loose or tight' : 'Space round the logo', .5, 2, .01, 'pct') +
+    H.sub('Its own look') + H.pics(k + '.metal', [['', 'Same for all'], ...AURA_METALS], 'ob', 'metal:') + H.sl(k + '.bright', 'Brightness', .2, 2.5, .05, 'pct') + H.sl(k + '.glow', 'Glow', 0, 1.5, .01, 'pct') + H.tg(k + '.own', 'Its own glow colour') + (it.own ? `<div class="l3row">${H.col(k + '.col')}</div>` : '') +
     H.sub('Its own motion') + H.chips(k + '.enter', COIL_ENTERS) + H.sl(k + '.react', 'The logo reacts to it', 0, 2, .01, 'pct') + H.sl(k + '.beat', 'Jump on the beat', 0, 1, .01, 'pct') + H.sl(k + '.float', 'Float', 0, 1.5, .01, 'pct') + H.sl(k + '.turn', 'Turn round the logo', -3, 3, 1, 'x') + H.tg(k + '.follow', 'Moves with the logo') +
     `<div class="l3row"><button type="button" class="l3btn sm ghost" data-act="coilReset">${esc(T('Standard settings'))}</button></div>`;
 }
@@ -3319,9 +3351,9 @@ const PANES = {
   effect() {
     const fx = S.fx, act = (base, list, extra = '') => { const on = list.filter(([v]) => getP(S, base + '.' + v) > 0); return on.map(([v, l]) => H.sl(base + '.' + v, l, .05, 1, .01, 'pct')).join('') + extra; };
     return H.fold('looks', 'One-click looks', nameIn(LOOKS, fx.look), () => H.pics('fx.look', LOOKS, 'fx', 'look:') + (fx.look !== 'clean' ? H.sl('fx.lookAmt', 'Look strength', 0, 1, .01, 'pct') : '')) +
-      H.fold('coils', 'Coils and aura', onNames('fx.coils', COIL_LIST), () => AURA_GROUPS.map(([g, l]) => H.sub(g) + H.pics('fx.coils', l, 'fx', 'coil:', true)).join('') + (act('fx.coils', COIL_LIST) ? coilCard() + H.sub('All of them: brightness and glow') + H.sl('fx.auraBright', 'Brightness', .3, 2.5, .05, 'pct') + H.sl('fx.auraShine', 'Glow', 0, 1.5, .01, 'pct') + varCard() + H.sub('Material') + H.chips('fx.auraMetal', AURA_METALS) + `<div style="margin-top:12px">${H.tg('fx.auraOwn', 'Choose the glow colour')}${fx.auraOwn ? `<div class="l3row">${H.col('fx.auraGlow')}</div>` : ''}</div>` : '') + H.note('You can choose more than one. They wrap or frame the logo and follow its animation. Bloom, looks, lighting and exposure work on them too, the same as on the logo. In the Blender export, wraps and lightning hold still and flames are left out.')) +
-      H.fold('parts', 'Particles and weather', onNames('fx.parts', PART_LIST), () => PART_GROUPS.map(([g, l]) => H.sub(g) + H.pics('fx.parts', l, 'fx', 'part:', true)).join('') + airCard('part', act('fx.parts', PART_LIST))) +
-      H.fold('fly', 'Flying objects', onNames('fx.fly', FLY_LIST), () => FLY_GROUPS.map(([g, l]) => H.sub(g) + H.pics('fx.fly', l, 'fx', 'fly:', true)).join('') + airCard('fly', act('fx.fly', FLY_LIST))) +
+      H.fold('coils', 'Coils and aura', [...holders().map(u => S.models[u.id].name), onNames('fx.coils', COIL_LIST)].filter((x, i, a) => a.length < 2 || x !== T('None')).join(', '), () => holdUI() + AURA_GROUPS.map(([g, l]) => H.sub(g) + H.pics('fx.coils', l, 'ob', 'coil:', true)).join('') + (act('fx.coils', COIL_LIST) ? coilCard() + H.sub('All of them: brightness and glow') + H.sl('fx.auraBright', 'Brightness', .3, 2.5, .05, 'pct') + H.sl('fx.auraShine', 'Glow', 0, 1.5, .01, 'pct') + varCard() + H.sub('Material') + H.pics('fx.auraMetal', AURA_METALS, 'ob', 'metal:') + `<div style="margin-top:12px">${H.tg('fx.auraOwn', 'Choose the glow colour')}${fx.auraOwn ? `<div class="l3row">${H.col('fx.auraGlow')}</div>` : ''}</div>` : '') + H.note('You can choose more than one. They wrap or frame the logo and follow its animation. Bloom, looks, lighting and exposure work on them too, the same as on the logo. In the Blender export, wraps and lightning hold still and flames are left out.')) +
+      H.fold('parts', 'Particles and weather', onNames('fx.parts', PART_LIST), () => PART_GROUPS.map(([g, l]) => H.sub(g) + H.pics('fx.parts', l, 'ob', 'part:', true)).join('') + airCard('part', act('fx.parts', PART_LIST))) +
+      H.fold('fly', 'Flying objects', onNames('fx.fly', FLY_LIST), () => FLY_GROUPS.map(([g, l]) => H.sub(g) + H.pics('fx.fly', l, 'ob', 'fly:', true)).join('') + airCard('fly', act('fx.fly', FLY_LIST))) +
       H.fold('light', 'Lighting', nameIn(LIGHTS, fx.light), () => H.pics('fx.light', LIGHTS, 'fx', 'light:') + H.sl('fx.lightAmt', 'Light intensity', .2, 2, .01, 'pct')) +
       H.fold('grade', 'Colour grading', nameIn(GRADES, fx.grade.preset), () => H.pics('fx.grade.preset', GRADES, 'fx', 'grade:') + H.sl('fx.grade.exposure', 'Exposure', .3, 2, .01, 'pct') + H.sl('fx.grade.contrast', 'Contrast', -.6, .8, .01, 'dec2') + H.sl('fx.grade.saturation', 'Saturation', -1, 1, .01, 'dec2') +
         `<div class="l3row">${H.col('fx.grade.tint')}</div>` + H.sl('fx.grade.tintAmt', 'Tint', 0, 1, .01, 'pct')) +
@@ -3436,7 +3468,8 @@ function onChange(path) {
   else if (top === 'parts') { if (path === 'parts.split') schedule('detect', 250); else if (/\.(x|y|z|rx|ry|rz|s|sx|sy|sz|hide)$/.test(path)) schedule('frame', 250); else if (!/\.(anim|amt|speed|offset|stagger)$/.test(path)) schedule('geo', 90); }
   else if (top === 'models') {
     const u = MSEGS.find(x => path.startsWith('models.' + x.id + '.'));
-    if (u && /\.(mat|keep|c1|c2|text)$/.test(path)) { clearTimeout(onChange.mt); onChange.mt = setTimeout(() => applyModelMaterial(u), path.endsWith('text') ? 160 : 30); }
+    if (u && path.endsWith('.style')) { const it = S.models[u.id]; Object.assign(it, handStyle(it.style)); applyModelMaterial(u); placeFloor(); DIRTY = true; }
+    else if (u && /\.(mat|keep|c1|c2|text|kind|wrist|tat)$/.test(path)) { clearTimeout(onChange.mt); onChange.mt = setTimeout(() => applyModelMaterial(u), path.endsWith('text') ? 160 : 30); }
     else if (/\.(x|y|z|rx|ry|rz|s|sx|sy|sz|hide|follow)$/.test(path)) schedule('frame', 250);
   }
   else if (path === 'obj.removeBg' || path === 'obj.sens' || path === 'obj.edge') { schedule('cut', 200); }
@@ -4178,6 +4211,10 @@ function bind() {
     else if (a === 'resetPlace') { const u = selectedUnits()[0], it = u && itemOf(u); if (it) { snap(); Object.assign(it, PLACE0, it.home ? it.home : u.model ? {x: it.hx ?? 0, y: it.hy ?? 0, s: it.hs ?? 1} : {}); placeFloor(); renderPane(); saveLater(); DIRTY = true; } }
     else if (a === 'coilReset') { snap(); S.fx.auraPos[CSEL] = {...PLACE0, ...COIL0}; onChange('fx.auraPos'); renderPane(); }
     else if (a === 'lib') addLibModel(d.id);
+    else if (a === 'hold') toggleHold(d.kind, d.id);
+    else if (a === 'holdSel') { HSEL = d.id; renderPane(); }
+    else if (a === 'holdDel') { HSEL = ''; removeModel(d.id); }
+    else if (a === 'holdMove') { MSEL = d.id; SEG.sel = -1; TAB = 'models'; renderPane(); DIRTY = true; }
     else if (a === 'modelDup') duplicateModel(MSEL);
     else if (a === 'modelDel') removeModel(MSEL);
     else if (a === 'paintParts') { playing = false; updPlay(); openPaint(); }
@@ -4342,7 +4379,7 @@ export async function mount(root) {
     screenOf: (id, k = -1) => { const u = id ? MSEGS.find(m => m.id === id) : SEGS.find(s => s.u.k === k); if (!u) return null; SCENE.updateMatrixWorld(true); const v = new THREE.Vector3().setFromMatrixPosition(u.base.matrixWorld).project(CAM), r = UI.cv.getBoundingClientRect(); return {x: r.left + (v.x + 1) / 2 * r.width, y: r.top + (1 - v.y) / 2 * r.height}; },
     still: (t, w, h, ss = 1.5, type = 'image/jpeg') => { EXPORTING = true; setRenderSize(w, h, ss); renderFrame(t, 1, 30); const c = canvas(w, h); c.getContext('2d').drawImage(R.domElement, 0, 0); EXPORTING = false; layout(); return c.toDataURL(type, .93); },
     PV, PV_T, coil: id => { CSEL = id || ''; TAB = 'effect'; FOLD.coils = 1; renderPane(); DIRTY = true; }, cunits: () => CUNITS,
-    lib: addLibModel, LIB, LIB_IDS, segs: () => SEGS, msegs: () => MSEGS,
+    lib: addLibModel, LIB, LIB_IDS, handStyle, hold: toggleHold, segs: () => SEGS, msegs: () => MSEGS,
     select: (id, k = -1) => { MSEL = id || ''; SEG.sel = k; TAB = 'parts'; renderPane(); DIRTY = true; },
     frame: () => [FRAME.min.toArray().map(v => +v.toFixed(2)), FRAME.max.toArray().map(v => +v.toFixed(2))]};
 }

@@ -136,7 +136,7 @@ No special headers are needed. The tool does not use `SharedArrayBuffer`, so it 
 | `aura.js` | Coils and aura for Logo 3D: chains, snake, thorns, wings, crown and more |
 | `models3d.js`, `m-*.glb`, `models.jpg` | The 3D model library: the code, the 26 models and their small pictures |
 | `shade.js` | Shadows, reflections, light and hits between the logo and everything around it |
-| `pv-motion.jpg`, `pv-letters.jpg`, `pv-camera.jpg`, `pv-reveal.jpg`, `pv-effects.jpg` | The small preview pictures on the buttons. If one is missing, its buttons show their names only |
+| `pv-motion.jpg`, `pv-letters.jpg`, `pv-camera.jpg`, `pv-reveal.jpg`, `pv-effects.jpg`, `pv-objects.jpg`, `pv-hands.jpg` | The small preview pictures on the buttons. If one is missing, its buttons show their names only |
 | `reveal.js` | The logo reveals |
 | `carve.js`, `delaunator.js` | The carved letter shape, and the triangulation library it uses (Delaunator 5.0.1, ISC) |
 | `weather.js` | Particles, weather and flying objects for Logo 3D |
