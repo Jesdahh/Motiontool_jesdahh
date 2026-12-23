@@ -56,13 +56,15 @@ export function outline(c, m) {
   if (!any) return box; const r = Math.max(2, Math.ceil(m * 1.6 / (M.w / n))), wide = q => q.map((_, i) => { let v = -1e9; for (let k = -r; k <= r; k++) v = Math.max(v, q[clamp(i + k, 0, n - 1)]); return Math.max(v, hy * .16); }), soft = q => { for (let s = 0; s < 3; s++) q = q.map((_, i) => { let v = 0; for (let k = -r; k <= r; k++) v += q[clamp(i + k, 0, n - 1)]; return v / (2 * r + 1); }); return q; };
   t = soft(wide(t)); b = soft(wide(b)); const at = q => v => { const u = clamp((v / M.w + .5) * n - .5, 0, n - 1.001), i = Math.floor(u); return Math.min(hy, lerp(q[i], q[i + 1], u - i) + .01); }; return {top: at(t), bot: at(b)};
 }
+/* the setting Distance from the logo. Below 1 the wraps come closer, down to touching; above 1 c.gap adds room */
+const near = c => lerp(.72, 1, Math.min(1, c.dist ?? 1));
 function wrapPath(c, m, turns, sag = 0, ph = 0) {
   if (c.v && c.v.path) return variedPath(c, m);
   const X = c.W / 2 + m * .6, K = Math.max(1, turns || clamp(Math.round(c.W / c.H * .95), 2, 5)), pw = v => Math.sign(v) * Math.pow(Math.abs(v), .55);
   const E = outline(c, m);
   return makePath(t => {
-    const th = TAU * K * t + ph, C = Math.cos(th), Sn = Math.sin(th), mm = m * (1.25 + .45 * Math.sin(TAU * t)), x = -X * Math.asin(.95 * Math.cos(TAU * t)) / Math.asin(.95);
-    return V3(x, pw(C) * ((C > 0 ? E.top(x) : E.bot(x)) + mm) - sag * (1 - Math.abs(C)), pw(Sn) * (c.D / 2 + mm));
+    const th = TAU * K * t + ph, C = Math.cos(th), Sn = Math.sin(th), mm = m * (1.25 + .45 * Math.sin(TAU * t)) * near(c), x = -X * Math.asin(.95 * Math.cos(TAU * t)) / Math.asin(.95);
+    return V3(x, pw(C) * ((C > 0 ? E.top(x) : E.bot(x)) + mm + (c.gap || 0)) - sag * (1 - Math.abs(C)), pw(Sn) * (c.D / 2 + mm));
   }, p => V3(0, p.y / Math.pow(c.H / 2 + m, 2) * .15, p.z / Math.pow(c.D / 2 + m, 2)).add(V3(0, 1e-4, 1e-4)));
 }
 
@@ -84,12 +86,12 @@ function makeVar(id, o) {
 /* other routes round the logo. Every one of them stays outside the box the letters fill */
 function variedPath(c, m) {
   const v = c.v, r = v.r, w = v.w, hx = c.W / 2, hy = c.H / 2, hz = c.D / 2, X = hx + m * 1.6, Y = hy + m * 1.25, Z = hz + m * 1.25, pw = (q, e) => Math.sign(q) * Math.pow(Math.abs(q), e), ph = r() * TAU, sg = r() < .5 ? -1 : 1, a = r(), b = r(); let fn;
-  if (v.path === 'frame') { const n = a < .5 ? 1 : 2, g = m * 1.3 + (.04 + .16 * b) * w, za = Math.min(hz + m, .3), kz = 2 + (b * 3 | 0); fn = t => { const th = TAU * n * t, e = g + (n > 1 ? m * 1.25 * (1 + Math.cos(TAU * t)) : 0); return V3((hx + e) * pw(Math.cos(th), .42), (hy + e) * pw(Math.sin(th), .42), za * Math.sin(kz * TAU * t + ph)); }; }
-  else if (v.path === 'orbit') { const n = 2 + (a * 2 | 0), A = hx + .28 + .15 * b * w, Rz = Math.max(hz + m * 2, A * .62), T = Math.asin(Math.min(.84, (hy + m * 1.6) / Rz)); fn = t => { const th = TAU * n * t + ph, q = T * Math.cos(TAU * t + a * 6), s = Math.sin(th) * Rz; return V3(A * Math.cos(th), s * Math.sin(q) * sg, s * Math.cos(q)); }; }
+  if (v.path === 'frame') { const n = a < .5 ? 1 : 2, g = m * 1.3 * near(c) + (.04 + .16 * b) * w * Math.min(1, c.dist ?? 1), za = Math.min(hz + m, .3), kz = 2 + (b * 3 | 0); fn = t => { const th = TAU * n * t, e = g + (n > 1 ? m * 1.25 * (1 + Math.cos(TAU * t)) : 0); return V3((hx + e) * pw(Math.cos(th), .42), (hy + e) * pw(Math.sin(th), .42), za * Math.sin(kz * TAU * t + ph)); }; }
+  else if (v.path === 'orbit') { const n = 2 + (a * 2 | 0), dn = Math.min(1, c.dist ?? 1), A = hx + Math.max(m * 1.1, (.28 + .15 * b * w) * dn), Rz = Math.max(hz + m * 2, A * .62 * lerp(.35, 1, dn)), T = Math.asin(Math.min(.84, (hy + m * 1.6) / Rz)); fn = t => { const th = TAU * n * t + ph, q = T * Math.cos(TAU * t + a * 6), s = Math.sin(th) * Rz; return V3(A * Math.cos(th), s * Math.sin(q) * sg, s * Math.cos(q)); }; }
   else if (v.path === 'sash') { const n = 2 + (a * 3 | 0), sp = Math.min(c.W * .16, m * 1.5 * n) * (n > 1 ? 1 : 0), lean = Math.min(X, Math.max(hy * .8, X * (.35 + .6 * b))); fn = t => { const th = TAU * n * t, C = Math.cos(th); return V3(lean * C + sp * Math.cos(TAU * t), -sg * (Y + m * .5) * C, Z * pw(Math.sin(th), .36)); }; }
   else if (v.path === 'side') { const n = 2 + (a * 2 | 0), cx = sg * hx * (.5 + .2 * b), xr = Math.max(m * 2 * n, hx * .34); fn = t => { const th = TAU * n * t + ph; return V3(cx + xr * Math.cos(TAU * t), pw(Math.cos(th), .5) * (Y + m * .4 * Math.sin(TAU * t)), pw(Math.sin(th), .5) * (Z + m * .5 * Math.sin(TAU * t))); }; }
   else if (v.path === 'wave') { const n = 2 + (a * 2 | 0); fn = t => { const th = TAU * t; return V3(sg * X * Math.sin(th), Y * (.55 + .5 * b) * Math.sin(n * th + (n % 2 ? 0 : Math.PI / 2 * (b > .5 ? 1 : 0))), Z * pw(Math.cos(th), .3)); }; }
-  else { const K = clamp(Math.round(c.W / c.H * (.5 + 1.1 * a)), 1, 6), E = outline(c, m); fn = t => { const th = TAU * K * t + ph, C = Math.cos(th), S = Math.sin(th), mm = m * (1.25 + .45 * Math.sin(TAU * t)), x = -sg * X * Math.asin(.95 * Math.cos(TAU * t)) / Math.asin(.95); return V3(x, pw(C, .55) * ((C > 0 ? E.top(x) : E.bot(x)) + mm) - c.H * .08 * b * (1 - Math.abs(C)), pw(S, .55) * (hz + mm)); }; }
+  else { const K = clamp(Math.round(c.W / c.H * (.5 + 1.1 * a)), 1, 6), E = outline(c, m); fn = t => { const th = TAU * K * t + ph, C = Math.cos(th), S = Math.sin(th), mm = m * (1.25 + .45 * Math.sin(TAU * t)) * near(c), x = -sg * X * Math.asin(.95 * Math.cos(TAU * t)) / Math.asin(.95); return V3(x, pw(C, .55) * ((C > 0 ? E.top(x) : E.bot(x)) + mm + (c.gap || 0)) - c.H * .08 * b * (1 - Math.abs(C)), pw(S, .55) * (hz + mm)); }; }
   let bx = 0, by = 0; for (let i = 0; i < 200; i++) { const p = fn(i / 200); bx = Math.max(bx, Math.abs(p.x)); by = Math.max(by, Math.abs(p.y)); } v.ext = [bx + m, by + m];
   return makePath(fn, p => V3(p.x / (X * X) * (v.path === 'frame' || v.path === 'side' ? 1 : .15), p.y / (Y * Y) * (v.path === 'frame' ? 1 : .3), p.z / (Z * Z)).add(V3(0, 1e-4, 1e-4)));
 }

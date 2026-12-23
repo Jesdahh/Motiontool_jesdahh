@@ -86,7 +86,7 @@ const DEF = {
   led: {id: 'none', c1: '', c2: '', props: .8, motion: 1, dots: .7, glow: 1, back: null},   /* back: the light and mirror floor to return to when the scene goes off */
   view: {az: 0, el: 0},
   bg: {type: 'gradient', color: '#15161b', g1: '#34353f', g2: '#09090c', gType: 'radial', shadow: true, shadowAmt: .6, reflect: false, reflectAmt: .45, reflectBlur: .3},
-  mat: {id: 'original', rough: .5, metal: 0, shine: .35},
+  mat: {id: 'original', rough: .5, metal: 0, shine: .35, swipe: 0, exact: false},
   tex: {id: 'none', scale: 2, relief: .35, asColor: false},
   anim: {sub: 'object', obj: 'sway', speed: 1, amt: 1, bpm: 120, cam: 'slow', camSpeed: 1, letters: {id: 'none', speed: 1, amt: 1, gap: .5, order: 'ltr'},
     custom: {on: false, mode: 'loop', tracks: {rotY: [], rotX: [], posY: [], scale: [], camOrbit: [], camDist: []}}},
@@ -559,7 +559,7 @@ function prepareLogo() {
   c = toCanvas(t, LOGO.vector ? 2048 : 1024);
   LOGO.cut = c; LOGO.w = c.width; LOGO.h = c.height;
   LOGO.edge = averageColor(c);
-  LOGO.tex = bleedTexture(c);
+  LOGO.alpha = c; LOGO.tex = bleedTexture(LOGO.vector ? c : toCanvas(t, 1400));   /* the picture itself stays sharper than the shape needs */
   const th = toCanvas(c, 200); LOGO.thumb = th.toDataURL('image/png');
   return true;
 }
@@ -849,8 +849,18 @@ function detectParts() {
     for (let y = c.y0; y <= c.y1; y++) for (let x = c.x0; x <= c.x1; x++) { const i = y * W + x; if (c.lab[i] === c.id && dTk[i] <= lim) near++; }
     return near >= c.n * .8;
   };
+  /* a stroke of a letter gets thinner toward its end; a chain or a wire has the same width everywhere */
+  const blade = c => {
+    const v = []; let mx = 0, my = 0; for (let y = Math.max(1, c.y0); y <= Math.min(H - 2, c.y1); y++) for (let x = Math.max(1, c.x0); x <= Math.min(W - 2, c.x1); x++) { const i = y * W + x; if (c.lab[i] === c.id && dt[i] >= 1 && dt[i] >= dt[i - 1] && dt[i] >= dt[i + 1] && dt[i] >= dt[i - W] && dt[i] >= dt[i + W]) { v.push([x, y, dt[i]]); mx += x; my += y; } }
+    if (v.length < 12) return false; mx /= v.length; my /= v.length; let xx = 0, yy = 0, xy = 0; for (const [x, y] of v) { xx += (x - mx) ** 2; yy += (y - my) ** 2; xy += (x - mx) * (y - my); }
+    const an = .5 * Math.atan2(2 * xy, xx - yy), cs = Math.cos(an), sn = Math.sin(an); for (const q of v) q[3] = (q[0] - mx) * cs + (q[1] - my) * sn; v.sort((p, q) => p[3] - q[3]);
+    const m = [0, 1, 2, 3].map(k => { const g = v.slice(Math.floor(v.length * k / 4), Math.floor(v.length * (k + 1) / 4)).map(q => q[2]).sort((p, q) => p - q); return g[g.length >> 1]; }), up = m[3] > m[0] ? m : m.slice().reverse();
+    return up[3] > 1.6 * up[0] && up[1] >= up[0] * .9 && up[2] >= up[1] * .9 && up[3] >= up[2] * .9;
+  };
   for (const c of tn) {
     const t = [...c.touch];
+    const hold = t.find(k => gpart[k].kind === 'text') ?? (t.length ? -1 : gl.findIndex((g, k) => gpart[k].kind === 'text' && inside(c, k)));
+    if (hold >= 0 && c.len < maxDim * .4 && blade(c)) { gpart[hold].comps.push(c); gpart[hold].n += c.n; continue; }
     const inText = gl.findIndex((g, k) => gpart[k].kind === 'text' && inside(c, k) && hugs(c));
     if (inText >= 0) { gpart[inText].comps.push(c); gpart[inText].n += c.n; continue; }
     /* too thick for a wire or chain (a round letter of bubble text, a band of glow): stays with what it touches */
@@ -889,12 +899,20 @@ function detectParts() {
     for (let y = c.y0; y <= c.y1; y++) for (let x = c.x0; x <= c.x1; x++) { const i = y * W + x; if (c.lab[i] === c.id && !plab[i]) { plab[i] = pi + 1; clab[i] = ci; q[qt++] = i; } }
   }));
   if (!qt) { plab.fill(1); clab.fill(1); parts = [{kind: 'object', comps: [], n: mA}]; }
+  /* first inside the drawn shapes, the wide places before the narrow ones: two pieces that touch are cut at the thinnest point, so the tip of a letter stays with its letter */
+  const bk = Array.from({length: 256}, () => []), lv = i => Math.min(255, Math.round(dt[i] * 3)); let top = 0;
+  for (let k = 0; k < qt; k++) bk[lv(q[k])].push(q[k]); top = 255;
+  while (top >= 0) {
+    const L = bk[top]; if (!L.length) { top--; continue; }
+    bk[top] = []; let up = -1;
+    for (const i of L) { const x = i % W, a = plab[i], b = clab[i], go = j => { if (plab[j] || !M[j]) return; plab[j] = a; clab[j] = b; const v = lv(j); bk[v].push(j); if (v > up) up = v; }; if (x > 0) go(i - 1); if (x < W - 1) go(i + 1); if (i >= W) go(i - W); if (i < N - W) go(i + W); }
+    if (up > top) top = up;
+  }
+  /* then over the empty space */
+  qt = 0; for (let i = 0; i < N; i++) if (plab[i]) q[qt++] = i;
   while (qh < qt) {
-    const i = q[qh++], x = i % W, a = plab[i], b = clab[i];
-    if (x > 0 && !plab[i - 1]) { plab[i - 1] = a; clab[i - 1] = b; q[qt++] = i - 1; }
-    if (x < W - 1 && !plab[i + 1]) { plab[i + 1] = a; clab[i + 1] = b; q[qt++] = i + 1; }
-    if (i >= W && !plab[i - W]) { plab[i - W] = a; clab[i - W] = b; q[qt++] = i - W; }
-    if (i < N - W && !plab[i + W]) { plab[i + W] = a; clab[i + W] = b; q[qt++] = i + W; }
+    const i = q[qh++], x = i % W, a = plab[i], b = clab[i], go = j => { if (!plab[j]) { plab[j] = a; clab[j] = b; q[qt++] = j; } };
+    if (x > 0) go(i - 1); if (x < W - 1) go(i + 1); if (i >= W) go(i - W); if (i < N - W) go(i + W);
   }
   SEG.clab = clab;
   const cnt = {}, label = {text: 'Text', object: 'Object', line: 'Chain / line', ring: 'Ring'};
@@ -1118,7 +1136,11 @@ function flatGeo(shapes, hs, depthMul, chisel = false) {
   const bs = sm * Math.min(.06, hs * .55), bt = sm * Math.min(depth * .45, .08, bs * 1.3 + .005);
   if (chisel) {
     /* one straight, wide cut with crisp corners, like a cast metal badge */
-    const c = Math.min(.05, hs * .62) * (.45 + .55 * sm); return extrudeShapes(shapes, depth, c, c * .8, 1, 26, true);
+    const c = Math.min(.05, hs * .62) * (.45 + .55 * sm), g = carveGeo(shapes, {half: Math.max(.004, hs), slope: .8, body: depth / 2, lip: 0, cap: 1, step: clamp(c * .4, .0045, .012), flat: c});
+    if (!g.attributes.position.count) return extrudeShapes(shapes, depth, c, c * .8, 1, 26, true);
+    projUV(g); const u = g.attributes.uv1, p = g.attributes.position, [a, n] = g.userData.wall;
+    for (let i = a; i < p.count; i++) { const wall = i < a + n; u.setXY(i, (p.getX(i) + p.getY(i)) * .5, wall ? p.getZ(i) / depth + .5 : p.getZ(i) * .5); }
+    return g;
   }
   return extrudeShapes(shapes, depth, bs, bt, Math.round(3 + sm * 6), 48, S.obj.two);
 }
@@ -1499,11 +1521,21 @@ const SEG_ANIMS = [['none', 'Stay', 'Moves together with the logo.'], ['float', 
 const SEG_STYLES = [['logo', 'Same as logo'], ['flat', 'Flat'], ['chisel', 'Chisel'], ['carved', 'Carved'], ['round', 'Round'], ['tube', 'Tube'], ['chain', 'Chain links'], ['beads', 'Beads']];
 const SEG_CYC = {float: 2, popout: 1, spin: 1, roll: 1, swing: 2, wobble: 2, orbit: 1, flow: 2, around: 1, somersault: 2, drift: 1};
 function segCycles(base, speed) { const c = base * S.ex.dur / 10 * speed; return S.ex.loop ? Math.max(1, Math.round(c)) : c; }
+/* how far a model stands from the middle of the logo, as a factor of its place */
+const far = (s, it) => s.model ? it.dist ?? 1 : 1;
 function placeBase(s, it) {
   const d = THREE.MathUtils.degToRad, k = it.s ?? 1, b = s.base;
-  b.position.set(s.c.x + (it.x || 0), s.c.y + (it.y || 0), it.z || 0);
+  const f = far(s, it); b.position.set((s.c.x + (it.x || 0)) * f, (s.c.y + (it.y || 0)) * f, (it.z || 0) * f);
   b.rotation.set(d(it.rx || 0), d(it.ry || 0), d(it.rz || 0));
   b.scale.set(k * (it.sx ?? 1), k * (it.sy ?? 1), k * (it.sz ?? 1));
+}
+/* a model that sits on a letter (a hat, a crown) makes every move of that letter */
+function rideLetter(s, it) {
+  if (!lettersOn()) return; let L = null, bd = 1e9; const x = it.x || 0, y = it.y || 0;
+  for (const q of SEGS) { if (!q.u.gn) continue; const b = q.box, d = Math.hypot(Math.max(0, b.min.x - x, x - b.max.x), Math.max(0, b.min.y - y, y - b.max.y)) + .001 * Math.abs(q.c.x - x); if (d < bd) { bd = d; L = q; } }
+  if (!L) return; const b = L.base.position, T = new THREE.Matrix4().compose(b.clone().add(L.group.position), L.group.quaternion, L.group.scale).multiply(new THREE.Matrix4().makeTranslation(-b.x, -b.y, -b.z));
+  /* the move goes on the group inside, so the place the user chose stays as it is */
+  s.base.updateMatrix(); s.group.updateMatrix(); s.base.matrix.clone().invert().multiply(T).multiply(s.base.matrix).multiply(s.group.matrix).decompose(s.group.position, s.group.quaternion, s.group.scale);
 }
 function animateSegs(p) {
   for (const s of SEGS.concat(MSEGS)) {
@@ -1527,7 +1559,7 @@ function animateSegs(p) {
       case 'roll': g.rotation.z -= TAU * (n * p + ph); break;
       case 'swing': g.rotation.z += .32 * a * Math.sin(w); break;
       case 'wobble': g.rotation.x += .28 * a * Math.sin(w); g.rotation.y += .32 * a * Math.cos(w); break;
-      case 'around': { const sz = (it.s || 1) * .5, R = Math.max(Math.abs(s.base.position.x), LOGO_DIM.w / 2 + .15 + sz * .6), y = s.base.position.y, x0 = s.base.position.x < 0 ? Math.PI : 0; s.base.position.set(R * Math.cos(w + x0), y * .5 + .12 * a * Math.sin(w + 1), R * .85 * Math.sin(w + x0)); break; }
+      case 'around': { const sz = (it.s || 1) * .5, R = Math.max(Math.abs(s.base.position.x), LOGO_DIM.w / 2 + .15 + sz * .6) + (far(s, it) - 1) * .7, y = s.base.position.y, x0 = s.base.position.x < 0 ? Math.PI : 0; s.base.position.set(R * Math.cos(w + x0), y * .5 + .12 * a * Math.sin(w + 1), R * .85 * Math.sin(w + x0)); break; }
       case 'groove': { const B = S.ex.loop ? Math.max(2, Math.round(beats() / 2) * 2) : beats(), v = Math.PI * (B * p + ph), d = Math.abs(Math.cos(v)); g.rotation.z += .16 * a * Math.sin(v); g.position.y += .09 * a * (d - .6); g.rotation.y += .25 * a * Math.sin(v); break; }
       case 'somersault': { const u = fract(n * p + ph), e = easeIO(clamp(u / .5, 0, 1)); g.rotation.x -= TAU * e; g.position.z += .25 * a * Math.sin(Math.PI * e); break; }
       case 'drift': g.position.x += .16 * a * Math.sin(w); g.position.y += .09 * a * Math.sin(2 * w); g.rotation.y += .5 * a * Math.cos(w); g.rotation.z -= .08 * a * Math.cos(w); break;
@@ -1548,6 +1580,7 @@ function animateSegs(p) {
     if (s.ov) { s.ov.visible = flowing; if (flowing) s.ovTex.offset.x = -fract(n * p); }
     if (s.inst) { const want = flowing ? fract(n * p) : 0; if (want !== s.shift) { s.shift = want; placeLinks(s, want); } }
   }
+  for (const s of MSEGS) { const it = itemOf(s); if (it && it.ride && it.follow !== false && !it.hide) rideLetter(s, it); }
   /* outline of the selected part, only while the Parts tab is open */
   if (SELBOX) {
     const sel = !EXPORTING && onStage() ? selectedUnits().filter(s => s.group.visible && s.base.visible) : [];
@@ -1818,7 +1851,7 @@ function computeFrame() {
     const it = itemOf(u); if (!it || it.hide || (u.model && it.follow === false)) continue;
     if (u.model) { b.copy(u.box0); const c = u.lib && u.lib.reach && u.lib.reach(libEnv(it, 0, u.k * (it.s ?? 1) * (it.sx ?? 1), u)); if (c) b.union(c.applyMatrix4(u.inner.children[0].matrix)); } else { if (u.box.isEmpty()) continue; b.copy(u.box).translate(v.set(-u.c.x, -u.c.y, 0)); }
     const k = it.s ?? 1;
-    m.compose(v.set(u.c.x + (it.x || 0), u.c.y + (it.y || 0), it.z || 0), q.setFromEuler(e.set(d(it.rx || 0), d(it.ry || 0), d(it.rz || 0))), sc.set(k * (it.sx ?? 1), k * (it.sy ?? 1), k * (it.sz ?? 1)));
+    m.compose(v.set(u.c.x + (it.x || 0), u.c.y + (it.y || 0), it.z || 0).multiplyScalar(far(u, it)), q.setFromEuler(e.set(d(it.rx || 0), d(it.ry || 0), d(it.rz || 0))), sc.set(k * (it.sx ?? 1), k * (it.sy ?? 1), k * (it.sz ?? 1)));
     FRAME.union(b.applyMatrix4(m)); if (u.model && it.center) up = Math.max(up, u.rec.lib === 'hand' ? 1.18 : 1);
   }
   if (FRAME.isEmpty()) FRAME.set(new THREE.Vector3(-LOGO_DIM.w / 2, -LOGO_DIM.h / 2, -LOGO_DIM.d / 2), new THREE.Vector3(LOGO_DIM.w / 2, LOGO_DIM.h / 2, LOGO_DIM.d / 2));
@@ -1843,7 +1876,7 @@ function initGizmo() {
 function writePlacement(u) {
   const it = itemOf(u); if (!it) return;
   const b = u.base, r = THREE.MathUtils.radToDeg, k = it.s ?? 1, f = (v, n = 3) => +v.toFixed(n);
-  it.x = f(b.position.x - u.c.x); it.y = f(b.position.y - u.c.y); it.z = f(b.position.z);
+  const w = Math.max(.05, far(u, it)); it.x = f(b.position.x / w - u.c.x); it.y = f(b.position.y / w - u.c.y); it.z = f(b.position.z / w);
   it.rx = f(r(b.rotation.x), 1); it.ry = f(r(b.rotation.y), 1); it.rz = f(r(b.rotation.z), 1);
   it.sx = f(Math.max(.02, b.scale.x / k)); it.sy = f(Math.max(.02, b.scale.y / k)); it.sz = f(Math.max(.02, b.scale.z / k));
   refreshPlaceUI(u);
@@ -1902,10 +1935,11 @@ function modelsPane(title = '3D models') {
   if (u) {
     const it = S.models[u.id], k = 'models.' + u.id, an = SEG_ANIMS.find(a => a[0] === it.anim) || SEG_ANIMS[0];
     h += H.card(`${T('Model')}: ${it.name}`,
-      (u.lib ? libUI(u, it, k) : '') + placeUI(k) +
+      (u.lib ? libUI(u, it, k) : '') + placeUI(k) + H.sl(k + '.dist', 'Distance from the logo', .3, 2.5, .01, 'pct', 1) +
       H.sub('Motion') + H.chips(k + '.anim', SEG_ANIMS.filter(a => a[0] !== 'flow').map(a => [a[0], a[1]])) + H.desc(an[1], an[2]) +
       (it.anim !== 'none' ? (it.anim !== 'spin' && it.anim !== 'roll' ? H.sl(k + '.amt', 'Amount', 0, 2, .01, 'pct') : '') + H.sub('Speed') + H.seg(k + '.speed', [[.5, 'Slow'], [1, 'Normal'], [2, 'Fast'], [3, 'Faster']]) + H.sl(k + '.offset', 'Timing', 0, 1, .01, 'pct') : '') +
       H.tg(k + '.follow', 'Moves with the logo\'s animation') +
+      (it.follow !== false && lettersOn() ? H.tg(k + '.ride', 'Sits on its letter and moves with it') : '') +
       (u.clips.length ? H.sub('Its own animation') + H.tg(k + '.play', 'Play the animation inside the model') +
         (u.clips.length > 1 ? H.chips(k + '.clip', u.clips.map((c, i) => [i, c.name || `${T('Animation')} ${i + 1}`])).replace(/data-v="(\d+)"/g, 'data-v="$1" data-num="1"') : '') +
         H.seg(k + '.aspeed', [[.5, 'Slow'], [1, 'Normal'], [2, 'Fast']]) + H.note('It plays a whole number of times in each loop, so the video still loops cleanly.') : '') +
@@ -2349,14 +2383,17 @@ function faceNormalTex() {
     pat.setTransform(new DOMMatrix([sc, 0, 0, sc, 0, 0])); x.fillStyle = pat; x.fillRect(0, 0, w, h);
     const q = x.getImageData(0, 0, w, h).data; pt = new Float32Array(w * h); for (let i = 0; i < w * h; i++) pt[i] = q[i * 4] / 255; pt = boxBlur(pt, w, h, 1); kp = S.tex.relief * 9;
   }
+  const fl = new Uint16Array(w * h * 4), half = THREE.DataUtils.toHalfFloat, one = half(1);
   for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
     const i = y * w + x, l = x ? i - 1 : i, R2 = x < w - 1 ? i + 1 : i, u = y ? i - w : i, b = y < h - 1 ? i + w : i;
     let sx = kd * (r[R2] - r[l]) / 2, sy = kd * (r[b] - r[u]) / 2; const m = 1 / (1 + Math.hypot(sx, sy) * 1.5); sx *= m; sy *= m;
     if (pt) { sx += kp * (pt[R2] - pt[l]) / 2; sy += kp * (pt[b] - pt[u]) / 2; }
     const n = 1 / Math.sqrt(sx * sx + sy * sy + 1), o = i * 4;
     d[o] = 127.5 - 127.5 * sx * n; d[o + 1] = 127.5 + 127.5 * sy * n; d[o + 2] = 127.5 + 127.5 * n; d[o + 3] = 255;
+    const f = ((h - 1 - y) * w + x) * 4; fl[f] = half(.5 - .5 * sx * n); fl[f + 1] = half(.5 + .5 * sy * n); fl[f + 2] = half(.5 + .5 * n); fl[f + 3] = one;
   }
-  x0.putImageData(im, 0, 0); const t = new THREE.CanvasTexture(c0); t.anisotropy = 8; return t;
+  /* fine steps for the screen (256 steps show up as rings on polished metal), an ordinary picture for the 3D file */
+  x0.putImageData(im, 0, 0); const t = new THREE.DataTexture(fl, w, h, THREE.RGBAFormat, THREE.HalfFloatType); t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = true; t.anisotropy = 8; t.needsUpdate = true; t.userData.canvas = c0; return t;
 }
 /* Metal in one colour keeps the artwork readable: light parts of the logo stay bright metal, dark parts become dark metal. */
 function faceToneTex() {
@@ -2402,9 +2439,53 @@ function wallTex() {
   x.putImageData(im, 0, 0); WALL_TEX = new THREE.CanvasTexture(c); WALL_TEX.wrapS = THREE.RepeatWrapping; WALL_TEX.channel = 1; WALL_TEX.anisotropy = 8; WALL_TEX.repeat.set(.9, 1);
   return WALL_TEX;
 }
+/* The dark reflection: a dark band that slides over the logo's own artwork when the logo turns, like a dark room in
+   chrome. The bright rim stays. The mask holds how dark each place may get: 1 at the rim, low in the middle. */
+let SWIPE_TEX = null;
+function swipeTex() {
+  if (SWIPE_TEX) return SWIPE_TEX;
+  const w = Math.min(1280, LOGO.tex.width), h = Math.max(8, Math.round(w * LOGO.tex.height / LOGO.tex.width)), c = canvas(w, h), x = c.getContext('2d'); x.drawImage(LOGO.alpha || LOGO.tex, 0, 0, w, h);
+  const D = x.getImageData(0, 0, w, h).data, M = new Uint8Array(w * h); for (let i = 0; i < M.length; i++) M[i] = D[i * 4 + 3] > 127 ? 1 : 0;
+  const d = chamfer(M, w, h, true), K = 510 / h, X = [0, 4.5, 8.5, 11, 15, 20, 40], Y = [1, 1, .74, .52, .40, .32, .27]; let k = new Float32Array(w * h);
+  for (let i = 0; i < k.length; i++) { const v = d[i] * K; let j = 0; while (j < 5 && v > X[j + 1]) j++; k[i] = Y[j] + (Y[j + 1] - Y[j]) * clamp((v - X[j]) / (X[j + 1] - X[j]), 0, 1); }
+  /* two soft passes take the ridges out of the middle of the strokes */
+  const r = Math.max(1, Math.round(2.2 / K)), blur = (a, st, n, m) => { const o = new Float32Array(a.length); for (let q = 0; q < m; q++) { const b = st === 1 ? q * w : q; let sum = 0; for (let i = -r; i <= r; i++) sum += a[b + clamp(i, 0, n - 1) * st]; for (let i = 0; i < n; i++) { o[b + i * st] = sum / (2 * r + 1); sum += a[b + Math.min(n - 1, i + r + 1) * st] - a[b + Math.max(0, i - r) * st]; } } return o; };
+  for (let n = 0; n < 2; n++) k = blur(blur(k, 1, w, h), w, h, w);
+  const B = new Uint8Array(w * h * 4); for (let y = 0; y < h; y++) for (let q = 0; q < w; q++) { const o = ((h - 1 - y) * w + q) * 4; B[o] = B[o + 1] = B[o + 2] = Math.round(k[y * w + q] * 255); B[o + 3] = 255; }
+  const t = new THREE.DataTexture(B, w, h); t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = true; t.anisotropy = 8; t.needsUpdate = true; return SWIPE_TEX = t;
+}
+const swipeOn = () => S.obj.colorMode !== 'solid' && !!LOGO_TEX && (S.mat.swipe || 0) > .01;
+/* Exactly like the picture: no light, no gloss, and the film curve at the end of the render is undone beforehand, so every colour comes out as it is in the file.
+   Only shadows of other objects still fall on it. */
+/* the film curve of this mode: the same dark end as the normal one, straight up to 90 %, and only what is brighter than a picture can be is rolled off to white */
+THREE.ShaderChunk.tonemapping_pars_fragment = THREE.ShaderChunk.tonemapping_pars_fragment.replace(/vec3 CustomToneMapping\([^}]*}/, `vec3 CustomToneMapping( vec3 color ) {
+  color *= toneMappingExposure; float x = min( color.r, min( color.g, color.b ) ); color -= x < 0.08 ? x - 6.25 * x * x : 0.04;
+  float P = max( color.r, max( color.g, color.b ) ); if ( P < 0.9 ) return color;
+  float n = 1.0 - 0.01 / ( P - 0.8 ); color *= n / P; float over = max( 0.0, P - 1.25 );
+  return mix( color, vec3( n ), 1.0 - 1.0 / ( 0.15 * over + 1.0 ) ); }`);
+const exactOn = () => S.obj.colorMode !== 'solid' && !!LOGO_TEX && !!S.mat.exact && !!matDef(S.mat.id).orig;
+function artShader(P) {
+  const sw = swipeOn(), ex = exactOn();
+  if (ex) { P.color.set('#000000'); P.metalness = 0; P.roughness = 1; P.specularIntensity = 0; P.clearcoat = 0; P.iridescence = 0; P.sheen = 0; P.normalMap = null; P.emissiveIntensity = 1; }
+  else P.emissiveIntensity *= .76;
+  P.onBeforeCompile = sh => {
+    if (sw) { sh.uniforms.tSwipe = {value: swipeTex()}; sh.uniforms.uSwipe = {value: clamp(S.mat.swipe, 0, 1)}; }
+    sh.fragmentShader = sh.fragmentShader.replace('#include <map_pars_fragment>', `#include <map_pars_fragment>
+${sw ? `uniform sampler2D tSwipe; uniform float uSwipe;
+vec3 swipeAt( vec2 q, vec3 n ) { float s = q.x * 2.0 - 1.0 + 0.34 * ( q.y - 0.55 ) - 1.75 * n.x - 0.6 * n.y, d = abs( fract( ( s - 0.09 ) / 1.55 + 0.5 ) - 0.5 ) * 1.55, b = ( 1.0 - smoothstep( 0.10, 0.22, d ) ) * uSwipe, g = exp( - pow( ( d - 0.29 ) / 0.055, 2.0 ) ) * uSwipe;
+  /* the mask counts in display brightness, the colours here are linear light */
+  return texture2D( map, q ).rgb * pow( mix( 1.0, texture2D( tSwipe, q ).r, b ), 2.2 ) * ( 1.0 + 0.10 * g ); }` : 'vec3 swipeAt( vec2 q, vec3 n ) { return texture2D( map, q ).rgb; }'}
+vec3 unTone( vec3 c ) { c = min( c, vec3( 0.975 ) ); float P = max( c.r, max( c.g, c.b ) );
+  if ( P > 0.9 ) c *= ( 0.01 / ( 1.0 - P ) + 0.8 ) / P;
+  float m = min( c.r, min( c.g, c.b ) ); return c + ( m < 0.04 ? sqrt( max( m, 0.0 ) / 6.25 ) - m : 0.04 ); }`)
+      .replace('#include <map_fragment>', 'vec3 swC = swipeAt( vMapUv, normalize( vNormal ) ); diffuseColor.rgb *= swC;')
+      .replace('#include <emissivemap_fragment>', ex ? 'vec2 swS = shRead( vViewPosition.z ); totalEmissiveRadiance = unTone( swC * mix( 1.0, swS.x * swS.y, 0.75 ) );' : 'totalEmissiveRadiance *= swC;');
+  };
+  P.customProgramCacheKey = () => 'art' + (sw ? 1 : 0) + (ex ? 1 : 0);
+}
 function makeMaterial(kind, ms = S.mat) {
   if (S.obj.two && kind === 'side') {
-    const c = new THREE.Color(S.obj.side), P = new THREE.MeshPhysicalMaterial({color: c, metalness: 1, roughness: .14, clearcoat: .6, clearcoatRoughness: .06, envMapIntensity: 1.1});
+    const c = new THREE.Color(S.obj.side), P = new THREE.MeshPhysicalMaterial({color: c, metalness: 1, roughness: swipeOn() ? .34 : .14, clearcoat: swipeOn() ? 0 : .6, clearcoatRoughness: .06, envMapIntensity: 1.1});
     P.emissive.copy(c); P.emissiveMap = wallTex(); P.emissiveIntensity = S.obj.glow * 4.2; return P;
   }
   if (kind === 'bevel') {
@@ -2435,6 +2516,7 @@ function makeMaterial(kind, ms = S.mat) {
     else P.color.set(solid ? S.obj.color : (m.base || '#ffffff'));
     if (FACE_TONE && !P.map && solid && ms.metal > .5) { P.map = FACE_TONE; P.emissiveMap = FACE_TONE; P.emissive.set(S.obj.color); P.emissiveIntensity = .24; }
     if (FACE_NRM) P.normalMap = FACE_NRM;
+    if ((swipeOn() || exactOn()) && P.map === LOGO_TEX) artShader(P);
   } else {
     if (solid) P.color.set(S.obj.color);
     else if (m.side && !m.orig) P.color.set(m.base);
@@ -2461,7 +2543,7 @@ function updateMaterials() {
   DIRTY = true;
 }
 function updateLogoTexture() {
-  if (LOGO_TEX) LOGO_TEX.dispose(); if (SIDE_TEX) SIDE_TEX.dispose(); SIDE_TEX = null;
+  if (SWIPE_TEX) { SWIPE_TEX.dispose(); SWIPE_TEX = null; } if (LOGO_TEX) LOGO_TEX.dispose(); if (SIDE_TEX) SIDE_TEX.dispose(); SIDE_TEX = null;
   LOGO_TEX = LOGO.tex ? new THREE.CanvasTexture(LOGO.tex) : null;
   if (LOGO_TEX) {
     LOGO_TEX.colorSpace = THREE.SRGBColorSpace; LOGO_TEX.anisotropy = R.capabilities.getMaxAnisotropy();
@@ -2581,10 +2663,10 @@ function buildCoils() {
   const need = [...new Set(COIL_LIST.flatMap(([id]) => c[id] > 0 ? auraNeeds(id, coilSet(id).kind) : []))].filter(n => !PART_BAD.has(n));
   if (need.length) COIL_WAIT = Promise.all(need.map(n => loadAuraPart(n).catch(() => { PART_BAD.add(n); toast(T('A model file is missing next to the page:') + ' m-' + n + '.glb', 6000); }))).then(() => { COIL_WAIT = null; if (S) schedule('coils', 0); });
   for (const [id] of COIL_LIST) if (c[id] > 0 && hasAura(id)) {
-    nth++; const it = coilSet(id), fit = it.fit, slots = [], ext = {x: 0, y: 0}, inner = new THREE.Group(), move = new THREE.Group(), base = new THREE.Group();
+    nth++; const it = coilSet(id), fit = it.fit, dist = it.dist ?? 1, gap = dist > 1 ? (dist - 1) * .5 : AURA_INFO.wraps.includes(id) ? 0 : (dist - 1) * .25, slots = [], ext = {x: 0, y: 0}, inner = new THREE.Group(), move = new THREE.Group(), base = new THREE.Group();
     for (let j = 0; j < N; j++) try {
       const seed = V.seed[id] | 0, glowCol = it.own ? it.col : S.fx.auraOwn ? S.fx.auraGlow : '';
-      const A = buildAura(id, c[id], {kind: it.kind, W: W * fit, H: H * fit, D: Dp * fit, metalId: it.metal || S.fx.auraMetal, logoCol: metalCol(), logoMat: S.mat, glowCol, sideCol: S.obj.two ? S.obj.side : '', mask: logoMask, beats: beats()}, {seed: j ? (seed * 31 + j * 7919) | 0 : seed, move: V.move[id], wild: V.wild, place: V.place, scale: V.scale, motion: V.motion});
+      const A = buildAura(id, c[id], {kind: it.kind, W: W * fit + gap * 2, H: H * fit + gap * 2, D: Math.max(.05, Dp * fit + gap * 2), dist, gap: Math.max(0, gap), metalId: it.metal || S.fx.auraMetal, logoCol: metalCol(), logoMat: S.mat, glowCol, sideCol: S.obj.two ? S.obj.side : '', mask: logoMask, beats: beats()}, {seed: j ? (seed * 31 + j * 7919) | 0 : seed, move: V.move[id], wild: V.wild, place: V.place, scale: V.scale, motion: V.motion});
       if (!A) continue; const k = j ? id + ' ' + (j + 1) : id; A.id = id; A.slot = j; A.of = N; A.lag = nth * .137; inner.add(A.group); COIL[k] = A.group; AURA[k] = A; slots.push(A); ext.x = Math.max(ext.x, A.ext[0]); ext.y = Math.max(ext.y, A.ext[1]);
     } catch (e) { console.error(e); }
     if (!slots.length) continue;
@@ -2604,7 +2686,7 @@ function coilExt() {
     AURA_EXT.x = Math.max(AURA_EXT.x, Math.abs(u.c.x + it.x) + w * cs + h * sn); AURA_EXT.y = Math.max(AURA_EXT.y, Math.abs(u.c.y + it.y) + h * cs + w * sn); }
 }
 /* the settings of one coil; made the first time they are needed */
-const COIL0 = {kind: '', react: 1, fit: 1, metal: '', own: false, col: '#8a2bff', bright: 1, glow: 0, beat: 0, turn: 0, float: 0, enter: 'stay', follow: true};
+const COIL0 = {kind: '', react: 1, fit: 1, dist: 1, metal: '', own: false, col: '#8a2bff', bright: 1, glow: 0, beat: 0, turn: 0, float: 0, enter: 'stay', follow: true};
 function coilSet(id) { const P = S.fx.auraPos, q = P[id] || (P[id] = {}); if (q.react === undefined || q.x === undefined) { for (const k in PLACE0) if (q[k] === undefined) q[k] = PLACE0[k]; for (const k in COIL0) if (q[k] === undefined) q[k] = COIL0[k]; } return q; }
 const CUNITS = []; let CSEL = '';
 const COIL_ENTERS = [['stay', 'Always there'], ['grow', 'Grow in'], ['wrap', 'Wind on'], ['drop', 'Drop in'], ['whirl', 'Whirl in'], ['burst', 'Burst out']];
@@ -2898,7 +2980,7 @@ function updatePost(p, c) {
   /* lens flare sits where the key light is on screen */
   U.uFlare.value = fx.cam.flare * .9;
   if (fx.cam.flare > 0) { _flare.set(-2.5, 2.6, 2).applyAxisAngle(new THREE.Vector3(0, 1, 0), c.az * .5).project(CAM); U.uFlarePos.value.set(_flare.x * .5 + .5, _flare.y * .5 + .5); }
-  R.toneMappingExposure = g.exposure;
+  R.toneMappingExposure = g.exposure; R.toneMapping = exactOn() ? THREE.CustomToneMapping : THREE.NeutralToneMapping;
   BLOOM.enabled = (!green || BG_KEY === 'black') && fx.bloom + (L.bloom || 0) * k > .01;
   const bl = fx.bloom + (L.bloom || 0) * k; BLOOM.strength = bl * 1.05; BLOOM.radius = .3 + Math.min(.35, bl * .25); BLOOM.threshold = 1.35 - Math.min(.75, Math.max(0, bl - .35) * 1.1);
   BOKEH.enabled = fx.cam.dof > .01;
@@ -3072,7 +3154,7 @@ const fmtV = (v, f) => {
 };
 const H = {
   card: (t, b) => `<section class="l3c">${t ? `<h4>${esc(T(t))}</h4>` : ''}${b}</section>`,
-  sl: (path, label, min, max, step, f = 'dec2') => { const v = getP(S, path); return `<div class="l3s"><div class="l3s-h"><span>${esc(T(label))}</span><output data-o="${path}">${fmtV(v, f)}</output></div><input type="range" data-set="${path}" data-f="${f}" min="${min}" max="${max}" step="${step}" value="${v}" style="--p:${(v - min) / (max - min) * 100}%" aria-label="${esc(T(label))}"></div>`; },
+  sl: (path, label, min, max, step, f = 'dec2', d = 0) => { const v = getP(S, path) ?? d; return `<div class="l3s"><div class="l3s-h"><span>${esc(T(label))}</span><output data-o="${path}">${fmtV(v, f)}</output></div><input type="range" data-set="${path}" data-f="${f}" min="${min}" max="${max}" step="${step}" value="${v}" style="--p:${(v - min) / (max - min) * 100}%" aria-label="${esc(T(label))}"></div>`; },
   seg: (path, opts) => `<div class="l3seg" role="group">${opts.map(([v, l, s]) => `<button type="button" data-pick="${path}" data-v="${v}"${typeof v === 'number' ? ' data-num="1"' : ''} class="${getP(S, path) === v ? 'on' : ''}">${esc(T(l))}${s ? `<small>${esc(T(s))}</small>` : ''}</button>`).join('')}</div>`,
   chips: (path, opts) => `<div class="l3chips">${opts.map(([v, l]) => `<button type="button" data-pick="${path}" data-v="${v}" class="${getP(S, path) === v ? 'on' : ''}">${esc(T(l))}</button>`).join('')}</div>`,
   togs: (base, opts) => `<div class="l3chips">${opts.map(([v, l]) => `<button type="button" data-tog="${base}.${v}" class="${getP(S, base + '.' + v) > 0 ? 'on' : ''}">${esc(T(l))}</button>`).join('')}</div>`,
@@ -3126,7 +3208,7 @@ function coilCard() {
   const h = H.sub('Tap one to change it') + `<div class="l3pics" id="l3Coil">${on.map(([id, l]) => `<button type="button" data-coil="${id}" class="${CSEL === id ? 'on' : ''}">${picOf('ob', AURA_KINDS[id] && coilSet(id).kind ? `kind:${id}:${coilSet(id).kind}` : 'coil:' + id)}<span>${esc(T(l))}</span></button>`).join('')}</div>`;
   if (!CSEL || !(S.fx.coils[CSEL] > 0)) return h + H.note('You can also tap an object on the stage. Then drag it, turn it or make it as small as you like.');
   const id = CSEL, it = coilSet(id), k = 'fx.auraPos.' + id, wrap = AURA_INFO.wraps.includes(id);
-  return h + H.note(T(AURA_INFO.text[id] || '')) + (AURA_KINDS[id] ? H.sub('Type') + H.pics(k + '.kind', AURA_KINDS[id].map(a => a), 'ob', 'kind:' + id + ':') : '') + placeUI(k) + H.sub('Shape') + H.sl('fx.coils.' + id, wrap ? 'Thickness' : 'Weight', .05, 1, .01, 'pct') + H.sl(k + '.fit', wrap ? 'Loose or tight' : 'Space round the logo', .5, 2, .01, 'pct') +
+  return h + H.note(T(AURA_INFO.text[id] || '')) + (AURA_KINDS[id] ? H.sub('Type') + H.pics(k + '.kind', AURA_KINDS[id].map(a => a), 'ob', 'kind:' + id + ':') : '') + placeUI(k) + H.sub('Shape') + H.sl('fx.coils.' + id, wrap ? 'Thickness' : 'Weight', .05, 1, .01, 'pct') + H.sl(k + '.dist', 'Distance from the logo', 0, 2, .01, 'pct', 1) + H.sl(k + '.fit', wrap ? 'Loose or tight' : 'Space round the logo', .5, 2, .01, 'pct') +
     H.sub('Its own look') + H.pics(k + '.metal', [['', 'Same for all'], ...AURA_METALS], 'ob', 'metal:') + H.sl(k + '.bright', 'Brightness', .2, 2.5, .05, 'pct') + H.sl(k + '.glow', 'Glow', 0, 1.5, .01, 'pct') + H.tg(k + '.own', 'Its own glow colour') + (it.own ? `<div class="l3row">${H.col(k + '.col')}</div>` : '') +
     H.sub('Its own motion') + H.chips(k + '.enter', COIL_ENTERS) + H.sl(k + '.react', 'The logo reacts to it', 0, 2, .01, 'pct') + H.sl(k + '.beat', 'Jump on the beat', 0, 1, .01, 'pct') + H.sl(k + '.float', 'Float', 0, 1.5, .01, 'pct') + H.sl(k + '.turn', 'Turn round the logo', -3, 3, 1, 'x') + H.tg(k + '.follow', 'Moves with the logo') +
     `<div class="l3row"><button type="button" class="l3btn sm ghost" data-act="coilReset">${esc(T('Standard settings'))}</button></div>`;
@@ -3190,7 +3272,9 @@ function renderSrc() {
   const text = !!S.text.on;
   UI.src.querySelectorAll('button').forEach(b => b.classList.toggle('on', (b.dataset.src === 'text') === text));
   if (!text) {
-    UI.srcBox.innerHTML = `<div class="l3file"><img alt="" src="${LOGO.thumb || ''}"><div style="flex:1"><label class="l3btn wide" for="l3File">${esc(T('Choose a logo'))}</label><div class="nm">${esc(LOGO.name || T('Sample logo'))}${LOGO.vector && !S.text.on ? ' <span class="l3vec">SVG</span>' : ''}</div><div class="l3hint">${esc(T('PNG, JPG or SVG. An SVG logo gives the sharpest 3D edges.'))}</div></div></div>`;
+    UI.srcBox.innerHTML = `<div class="l3file"><img alt="" src="${LOGO.thumb || ''}"><div style="flex:1"><label class="l3btn wide" for="l3File">${esc(T('Choose a logo'))}</label><div class="nm">${esc(LOGO.name || T('Sample logo'))}${LOGO.vector && !S.text.on ? ' <span class="l3vec">SVG</span>' : ''}</div><div class="l3hint">${esc(T('PNG, JPG or SVG. An SVG logo gives the sharpest 3D edges.'))}</div></div></div>` +
+      `<div class="l3seg" id="l3Exact" role="group" aria-label="${esc(T('How your picture looks in 3D'))}" style="margin-top:10px"><button type="button" data-act="exactOff" class="${exactOn() ? '' : 'on'}">${esc(T('3D material'))}</button><button type="button" data-act="exactOn" class="${exactOn() ? 'on' : ''}">${esc(T('Same as my picture'))}</button></div>` +
+      `<div class="l3hint" style="margin:7px 2px 2px;font-size:12px;opacity:.62">${esc(T(exactOn() ? 'The front shows your picture with its own material, texture and colours, not changed by the lights.' : 'Want the look of your own file? Tap Same as my picture.'))}</div>`;
     return;
   }
   const tx = S.text, groups = [...new Set(FONTS.map(f => f[2]))];
@@ -3303,7 +3387,8 @@ const PANES = {
   material() {
     const grp = g => `<div class="l3tiles">${MATS.filter(m => m.g === g).map(m => `<button type="button" data-mat="${m.id}" class="${S.mat.id === m.id ? 'on' : ''}"><span class="sw" data-sw="${m.id}"></span>${esc(T(m.n))}</button>`).join('')}</div>`;
     return H.card('Material', H.sub('Basics') + grp('Basics') + H.sub('Metals') + grp('Metals') + H.sub('Special') + grp('Special')) +
-      H.card('Fine tune', H.sl('mat.rough', 'Roughness', 0, 1, .01, 'pct') + H.sl('mat.metal', 'Metalness', 0, 1, .01, 'pct') + H.sl('mat.shine', 'Shine', 0, 1, .01, 'pct') + `<button type="button" class="l3btn sm ghost" data-act="matReset">${esc(T('Back to material defaults'))}</button>`);
+      H.card('Fine tune', H.sl('mat.rough', 'Roughness', 0, 1, .01, 'pct') + H.sl('mat.metal', 'Metalness', 0, 1, .01, 'pct') + H.sl('mat.shine', 'Shine', 0, 1, .01, 'pct') +
+        (S.obj.colorMode !== 'solid' && LOGO_TEX ? H.sl('mat.swipe', 'Dark reflection', 0, 1, .01, 'pct') + H.note('A dark reflection slides over the logo\'s own colours when it turns. Best on bright chrome artwork.') : '') + `<button type="button" class="l3btn sm ghost" data-act="matReset">${esc(T('Back to material defaults'))}</button>`);
   },
   texture() {
     return H.card('Texture', `<div class="l3tiles">${PATS.map(([id, n]) => `<button type="button" data-pick="tex.id" data-v="${id}" class="${S.tex.id === id ? 'on' : ''}"><span class="sw sq" data-pat="${id}" style="${id === 'none' ? 'background:#6a6a72' : (PAT_CACHE[id] ? `background-image:url(${PAT_CACHE[id].thumb})` : 'background:#45454d')}"></span>${esc(T(n))}</button>`).join('')}</div>`) +
@@ -3548,6 +3633,17 @@ const PRESETS = {
   ledstage: {n: 'LED Stage', led: 1, s: {led: {id: 'stage'}, mat: {id: 'foil', rough: .2, metal: .85, shine: .7}, obj: {colorMode: 'solid', color: '#ff9ccb', shape: 'round', detail: .35}, view: {az: 0, el: 5}, anim: {obj: 'float', cam: 'drift'}, bg: {shadow: true, shadowAmt: .4, reflect: false}, fx: {look: 'clean', light: 'stage', lightAmt: .85, bloom: .22, vignette: .15, grade: {contrast: .14, saturation: .08}}}},
   drip: {n: 'Liquid Drip', s: {mat: {id: 'iridescent', rough: .08, metal: .85, shine: .9}, obj: {colorMode: 'solid', color: '#e6e8f0', detail: .4, smooth: .9, depth: .22, shape: 'round'}, anim: {obj: 'wave', cam: 'slow'}, bg: {type: 'gradient', g1: '#4a4a50', g2: '#101012', gType: 'radial'}, fx: {look: 'clean', light: 'studio', bloom: .3}}},
 };
+/* "Same as my picture": the front shows the file as it is. Everything that would change its colours is put to neutral; motion, effects, models and background stay */
+let EXACT_PREV = null;
+function setExact(on) {
+  if (on === exactOn()) return; snap(); const before = deep(S), o = S.obj, f = S.fx, pick = (q, k) => Object.fromEntries(k.map(n => [n, deep(q[n])]));
+  if (on) {
+    EXACT_PREV = {mat: deep(S.mat), tex: deep(S.tex), obj: pick(o, ['colorMode', 'shape', 'two', 'detail']), fx: pick(f, ['look', 'grade', 'vignette', 'sweep', 'bloom'])};
+    S.mat = {...S.mat, id: 'original', ...matDef('original').p, exact: true}; S.tex.id = 'none'; Object.assign(o, {colorMode: 'original', shape: 'flat', two: false, detail: 0});
+    f.look = DEF.fx.look; f.grade = deep(DEF.fx.grade); f.vignette = 0; f.sweep = 0; f.bloom = Math.min(f.bloom, .1);
+  } else { if (EXACT_PREV) { S.mat = EXACT_PREV.mat; S.tex = EXACT_PREV.tex; Object.assign(o, EXACT_PREV.obj); Object.assign(f, EXACT_PREV.fx); } S.mat.exact = false; }
+  applyAll(before); renderSrc(); toast(T(on ? 'The front now looks exactly like your picture.' : 'Back to the 3D material.'));
+}
 function applyPreset(id) {
   snap(); const before = deep(S);
   const keep = {obj: deep(S.obj), view: deep(S.view), ex: deep(S.ex), text: deep(S.text), parts: deep(S.parts), models: deep(S.models)};
@@ -3573,6 +3669,32 @@ function hsl(h, s, l) { const c = new THREE.Color(); c.setHSL((h % 360) / 360, s
 /* SVG: a vector logo. Drawn by the browser itself (so gradients, strokes and text look exactly
    right) at a large fixed size, whatever size the file says, so the outline traced from it is sharp. */
 const isSvgFile = f => !!f && (/svg/i.test(f.type || '') || /\.svgz?$/i.test(f.name || ''));
+/* A two-colour logo that a program traced from a picture has hundreds of thin grey slivers along its edges (the soft
+   pixels of the picture). In 3D they make the edges bumpy, so they are left out. Anything else is never touched. */
+function dropSlivers(svg, w, h) {
+  const all = [...svg.querySelectorAll('path')]; if (all.length < 40 || svg.querySelector('linearGradient,radialGradient,image,use,text,style,[stroke],[opacity],[fill-opacity]')) return 0;
+  const col = v => { const m = /^#([0-9a-f]{6})$/i.exec((v || '').trim()); return m ? [0, 2, 4].map(i => parseInt(m[1].slice(i, i + 2), 16)) : null; }, L = [];
+  for (const el of all) {
+    const c = col(el.getAttribute('fill')), t = (el.getAttribute('d') || '').match(/[a-zA-Z]|[-+]?(?:\d+\.?\d*|\.\d+)(?:e[-+]?\d+)?/g); if (!c || !t) return 0;
+    let x = 0, y = 0, sx = 0, sy = 0, A = 0, len = 0, cmd = '', i = 0; const to = (X, Y) => { A += x * Y - X * y; len += Math.hypot(X - x, Y - y); x = X; y = Y; };
+    while (i < t.length) {
+      if (/[a-zA-Z]/.test(t[i])) cmd = t[i++]; const R = cmd === cmd.toLowerCase(), n = () => +t[i++], ox = R ? x : 0, oy = R ? y : 0, C = cmd.toUpperCase();
+      if (C === 'Z') { to(sx, sy); cmd = R ? 'l' : 'L'; } else if (i >= t.length) return 0;
+      else if (C === 'M') { x = ox + n(); y = oy + n(); sx = x; sy = y; cmd = R ? 'l' : 'L'; } else if (C === 'L') { const X = ox + n(), Y = oy + n(); to(X, Y); }
+      else if (C === 'H') to(ox + n(), y); else if (C === 'V') to(x, oy + n());
+      else if (C === 'C') { const q = [x, y]; for (let k = 0; k < 6; k++) q.push((k % 2 ? oy : ox) + n()); for (let k = 1; k <= 4; k++) { const u = k / 4, v = 1 - u, f = j => v * v * v * q[j] + 3 * v * v * u * q[2 + j] + 3 * v * u * u * q[4 + j] + u * u * u * q[6 + j]; to(f(0), f(1)); } }
+      else return 0;
+      if (!isFinite(x + y)) return 0;
+    }
+    L.push({el, c, a: Math.abs(A / 2), th: Math.abs(A) / Math.max(1e-6, len)});
+  }
+  /* the two colours: the biggest shape, and the biggest shape that looks clearly different */
+  const D = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]), by = [...L].sort((a, b) => b.a - a.a), one = by[0].c, two = (by.find(q => D(q.c, one) > 150) || {}).c; if (!two) return 0;
+  const ax = two.map((v, i) => v - one[i]), n2 = D(one, two) ** 2, pos = c => { const u = c.reduce((s, v, i) => s + (v - one[i]) * ax[i], 0) / n2; return {u, off: D(c, one.map((v, i) => v + ax[i] * u))}; };
+  if (L.some(q => pos(q.c).off > 40)) return 0;
+  const cut = L.filter(q => { const {u} = pos(q.c); return u > .035 && u < .5 && q.a < w * h * .001 && q.th < Math.max(w, h) * .004; });
+  if (cut.length < 20) return 0; for (const q of cut) q.el.remove(); return cut.length;
+}
 async function svgToCanvas(blob) {
   let text = await blob.text();
   const doc = new DOMParser().parseFromString(text, 'image/svg+xml'), svg = doc.documentElement;
@@ -3583,6 +3705,7 @@ async function svgToCanvas(blob) {
   let w = num(svg.getAttribute('width')), h = num(svg.getAttribute('height'));
   if (vb.length === 4 && vb[2] > 0 && vb[3] > 0) { if (!w || !h) { if (w) h = w * vb[3] / vb[2]; else if (h) w = h * vb[2] / vb[3]; else { w = vb[2]; h = vb[3]; } } }
   else { if (!w || !h) { w = w || h || 1000; h = h || w; } svg.setAttribute('viewBox', `0 0 ${w} ${h}`); }
+  if (!svg.querySelector('[transform]')) dropSlivers(svg, vb.length === 4 && vb[2] > 0 ? vb[2] : w, vb.length === 4 && vb[3] > 0 ? vb[3] : h);
   const sc = SVG_PX / Math.max(w, h), W = Math.max(1, Math.round(w * sc)), H = Math.max(1, Math.round(h * sc));
   svg.setAttribute('width', W); svg.setAttribute('height', H);
   if (!svg.getAttribute('preserveAspectRatio')) svg.setAttribute('preserveAspectRatio', 'xMidYMid meet');
@@ -4134,7 +4257,8 @@ async function exportBlender() {
     foldStatic(cl.roots, moving);
     const clip = new THREE.AnimationClip('Logo 3D loop', (K - 1) / fps, tracks);
     prog(.45, T('Writing logo.glb…')); await sleep(0);
-    const glb = await new GLTFExporter().parseAsync(scene, {binary: true, animations: tracks.length ? [clip] : [], onlyVisible: true, maxTextureSize: 2048});
+    const swap = []; scene.traverse(o => { for (const m of o.material ? [].concat(o.material) : []) if (m.normalMap && m.normalMap.userData.canvas) { const t = new THREE.CanvasTexture(m.normalMap.userData.canvas); swap.push([m, m.normalMap, t]); m.normalMap = t; } });
+    let glb; try { glb = await new GLTFExporter().parseAsync(scene, {binary: true, animations: tracks.length ? [clip] : [], onlyVisible: true, maxTextureSize: 2048}); } finally { swap.forEach(([m, n, t]) => { m.normalMap = n; t.dispose(); }); }
     prog(.7, T('Baking the studio light…')); await sleep(0);
     const hdr = bakeStudioHDR();
     const cfg = blenderConfig(W, Hh, fps, N, fovs);
@@ -4190,7 +4314,7 @@ function bind() {
     if (d.fold) { FOLD[d.fold] = FOLD[d.fold] ? 0 : 1; lsSet('l3d.fold', JSON.stringify(FOLD)); renderPane(); const f = UI.pane.querySelector(`[data-fold="${d.fold}"]`); if (f) { f.focus({preventScroll: true}); if (FOLD[d.fold]) { const y = f.getBoundingClientRect().top - UI.scroll.getBoundingClientRect().top; if (y > UI.scroll.clientHeight * .45) UI.scroll.scrollBy({top: y - 8, behavior: 'smooth'}); } } return; }
     if (d.coil) { CSEL = CSEL === d.coil ? '' : d.coil; renderPane(); DIRTY = true; return; }
     if (d.tog) { setP(S, d.tog, getP(S, d.tog) > 0 ? 0 : .6); if (d.tog.startsWith('fx.coils.')) CSEL = getP(S, d.tog) > 0 ? d.tog.slice(9) : ''; onChange(d.tog); snapLater(); renderPane(); return; }
-    if (d.mat) { const m = matDef(d.mat); S.mat.id = m.id; Object.assign(S.mat, m.p); if (m.side && S.obj.colorMode === 'solid') S.obj.color = m.base; onChange('mat.id'); snapLater(); renderPane(); return; }
+    if (d.mat) { const m = matDef(d.mat); S.mat.id = m.id; Object.assign(S.mat, m.p); const wasExact = S.mat.exact; S.mat.exact = false; if (m.side && S.obj.colorMode === 'solid') S.obj.color = m.base; onChange('mat.id'); if (wasExact) renderSrc(); snapLater(); renderPane(); return; }
     if (d.preset) { applyPreset(d.preset); return; }
     if (d.ktr) { KSEL = {tr: d.ktr, i: null}; renderPane(); return; }
     if (b.id === 'l3Go') { doExport(); return; }
@@ -4236,6 +4360,7 @@ function bind() {
     }
     else if (a === 'airShuffle' || a === 'airStd') { const k = d.id + 'Set'; snap(); if (a === 'airShuffle') S.fx[k].seed = newSeed(); else { S.fx[k] = {...(d.id === 'part' ? PART_SET : FLY_SET)}; if (d.id === 'fly') S.fx.flySize = 1; } onChange('fx.' + k); renderPane(); }
     else if (a === 'auraShuffle') shuffleAura(d.id); else if (a === 'auraStd') { snap(); Object.assign(S.fx.auraVar, {seed: {}, move: {}, places: 1}); onChange('fx.auraVar'); renderPane(); }
+    else if (a === 'exactOn' || a === 'exactOff') setExact(a === 'exactOn');
     else if (a === 'matReset') { Object.assign(S.mat, matDef(S.mat.id).p); onChange('mat.rough'); renderPane(); }
     else if (a === 'kAdd') {
       const tr = (KSEL && KSEL.tr) || 'rotY', d2 = TRACKS.find(x => x[0] === tr), p = +(tNow / S.ex.dur).toFixed(3), ks = S.anim.custom.tracks[tr];

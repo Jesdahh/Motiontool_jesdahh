@@ -31,8 +31,9 @@ function describe(L, win) {
 const area = p => { let a = 0; for (let i = 0; i < p.length; i++) { const q = p[(i + 1) % p.length]; a += p[i][0] * q[1] - q[0] * p[i][1]; } return a / 2; };
 
 /* shapes: THREE.Shape list. half = usual half width of the strokes, slope = steepness, body = half thickness of the
-   block under the faces, lip = width of the small bright edge, cap = where wide areas level off */
-export function carveGeo(shapes, {half, slope, body, lip, cap, step}) {
+   block under the faces, lip = width of the small bright edge, cap = where wide areas level off.
+   flat = width of a chisel cut instead: one straight cut along the edge, then a flat top. Narrow tips end in a true point */
+export function carveGeo(shapes, {half, slope, body, lip, cap, step, flat = 0}) {
   const F = [], W = [], B = [];   /* faces, walls, lip: 9 position + 9 normal numbers per triangle */
   const rise = r => { const q = Math.max(0, r - lip); return lip * 1.5 * Math.min(1, r / lip) + slope * cap * Math.tanh(q / cap); }, steep = r => { const t = Math.tanh(Math.max(0, r - lip) / cap); return slope * (1 - t * t); };
   const tri = (out, a, b, c, na, nb, nc) => { out.push(a, b, c, na, nb, nc); };
@@ -54,10 +55,26 @@ export function carveGeo(shapes, {half, slope, body, lip, cap, step}) {
     const ccw = (t) => { const a = T[t * 3], b = T[t * 3 + 1], c = T[t * 3 + 2]; return (xy[b * 2] - xy[a * 2]) * (xy[c * 2 + 1] - xy[a * 2 + 1]) - (xy[b * 2 + 1] - xy[a * 2 + 1]) * (xy[c * 2] - xy[a * 2]) > 0; }, pos = nt && ccw(0), eIn = new Int32Array(N).fill(-1), stack = [], wall = new Uint8Array(T.length);
     for (let i = 0; i < N; i++) { const j = next[i], e = pos ? find.get(i * 1048576 + j) : find.get(j * 1048576 + i), o = pos ? find.get(j * 1048576 + i) : find.get(i * 1048576 + j); if (e !== undefined) { eIn[i] = Math.floor(e / 3); wall[e] = 1; stack.push(eIn[i]); } if (o !== undefined) wall[o] = 1; }
     while (stack.length) { const t = stack.pop(); if (inside[t]) continue; inside[t] = 1; for (let k = 0; k < 3; k++) if (!wall[t * 3 + k] && HE[t * 3 + k] >= 0) { const u = Math.floor(HE[t * 3 + k] / 3); if (!inside[u]) stack.push(u); } }
+    /* three samples on one straight line give a circle of any size: such a centre goes no further than the one behind its longest side, and never out of the shape */
+    for (let pass = 0, moved = 1; pass < 8 && moved; pass++) {
+      moved = 0;
+      for (let t = 0; t < nt; t++) {
+        if (!inside[t]) continue; let best = -1, bl = 0; for (let k = 0; k < 3; k++) { const a = T[t * 3 + k], b = T[t * 3 + (k + 1) % 3], l = Math.hypot(xy[a * 2] - xy[b * 2], xy[a * 2 + 1] - xy[b * 2 + 1]); if (l > bl) { bl = l; best = k; } }
+        const h = t * 3 + best, a = T[h], b = T[t * 3 + (best + 1) % 3], c = T[t * 3 + (best + 2) % 3], mx = (xy[a * 2] + xy[b * 2]) / 2, my = (xy[a * 2 + 1] + xy[b * 2 + 1]) / 2; let nx = -(xy[b * 2 + 1] - xy[a * 2 + 1]) / (bl || 1), ny = (xy[b * 2] - xy[a * 2]) / (bl || 1); if ((xy[c * 2] - mx) * nx + (xy[c * 2 + 1] - my) * ny > 0) { nx = -nx; ny = -ny; }
+        const out = (cx[t] - mx) * nx + (cy[t] - my) * ny; if (!(out > 1e-7)) { if (out === out) continue; }
+        const u = !wall[h] && HE[h] >= 0 ? Math.floor(HE[h] / 3) : -1, ok = u >= 0 && inside[u], lim = ok ? (cx[u] - mx) * nx + (cy[u] - my) * ny : 0; if (out <= lim + 1e-7) continue;
+        if (ok) { cx[t] = cx[u]; cy[t] = cy[u]; } else { cx[t] = mx; cy[t] = my; } cr[t] = Math.hypot(xy[a * 2] - cx[t], xy[a * 2 + 1] - cy[t]); moved++;
+      }
+    }
     let big = 0; for (let t = 0; t < nt; t++) if (inside[t]) big = Math.max(big, cr[t]);
     const K = big > cap * .7 ? 5 : 1;
     /* a strip from the outline up to the middle line; p, q outline points (q = p for a fan), t, u the circles they reach */
     const strip = (p, q, t, u, np, nq) => {
+      if (flat) {
+        const E = (o, s, nn) => { const f = Math.min(1, flat / Math.max(1e-6, cr[s])), z = 1 / Math.hypot(slope, 1), at = f => [xy[o * 2] + (cx[s] - xy[o * 2]) * f, xy[o * 2 + 1] + (cy[s] - xy[o * 2 + 1]) * f, body + slope * Math.min(flat, f * cr[s])], top = v => { const x = .3 * v[0], y = .39 * v[1], l = 1 / Math.hypot(x, y, 1); return [x * l, y * l, l]; }, m = at(f), e = at(1); return {o: at(0), m, e, n: [-nn[0] * slope * z, -nn[1] * slope * z, z], tm: top(m), te: top(e), more: f < 1}; };
+        const a = E(p, t, np), b = E(q, u, nq); if (p !== q) tri(B, a.o, b.o, b.m, a.n, b.n, b.n); tri(B, a.o, b.m, a.m, a.n, b.n, a.n);
+        if (b.more) tri(F, a.m, b.m, b.e, a.tm, b.tm, b.te); if (a.more || b.more) tri(F, a.m, b.e, a.e, a.tm, b.te, a.te); return;
+      }
       const A = [], Bb = []; for (let k = 0; k <= K + 1; k++) for (const [o, s, nn, L] of [[p, t, np, A], [q, u, nq, Bb]]) { const R = Math.max(1e-6, cr[s]), l = Math.min(.5, lip / R), f = k === 0 ? 0 : l + (1 - l) * (k - 1) / K, r = f * R, x = xy[o * 2] + (cx[s] - xy[o * 2]) * f, y = xy[o * 2 + 1] + (cy[s] - xy[o * 2 + 1]) * f; L.push([x, y, body + rise(r), nn, r]); }
       const N1 = (v, st) => { const z = 1 / Math.hypot(st, 1); return [-v[3][0] * st * z, -v[3][1] * st * z, z]; };
       for (let k = 0; k <= K; k++) { const a = A[k], b = Bb[k], c = Bb[k + 1], d = A[k + 1], out = k === 0 ? B : F, s = v => k === 0 ? 1.5 : steep(v[4]); if (k || p !== q) tri(out, a, b, c, N1(a, s(a)), N1(b, s(b)), N1(c, s(c))); tri(out, a, c, d, N1(a, s(a)), N1(c, s(c)), N1(d, s(d))); }
