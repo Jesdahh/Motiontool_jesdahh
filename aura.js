@@ -6,6 +6,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from './BufferGeometryUtils.js';
 import { surface, detail, rawParts } from './models3d.js';
+import { cuteCoils, fairyWing, CUTE_AURA_GROUP, CUTE_AURA_TEXT, CUTE_AURA_NEED } from './cuteaura.js';
 
 const TAU = Math.PI * 2, V3 = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v)), lerp = (a, b, t) => a + (b - a) * t, fract = x => x - Math.floor(x);
@@ -19,10 +20,11 @@ export const AURA_GROUPS = [
   ['Chains and wraps', [['chain', 'Chain'], ['cuban', 'Cuban Link'], ['snake', 'Snake'], ['thorns', 'Thorns + Roses'], ['barbed', 'Barbed Wire'], ['ribbon', 'Liquid Metal'], ['tennis', 'Iced Tennis Chain'], ['pearls', 'Pearls + Stars'], ['cables', 'Cyber Cables']]],
   ['Around the logo', [['wings', 'Wings'], ['swords', 'Crossed Swords'], ['crown', 'Crown'], ['fangs', 'Fangs'], ['spikes', 'Tribal Spikes'], ['stars', 'Chrome Stars'], ['orbit', 'Y2K Orbit']]],
   ['Light and energy', [['lightning', 'Lightning'], ['flames', 'Flames'], ['rings', 'Rings'], ['halo', 'Halo'], ['eq', 'LED Equalizer'], ['hud', 'Sci-fi HUD'], ['lasers', 'Stage Lasers']]],
+  CUTE_AURA_GROUP,
 ];
 export const AURA_INFO = {
-  wraps: ['chain', 'cuban', 'snake', 'thorns', 'barbed', 'ribbon', 'tennis', 'pearls', 'cables', 'orbit'], sits: ['crown', 'halo'],
-  text: {chain: 'Steel links that wind round the name.', cuban: 'A heavy necklace that hangs in front of the logo. Try the Iced material.', snake: 'A snake with real scales that crawls round the name.', thorns: 'A thorny vine with roses.', barbed: 'Twisted wire with sharp barbs.', ribbon: 'Liquid metal that circles the logo.', tennis: 'Cut stones in a silver setting. They flash as they move.', pearls: 'A pearl string with chrome stars.', cables: 'Rubber cables with light running through them.', wings: 'Metal wings that beat.', swords: 'Two swords that clash.', crown: 'A gold crown with stones.', fangs: 'A metal jaw that bites.', spikes: 'Sharp tribal blades behind the logo.', stars: 'Chrome stars that turn and twinkle.', orbit: 'Sharp chrome orbits with a star, the classic Y2K logo look.', lightning: 'Electric arcs round the outline.', flames: 'Fire that rises from the letters.', rings: 'Neon tubes that circle the logo.', halo: 'A ring of light.', eq: 'An LED equalizer round the logo that follows the beat.', hud: 'Turning sci-fi rings and markers behind the logo.', lasers: 'Laser beams that sweep behind the logo.'},
+  wraps: ['chain', 'cuban', 'snake', 'thorns', 'barbed', 'ribbon', 'tennis', 'pearls', 'cables', 'orbit', 'hearts', 'satin', 'boa', 'kandi'], sits: ['crown', 'halo'],
+  text: {...CUTE_AURA_TEXT, chain: 'Steel links that wind round the name.', cuban: 'A heavy necklace that hangs in front of the logo. Try the Iced material.', snake: 'A snake with real scales that crawls round the name.', thorns: 'A thorny vine with roses.', barbed: 'Twisted wire with sharp barbs.', ribbon: 'Liquid metal that circles the logo.', tennis: 'Cut stones in a silver setting. They flash as they move.', pearls: 'A pearl string with chrome stars.', cables: 'Rubber cables with light running through them.', wings: 'Metal wings that beat.', swords: 'Two swords that clash.', crown: 'A gold crown with stones.', fangs: 'A metal jaw that bites.', spikes: 'Sharp tribal blades behind the logo.', stars: 'Chrome stars that turn and twinkle.', orbit: 'Sharp chrome orbits with a star, the classic Y2K logo look.', lightning: 'Electric arcs round the outline.', flames: 'Fire that rises from the letters.', rings: 'Neon tubes that circle the logo.', halo: 'A ring of light.', eq: 'An LED equalizer round the logo that follows the beat.', hud: 'Turning sci-fi rings and markers behind the logo.', lasers: 'Laser beams that sweep behind the logo.'},
 };
 export const AURA_METALS = [['auto', 'Natural'], ['silver', 'Silver'], ['gold', 'Gold'], ['black', 'Black chrome'], ['rose', 'Rose gold'], ['iced', 'Iced'], ['worn', 'Worn steel'], ['holo', 'Holo'], ['logo', 'Same as logo']];
 const METAL = {silver: ['#eef0f5', .1], gold: ['#ffc65c', .14], black: ['#3a3c46', .12], rose: ['#f3a283', .12], iced: ['#eef2fa', .1], worn: ['#aeb3be', .3], holo: ['#eef1fa', .1]};
@@ -58,19 +60,27 @@ export function outline(c, m) {
 }
 /* the setting Distance from the logo. Below 1 the wraps come closer, down to touching; above 1 c.gap adds room */
 const near = c => lerp(.72, 1, Math.min(1, c.dist ?? 1));
+/* rounds the tight turns of a closed route (where it goes over the top from front to back), so a thick body bends there and never pinches.
+   Even steps along the route, then a soft average about as wide as the body */
+function softRoute(fn, w) {
+  if (!w) return fn; const n = 1200, q = Array.from({length: n}, (_, i) => fn(i / n)), at = [0]; for (let i = 1; i <= n; i++) at.push(at[i - 1] + q[i % n].distanceTo(q[i - 1]));
+  const L = at[n], ev = []; for (let i = 0, j = 0; i < n; i++) { const d = i / n * L; while (at[j + 1] < d) j++; ev.push(q[j].clone().lerp(q[(j + 1) % n], (d - at[j]) / Math.max(1e-9, at[j + 1] - at[j]))); }
+  let a = ev; const k = Math.max(1, Math.round(w / (L / n))); for (let s = 0; s < 3; s++) { const o = [], z = V3(0, 0, 0); for (let i = -k; i <= k; i++) z.add(a[(i + n) % n]); for (let i = 0; i < n; i++) { o.push(z.clone().multiplyScalar(1 / (2 * k + 1))); z.add(a[(i + k + 1) % n]).sub(a[(i - k + n) % n]); } a = o; }
+  return t => { const u = ((t % 1) + 1) % 1 * n, i = Math.floor(u); return a[i % n].clone().lerp(a[(i + 1) % n], u - i); };
+}
 function wrapPath(c, m, turns, sag = 0, ph = 0) {
   if (c.v && c.v.path) return variedPath(c, m);
-  const X = c.W / 2 + m * .6, K = Math.max(1, turns || clamp(Math.round(c.W / c.H * .95), 2, 5)), pw = v => Math.sign(v) * Math.pow(Math.abs(v), .55);
+  const X = c.W / 2 + m * .6, K = Math.max(1, turns || clamp(Math.round(c.W / c.H * .95), 2, 5)), pw = (v, e = .55) => Math.sign(v) * Math.pow(Math.abs(v), e), ez = c.soft ? 1.15 : .55;   /* a thick body glides over the top instead of snapping to the back */
   const E = outline(c, m);
-  return makePath(t => {
+  return makePath(softRoute(t => {
     const th = TAU * K * t + ph, C = Math.cos(th), Sn = Math.sin(th), mm = m * (1.25 + .45 * Math.sin(TAU * t)) * near(c), x = -X * Math.asin(.95 * Math.cos(TAU * t)) / Math.asin(.95);
-    return V3(x, pw(C) * ((C > 0 ? E.top(x) : E.bot(x)) + mm + (c.gap || 0)) - sag * (1 - Math.abs(C)), pw(Sn) * (c.D / 2 + mm));
-  }, p => V3(0, p.y / Math.pow(c.H / 2 + m, 2) * .15, p.z / Math.pow(c.D / 2 + m, 2)).add(V3(0, 1e-4, 1e-4)));
+    return V3(x, pw(C) * ((C > 0 ? E.top(x) : E.bot(x)) + mm + (c.gap || 0)) - sag * (1 - Math.abs(C)), pw(Sn, ez) * (c.D / 2 + mm * (c.soft ? 1.15 : 1)));
+  }, c.soft), p => V3(0, p.y / Math.pow(c.H / 2 + m, 2) * .15, p.z / Math.pow(c.D / 2 + m, 2)).add(V3(0, 1e-4, 1e-4)));
 }
 
 /* ---------------------------------------------------------------- shuffle: other places, sizes and motions */
 export const AURA_MOVES = [['auto', 'Shuffled'], ['flow', 'Normal'], ['reverse', 'Reverse'], ['rock', 'Back and forth'], ['surge', 'Stop and go'], ['fast', 'Fast'], ['still', 'Hold still']];
-const WRAPS = ['chain', 'cuban', 'snake', 'thorns', 'barbed', 'tennis', 'pearls', 'cables'], KINDS = ['wrap', 'frame', 'orbit', 'sash', 'side', 'wave'];
+const WRAPS = ['chain', 'cuban', 'snake', 'thorns', 'barbed', 'tennis', 'pearls', 'cables', 'hearts', 'satin', 'boa'], KINDS = ['wrap', 'frame', 'orbit', 'sash', 'side', 'wave'];
 /* everything that differs from the standard pose, drawn from one number, so the same number always gives the same look */
 function makeVar(id, o) {
   const sd = o.seed | 0, mv = o.move && o.move !== 'auto' ? o.move : ''; if (!sd && !mv) return null;
@@ -92,7 +102,7 @@ function variedPath(c, m) {
   else if (v.path === 'side') { const n = 2 + (a * 2 | 0), cx = sg * hx * (.5 + .2 * b), xr = Math.max(m * 2 * n, hx * .34); fn = t => { const th = TAU * n * t + ph; return V3(cx + xr * Math.cos(TAU * t), pw(Math.cos(th), .5) * (Y + m * .4 * Math.sin(TAU * t)), pw(Math.sin(th), .5) * (Z + m * .5 * Math.sin(TAU * t))); }; }
   else if (v.path === 'wave') { const n = 2 + (a * 2 | 0); fn = t => { const th = TAU * t; return V3(sg * X * Math.sin(th), Y * (.55 + .5 * b) * Math.sin(n * th + (n % 2 ? 0 : Math.PI / 2 * (b > .5 ? 1 : 0))), Z * pw(Math.cos(th), .3)); }; }
   else { const K = clamp(Math.round(c.W / c.H * (.5 + 1.1 * a)), 1, 6), E = outline(c, m); fn = t => { const th = TAU * K * t + ph, C = Math.cos(th), S = Math.sin(th), mm = m * (1.25 + .45 * Math.sin(TAU * t)) * near(c), x = -sg * X * Math.asin(.95 * Math.cos(TAU * t)) / Math.asin(.95); return V3(x, pw(C, .55) * ((C > 0 ? E.top(x) : E.bot(x)) + mm + (c.gap || 0)) - c.H * .08 * b * (1 - Math.abs(C)), pw(S, .55) * (hz + mm)); }; }
-  let bx = 0, by = 0; for (let i = 0; i < 200; i++) { const p = fn(i / 200); bx = Math.max(bx, Math.abs(p.x)); by = Math.max(by, Math.abs(p.y)); } v.ext = [bx + m, by + m];
+  fn = softRoute(fn, c.soft); let bx = 0, by = 0; for (let i = 0; i < 200; i++) { const p = fn(i / 200); bx = Math.max(bx, Math.abs(p.x)); by = Math.max(by, Math.abs(p.y)); } v.ext = [bx + m, by + m];
   return makePath(fn, p => V3(p.x / (X * X) * (v.path === 'frame' || v.path === 'side' ? 1 : .15), p.y / (Y * Y) * (v.path === 'frame' ? 1 : .3), p.z / (Z * Z)).add(V3(0, 1e-4, 1e-4)));
 }
 
@@ -229,9 +239,9 @@ const eyeSkin = () => EYE || (EYE = canvasOf(128, 128, (x, w) => { x.fillStyle =
 
 /* ---------------------------------------------------------------- sculpted parts and sparks */
 /* the crown, the sword and the head of the snake come from files; auraNeeds says which ones are still missing for an object */
-const PARTS = {}, SWORDS = {knight: 'sword', y2k: 'sword2', katana: 'sword3', neon: 'sword3'}, NEED = {crown: {'': 'crown', y2k: 'crown2', neon: null}, swords: {'': 'sword', ...SWORDS}, snake: {'': 'snake'}, wings: {'': null, y2k: 'wing2'}};
+const PARTS = {}, SWORDS = {knight: 'sword', y2k: 'sword2', katana: 'sword3', neon: 'sword3'}, NEED = {crown: {'': 'crown', y2k: 'crown2', neon: null}, swords: {'': 'sword', ...SWORDS}, snake: {'': 'snake'}, wings: {'': null, y2k: 'wing2'}, ...CUTE_AURA_NEED};
 /* the types an object comes in; the first one is the standard */
-export const AURA_KINDS = {fangs: [['', 'Chrome'], ['monster', 'Monster']], wings: [['', 'Angel'], ['y2k', 'Y2K chrome'], ['bat', 'Demon']], snake: [['', 'Python'], ['coral', 'Coral snake'], ['y2k', 'Liquid chrome'], ['neon', 'Neon']], crown: [['', 'Royal gold'], ['y2k', 'Y2K chrome'], ['neon', 'Neon']], swords: [['', 'Knight'], ['y2k', 'Y2K chrome'], ['katana', 'Katana'], ['neon', 'Neon katana']]};
+export const AURA_KINDS = {fangs: [['', 'Chrome'], ['monster', 'Monster']], wings: [['', 'Angel'], ['y2k', 'Y2K chrome'], ['bat', 'Demon'], ['fairy', 'Fairy']], snake: [['', 'Python'], ['coral', 'Coral snake'], ['y2k', 'Liquid chrome'], ['neon', 'Neon']], crown: [['', 'Royal gold'], ['y2k', 'Y2K chrome'], ['neon', 'Neon']], swords: [['', 'Knight'], ['y2k', 'Y2K chrome'], ['katana', 'Katana'], ['neon', 'Neon katana']]};
 export const auraNeeds = (id, kind = '') => { const q = NEED[id], n = q && (kind in q ? q[kind] : q['']); return n && !PARTS[n] ? [n] : []; };
 export async function loadAuraPart(n) { if (!PARTS[n]) PARTS[n] = await rawParts(n); }
 /* one group of such a part with its materials; mt(surface name) gives the material */
@@ -298,7 +308,7 @@ const B = {
   snake(c, a) {
     /* it winds round the logo, slows down in front, lifts its neck off the letters, looks round and strikes. Behind the logo it pulls tight and squeezes */
     if (!PARTS.snake) return null; const kd = SNAKES[c.kind] ? c.kind : '', K = SNAKES[kd], met = c.metalId !== 'auto' || kd === 'y2k', lit = kd === 'neon' && !met;
-    const s = c.S * size(a, .75, .7), rad = .067 * s, m = rad * 1.2 + .015, P = wrapPath(c, m, clamp(Math.round(c.W / c.H * .6), 1, 4), 0, 1.9), L = clamp(7.6 / P.len, .4, .70), g = new THREE.Group(), rep = Math.max(2, Math.round(P.len * L / (rad * 5.2))), SK = snakeMaps(kd), glow = lit ? new THREE.Color(c.glow('#19e3ff')) : null;
+    const s = c.S * size(a, .75, .7), rad = .067 * s, m = rad * 1.2 + .015, P = wrapPath({...c, soft: rad * 1.5}, m, clamp(Math.round(c.W / c.H * .6), 1, 4), 0, 1.9), L = clamp(7.6 / P.len, .4, .70), g = new THREE.Group(), rep = Math.max(2, Math.round(P.len * L / (rad * 5.2))), SK = snakeMaps(kd), glow = lit ? new THREE.Color(c.glow('#19e3ff')) : null;
     const skin = (T2, r) => { let q; if (met) { q = c.metal('silver', .07).clone(); q.envMapIntensity = 1.6; if (c.metalId === 'auto') { q.iridescence = .4; q.iridescenceIOR = 1.6; } q.normalScale = new THREE.Vector2(.42, .42); } else { q = new THREE.MeshPhysicalMaterial({map: tile(T2.col, true), metalness: lit ? .5 : .12, roughness: lit ? .26 : .36, clearcoat: .65, clearcoatRoughness: .24, iridescence: .35, iridescenceIOR: 1.45, envMapIntensity: 1.25}); q.map.repeat.set(r, 1); q.normalScale = new THREE.Vector2(.85, .85); if (lit) { q.emissive = glow; q.emissiveMap = tile(T2.lit); q.emissiveMap.repeat.set(r, 1); q.emissiveIntensity = 2.6; } } q.normalMap = tile(T2.nor); q.normalMap.repeat.set(r, 1); q.name = 'Snake skin'; return q; };
     const T = new LiveTube(360, 24), N = T.rings; T.len = P.len * L; const body = new THREE.Mesh(T.geo, skin(SK.body, rep)); body.frustumCulled = false; g.add(body);
     const prof = v => { const e = Math.min(1, Math.pow(clamp(v / .46, 0, 1), .72) + .012), r = rad * e * (1 - .34 * sstep(.84, .965, v)) * (1 + .05 * Math.sin(v * 23)); return [r * .93, r * 1.05]; };
@@ -413,10 +423,12 @@ const B = {
   },
   wings(c, a) {
     /* wings that grow from behind the logo and beat: a quick stroke down that lifts the logo, a slow one up, with the outer parts following later */
-    const kd = c.kind === 'y2k' || c.kind === 'bat' ? c.kind : ''; if (kd === 'y2k' && !PARTS.wing2) return null; const v = c.v, vp = v && v.place, g = new THREE.Group(), R = .72 * c.S * size(a, .78, .28), am = v && v.motion ? clamp(v.amp, .4, 1.8) : 1, lean = vp ? (v.r() - .5) * .5 * v.w : 0, sw = vp ? .2 + .5 * v.r() * v.w : .34, y0 = c.H * (vp ? (v.r() - .45) * .5 * v.w : -.02), S2 = [-1, 1].map(sd => { const h = new THREE.Group(), y = new THREE.Group(), q = new THREE.Group(); h.scale.x = sd; h.position.set(sd * (c.W / 2 - (kd === 'y2k' ? -.02 : .03) * c.S), y0, -c.D / 2 - .05); y.add(q); h.add(y); g.add(h); return {sd, h, y, q}; });
+    const kd = c.kind === 'y2k' || c.kind === 'bat' || c.kind === 'fairy' ? c.kind : ''; if (kd === 'y2k' && !PARTS.wing2) return null; const v = c.v, vp = v && v.place, g = new THREE.Group(), R = .72 * c.S * size(a, .78, .28), am = v && v.motion ? clamp(v.amp, .4, 1.8) : 1, lean = vp ? (v.r() - .5) * .5 * v.w : 0, sw = vp ? .2 + .5 * v.r() * v.w : .34, y0 = c.H * (vp ? (v.r() - .45) * .5 * v.w : -.02), S2 = [-1, 1].map(sd => { const h = new THREE.Group(), y = new THREE.Group(), q = new THREE.Group(); h.scale.x = sd; h.position.set(sd * (c.W / 2 - (kd === 'y2k' ? -.02 : .03) * c.S), y0, -c.D / 2 - .05); y.add(q); h.add(y); g.add(h); return {sd, h, y, q}; });
     /* one beat: ph 0..1. down is fast */
     const beat = ph => { const x = fract(ph); return x < .36 ? Math.cos(Math.PI * x / .36) : -Math.cos(Math.PI * (x - .36) / .64); }; let parts;
-    if (kd === 'y2k') {
+    if (kd === 'fairy') {
+      const f = fairyWing(c, R, neon); S2.forEach(s => { s.p = f.make(); s.q.add(...s.p); }); g.userData.loose = p => f.run(p, 1); parts = (s, ph) => { const b0 = beat(ph), b1 = beat(ph - .08); s.p[0].rotation.set(0, .34 * b0 * am, .05 * b0 * am); s.p[1].rotation.set(0, .26 * b1 * am, -.05 * b1 * am); };
+    } else if (kd === 'y2k') {
       const ch = c.metal('silver', .045, 1).clone(), pk = c.glow('#ff2f96'); ch.envMapIntensity = 1.8; ch.clearcoat = 1; if (c.metalId === 'auto') { ch.iridescence = .4; ch.iridescenceIOR = 1.6; } const gm = new THREE.MeshPhysicalMaterial({color: pk, emissive: pk, emissiveIntensity: .9, roughness: .03, clearcoat: 1, vertexColors: true});
       S2.forEach(s => { s.p = ['a', 'b', 'd'].map(k => { const q = partGroup('wing2', k, n => n === 'GemA' ? gm : ch); s.q.add(q); return q; }); s.q.scale.setScalar(R * .98); });
       parts = (s, ph) => { const b0 = beat(ph), b1 = beat(ph - .06), b2 = beat(ph - .12); s.p[0].rotation.set(0, .30 * b1, .10 * b0 * am); s.p[1].rotation.set(0, .16 * b1, .13 * b1 * am); s.p[2].rotation.set(0, .05 * b2, .15 * b2 * am); s.q.rotation.z = .04 + .15 * b0 * am; };
@@ -457,7 +469,7 @@ const B = {
       const NL = 7, loose = new THREE.InstancedMesh(gB, fm, NL), r3 = rnd(29), LF = Array.from({length: NL}, (_, i) => ({x: (r3() * 2 - 1) * (c.W / 2 + R * .6), z: (r3() < .5 ? 1 : -1) * (c.D / 2 + .12 + .22 * r3()), o: r3(), s: .15 + .10 * r3(), w: r3() * TAU, n: 2 + (r3() * 2 | 0)})), E = new THREE.Euler(), QN = new THREE.Quaternion(), SV = V3(); loose.frustumCulled = false; g.add(loose);
       g.userData.loose = (p, k) => { LF.forEach((f, i) => { const u = fract(f.o + p * k), th = Math.sin(TAU * f.n * u + f.w), top = c.H / 2 + R * 1.2, y = lerp(top, -top, u), e = sstep(0, .10, u) * sstep(1, .90, u); E.set(1.25 + .35 * th, .5 * Math.cos(TAU * f.n * u + f.w), f.w + .9 * th); QN.setFromEuler(E); M.compose(P0.set(f.x + .16 * th * c.S, y + .03 * Math.abs(th), f.z), QN, SV.set(f.s * c.S, f.s * .26 * c.S, f.s * c.S).multiplyScalar(Math.max(e, 1e-4))); loose.setMatrixAt(i, M); }); loose.instanceMatrix.needsUpdate = true; };
     }
-    const rx = {'': 1.26, y2k: 1.10, bat: 1.42}[kd] * R, ry = {'': 1.50, y2k: 1.24, bat: 1.30}[kd] * R;
+    const rx = {'': 1.26, y2k: 1.10, bat: 1.42, fairy: 1.28}[kd] * R, ry = {'': 1.50, y2k: 1.24, bat: 1.30, fairy: 1.32}[kd] * R;
     return {o: g, update: (p, k, D, hit) => {
       const n = Math.max(1, Math.round((D || 10) / 2.6)) * k, ph = fract(n * p + .02), b = beat(ph), T = (D || 10) / n;
       for (const s of S2) { s.y.rotation.set(0, sw + .16 * b * am, lean + .05 * b); parts(s, ph + (vp ? s.sd * .03 : 0)); } if (g.userData.loose) g.userData.loose(p, k);
@@ -734,6 +746,7 @@ export function tuneAura(group, bright, glow, col) {
 }
 export const hasAura = id => !!B[id];
 /* c: {W, H, D, metalId, logoCol, glowCol (or ''), sideCol (or ''), mask()} */
+Object.assign(B, cuteCoils({makePath, wrapPath, LiveTube, place, size, neon, glints, starGeo, detail, outline, partGroup, PARTS, canvasOf, tile, rnd}));
 export function buildAura(id, amt, c, opt = {}) {
   const v = makeVar(id, opt); if (v) amt = clamp(amt * v.size, .05, 1.4);
   const mats = {}; c = {...c, v, S: clamp(c.H * .55 + .42, .55, 1.25), glowSet: !!c.glowCol, two: !!c.sideCol};

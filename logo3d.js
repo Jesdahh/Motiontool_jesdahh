@@ -1849,9 +1849,9 @@ function computeFrame() {
   const d = THREE.MathUtils.degToRad, m = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), b = new THREE.Box3(), v = new THREE.Vector3(), sc = new THREE.Vector3();
   for (const u of SEGS.concat(MSEGS)) {
     const it = itemOf(u); if (!it || it.hide || (u.model && it.follow === false)) continue;
-    if (u.model) { b.copy(u.box0); const c = u.lib && u.lib.reach && u.lib.reach(libEnv(it, 0, u.k * (it.s ?? 1) * (it.sx ?? 1), u)); if (c) b.union(c.applyMatrix4(u.inner.children[0].matrix)); } else { if (u.box.isEmpty()) continue; b.copy(u.box).translate(v.set(-u.c.x, -u.c.y, 0)); }
-    const k = it.s ?? 1;
+    const k = it.s ?? 1, own = u.model && LIB[u.rec.lib] && LIB[u.rec.lib].exact;
     m.compose(v.set(u.c.x + (it.x || 0), u.c.y + (it.y || 0), it.z || 0).multiplyScalar(far(u, it)), q.setFromEuler(e.set(d(it.rx || 0), d(it.ry || 0), d(it.rz || 0))), sc.set(k * (it.sx ?? 1), k * (it.sy ?? 1), k * (it.sz ?? 1)));
+    if (u.model) { if (own) { m.decompose(u.base.position, u.base.quaternion, u.base.scale); b.makeEmpty(); } else b.copy(u.box0); const c = u.lib && u.lib.reach && u.lib.reach(libEnv(it, 0, u.k * (it.s ?? 1) * (it.sx ?? 1), u)); if (c) b.union(c.applyMatrix4(u.inner.children[0].matrix)); } else { if (u.box.isEmpty()) continue; b.copy(u.box).translate(v.set(-u.c.x, -u.c.y, 0)); }
     FRAME.union(b.applyMatrix4(m)); if (u.model && it.center) up = Math.max(up, u.rec.lib === 'hand' ? 1.18 : 1);
   }
   if (FRAME.isEmpty()) FRAME.set(new THREE.Vector3(-LOGO_DIM.w / 2, -LOGO_DIM.h / 2, -LOGO_DIM.d / 2), new THREE.Vector3(LOGO_DIM.w / 2, LOGO_DIM.h / 2, LOGO_DIM.d / 2));
@@ -2666,7 +2666,7 @@ function buildCoils() {
     nth++; const it = coilSet(id), fit = it.fit, dist = it.dist ?? 1, gap = dist > 1 ? (dist - 1) * .5 : AURA_INFO.wraps.includes(id) ? 0 : (dist - 1) * .25, slots = [], ext = {x: 0, y: 0}, inner = new THREE.Group(), move = new THREE.Group(), base = new THREE.Group();
     for (let j = 0; j < N; j++) try {
       const seed = V.seed[id] | 0, glowCol = it.own ? it.col : S.fx.auraOwn ? S.fx.auraGlow : '';
-      const A = buildAura(id, c[id], {kind: it.kind, W: W * fit + gap * 2, H: H * fit + gap * 2, D: Math.max(.05, Dp * fit + gap * 2), dist, gap: Math.max(0, gap), metalId: it.metal || S.fx.auraMetal, logoCol: metalCol(), logoMat: S.mat, glowCol, sideCol: S.obj.two ? S.obj.side : '', mask: logoMask, beats: beats()}, {seed: j ? (seed * 31 + j * 7919) | 0 : seed, move: V.move[id], wild: V.wild, place: V.place, scale: V.scale, motion: V.motion});
+      const A = buildAura(id, c[id], {kind: it.kind, W: W * fit + gap * 2, H: H * fit + gap * 2, D: Math.max(.05, Dp * fit + gap * 2), dist, gap: Math.max(0, gap), metalId: it.metal || S.fx.auraMetal, logoCol: metalCol(), logoMat: S.mat, glowCol, sideCol: S.obj.two ? S.obj.side : '', mask: logoMask, beats: beats(), text: it.word || (S.text.on ? S.text.value : LOGO.name || '')}, {seed: j ? (seed * 31 + j * 7919) | 0 : seed, move: V.move[id], wild: V.wild, place: V.place, scale: V.scale, motion: V.motion});
       if (!A) continue; const k = j ? id + ' ' + (j + 1) : id; A.id = id; A.slot = j; A.of = N; A.lag = nth * .137; inner.add(A.group); COIL[k] = A.group; AURA[k] = A; slots.push(A); ext.x = Math.max(ext.x, A.ext[0]); ext.y = Math.max(ext.y, A.ext[1]);
     } catch (e) { console.error(e); }
     if (!slots.length) continue;
@@ -3208,7 +3208,7 @@ function coilCard() {
   const h = H.sub('Tap one to change it') + `<div class="l3pics" id="l3Coil">${on.map(([id, l]) => `<button type="button" data-coil="${id}" class="${CSEL === id ? 'on' : ''}">${picOf('ob', AURA_KINDS[id] && coilSet(id).kind ? `kind:${id}:${coilSet(id).kind}` : 'coil:' + id)}<span>${esc(T(l))}</span></button>`).join('')}</div>`;
   if (!CSEL || !(S.fx.coils[CSEL] > 0)) return h + H.note('You can also tap an object on the stage. Then drag it, turn it or make it as small as you like.');
   const id = CSEL, it = coilSet(id), k = 'fx.auraPos.' + id, wrap = AURA_INFO.wraps.includes(id);
-  return h + H.note(T(AURA_INFO.text[id] || '')) + (AURA_KINDS[id] ? H.sub('Type') + H.pics(k + '.kind', AURA_KINDS[id].map(a => a), 'ob', 'kind:' + id + ':') : '') + placeUI(k) + H.sub('Shape') + H.sl('fx.coils.' + id, wrap ? 'Thickness' : 'Weight', .05, 1, .01, 'pct') + H.sl(k + '.dist', 'Distance from the logo', 0, 2, .01, 'pct', 1) + H.sl(k + '.fit', wrap ? 'Loose or tight' : 'Space round the logo', .5, 2, .01, 'pct') +
+  return h + H.note(T(AURA_INFO.text[id] || '')) + (AURA_KINDS[id] ? H.sub('Type') + H.pics(k + '.kind', AURA_KINDS[id].map(a => a), 'ob', 'kind:' + id + ':') : '') + (id === 'kandi' ? `<label class="l3txt"><span>${esc(T('Word on the beads'))}</span><input type="text" maxlength="14" data-set="${k}.word" value="${esc(it.word || '')}" placeholder="${esc((S.text.on ? S.text.value : LOGO.name || 'LOVE').slice(0, 14))}"></label>` : '') + placeUI(k) + H.sub('Shape') + H.sl('fx.coils.' + id, wrap ? 'Thickness' : 'Weight', .05, 1, .01, 'pct') + H.sl(k + '.dist', 'Distance from the logo', 0, 2, .01, 'pct', 1) + H.sl(k + '.fit', wrap ? 'Loose or tight' : 'Space round the logo', .5, 2, .01, 'pct') +
     H.sub('Its own look') + H.pics(k + '.metal', [['', 'Same for all'], ...AURA_METALS], 'ob', 'metal:') + H.sl(k + '.bright', 'Brightness', .2, 2.5, .05, 'pct') + H.sl(k + '.glow', 'Glow', 0, 1.5, .01, 'pct') + H.tg(k + '.own', 'Its own glow colour') + (it.own ? `<div class="l3row">${H.col(k + '.col')}</div>` : '') +
     H.sub('Its own motion') + H.chips(k + '.enter', COIL_ENTERS) + H.sl(k + '.react', 'The logo reacts to it', 0, 2, .01, 'pct') + H.sl(k + '.beat', 'Jump on the beat', 0, 1, .01, 'pct') + H.sl(k + '.float', 'Float', 0, 1.5, .01, 'pct') + H.sl(k + '.turn', 'Turn round the logo', -3, 3, 1, 'x') + H.tg(k + '.follow', 'Moves with the logo') +
     `<div class="l3row"><button type="button" class="l3btn sm ghost" data-act="coilReset">${esc(T('Standard settings'))}</button></div>`;

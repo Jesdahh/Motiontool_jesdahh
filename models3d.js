@@ -2,6 +2,7 @@
    The shapes are small .glb files next to this one, downloaded only when a model is chosen. The surfaces
    (scratches, brushed steel, skin, ice) are worked out in the shader, so no picture files are needed. */
 import * as THREE from 'three';
+import { CUTE_LIB, CUTE_GROUP, CUTE_DETAIL, CUTE_SETUP, CUTE_ACT, CUTE_KINDS, cuteSurf } from './cute.js';
 import { fireBook } from './aura.js';   /* used only while drawing, so the two files may load each other */
 
 const TAU = Math.PI * 2, clamp = (v, a, b) => Math.min(b, Math.max(a, v)), lerp = (a, b, t) => a + (b - a) * t, fract = x => x - Math.floor(x), sstep = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
@@ -58,9 +59,13 @@ vec3 g=sum*.42;g=g*g*.9+g*.55;float hot=dh(cell+11.)*.5+.5;totalEmissiveRadiance
   /* small stones set side by side, each one tilted its own way */
   pave: {H: 'PV(d).x*.016', R: 'RG=mix(.04,.3,PV(d).z);', C: 'vec3 v=PV(d);CO=mix(vec3(.95,.97,1.)*(.55+.9*v.y),CO*.55,v.z);',
     fn: 'vec3 PV(vec3 d){vec3 q=d*30.;q.xy+=.5*step(1.,mod(floor(q.zz),2.));vec3 i=floor(q),f=fract(q)-.5;float e=dh(i),g=dh(i+7.),l=length(f);return vec3(dot(f,normalize(vec3(e-.5,g-.5,dh(i+3.)-.5)))*2.*(1.-smoothstep(.4,.55,l)),e,smoothstep(.40,.52,l));}'},
+  /* fine glitter: each grain has its own tilt and colour */
+  glitter: {L: '.006,.04', H: 'GG(d).x*.010', R: 'RG=.10;', C: 'vec2 g=GG(d);CO*=.70+.75*g.y;', E: '{vec3 V0=normalize(vViewPosition);vec2 g=GG(vDet);float t=fract(g.y*7.+dot(normalize(normal),normalize(V0+vec3(.2,.6,.4)))*3.);totalEmissiveRadiance+=mix(diffuseColor.rgb,vec3(1.),.6)*smoothstep(.93,1.,t)*1.6+diffuseColor.rgb*.16;}',
+    fn: 'vec2 GG(vec3 d){vec3 q=d*62.;vec3 i=floor(q),f=fract(q)-.5;float e=dh(i),g=dh(i+7.);return vec2(dot(f,normalize(vec3(e-.5,g-.5,dh(i+3.)-.5)))*2.,e);}'},
   sparkle: {H: 'GH(d).x*.012', R: 'RG=.05;', C: 'CO*=.75+.6*GH(d).y;',
     fn: 'vec2 GH(vec3 d){vec3 q=d*34.;vec3 i=floor(q),f=fract(q)-.5;float e=dh(i),g=dh(i+7.);return vec2(dot(f,normalize(vec3(e-.5,g-.5,dh(i+3.)-.5)))*2.,e);}'},
 };
+Object.assign(DETAIL, CUTE_DETAIL);
 export function detail(m, kind, scale = 1) {
   const D = DETAIL[kind] || {};
   m.onBeforeCompile = s => {
@@ -133,6 +138,7 @@ const SURF = {
   Metal: c => P({color: c.c1, metalness: 1, roughness: .055, envMapIntensity: 1.35}, 'chrome'),
   Glow: c => new THREE.MeshStandardMaterial({color: '#000000', emissive: c.c2, emissiveIntensity: 3.2}),
 };
+Object.assign(SURF, cuteSurf(P));
 export const surface = (name, c = {c1: '#c4123a', c2: '#2b7bff'}) => (SURF[name] || SURF.Chrome)(c);
 
 /* ---------------------------------------------------------------- the models */
@@ -172,6 +178,7 @@ export const LIB = {
   phone: {n: 'Flip Phone', d: 'A Y2K flip phone. Your logo plays on its screen.', c1: '#ff5fb4', c2: '#66e0ff', o: ['spin', 'glow'], hits: 1, sp: 'Swing', spot: L => { const s = clamp(L.h * 2.7, 1.2, 2.1); return {x: L.w / 2 + s * .28, y: .05, z: .05, s, ry: -18}; }},
   boombox: {n: 'Boombox', d: 'A chrome tape player. The speakers punch and the display follows the beat.', c1: '#dfe3ec', c2: '#ff2f6d', o: ['spin', 'glow'], hits: 1, sp: 'Punch', spot: L => { const s = clamp(L.w * 1.15, 1.5, 2.8); return {y: L.h / 2 + s * .19, z: -s * .16 - L.d / 2, s}; }},
 };
+Object.assign(LIB, CUTE_LIB);
 for (const k in LIB) { const m = LIB[k]; m.opts = [...(m.opts || []), ['gel', 'Coloured light', () => GEL_OPTS]]; }
 /* ready hands: pose, skin, light, jewellery and motion that go together */
 const HS = (n, o) => [n, {pose: '', kind: '', set: 'none', wrist: 'none', extra: 'none', nails: 'none', move: 'flip', tat: true, tilt: 10, rz: -10, gel: '', c1: '#eec4ad', c2: '#ffb070', ...o}];
@@ -186,7 +193,7 @@ export const HAND_STYLES = {
   attitude: HS('Attitude', {pose: 'mid', set: 'horn', wrist: 'watch', extra: 'cash', gel: 'purple', c2: '#c05bff'}),
   call: HS('Call Me', {pose: 'shaka', set: 'bold', wrist: 'watch', extra: 'phones', gel: 'sunset', c2: '#ff8a3a'}),
 };
-export const LIB_GROUPS = [['DJ and music', ['headphones', 'turntable', 'speaker', 'mic', 'disco', 'helmet', 'boombox']], ['Y2K chrome', ['star', 'butterfly', 'dragon', 'liquid', 'heart', 'cross', 'cherry', 'phone', 'pet', 'cd', 'tribal']], ['Street', ['wheel', 'lips', 'hand', 'pendant', 'skull']], ['Sci-fi and season', ['portal', 'mech', 'santa']]];
+export const LIB_GROUPS = [CUTE_GROUP, ['DJ and music', ['headphones', 'turntable', 'speaker', 'mic', 'disco', 'helmet', 'boombox']], ['Y2K chrome', ['star', 'butterfly', 'dragon', 'liquid', 'heart', 'cross', 'cherry', 'phone', 'pet', 'cd', 'tribal']], ['Street', ['wheel', 'lips', 'hand', 'pendant', 'skull']], ['Sci-fi and season', ['portal', 'mech', 'santa']]];
 
 /* ---------------------------------------------------------------- loading */
 const CACHE = new Map();
@@ -230,6 +237,7 @@ function skinOf(o, bones) {
 export const GELS = {purple: ['#8a2bff', '#ff4fd0'], duo: ['#ff1f14', '#1f4dff'], ice: ['#35d6ff', '#2f49ff'], gold: ['#ffa412', '#ff6a08'], red: ['#ff1408', '#ff3a1c'], acid: ['#43ff2a', '#16d6a0'], sunset: ['#ff7a1a', '#c02bff'], rose: ['#27c7c9', '#ff6fd2'], violet: ['#5a2bff', '#b04bff'], coral: ['#ff5a48', '#ff8f7a']};
 const GEL_OPTS = [['', 'Off'], ['purple', 'Purple'], ['duo', 'Red and blue'], ['ice', 'Ice blue'], ['gold', 'Gold'], ['red', 'Red'], ['acid', 'Acid green'], ['sunset', 'Sunset'], ['rose', 'Pink and teal'], ['violet', 'Violet'], ['coral', 'Coral']];
 const KINDS = {hand: {steel: {Skin: 'Satin', Nail: 'DarkChrome'}, gloss: {Skin: 'Gloss'}, chrome: {Skin: 'Chrome', Nail: 'DarkChrome'}, black: {Skin: 'BlackChrome'}, marble: {Skin: 'Marble', Nail: 'Gold'}, gold: {Skin: 'GoldSkin'}}, skull: {bone: {Metal: 'Bone', Gold: 'Tooth'}, gold: {Metal: 'GoldSkin', Tooth: 'Chrome', Gold: 'Chrome'}, black: {Metal: 'BlackChrome', Tooth: 'Chrome'}, marble: {Metal: 'Marble'}}};
+Object.assign(KINDS, CUTE_KINDS);
 /* a ready model: {root, nodes, mats, set(settings, info), update(p, e), dispose()} */
 export async function loadLib(id) {
   const src = (await rawModel(id)).scene, root = new THREE.Group(), nodes = {}, mats = {}, bones = {}; src.updateMatrixWorld(true); const own = [];
@@ -244,7 +252,7 @@ export async function loadLib(id) {
   if (SETUP[id]) await SETUP[id](lib);
   if (!nodes.body) nodes.body = nodes.root || root;
   lib.set = (it, info) => {
-    const c = {c1: it.c1 || LIB[id].c1, c2: it.c2 || LIB[id].c2, ...it, ...info}, key = JSON.stringify([c.c1, c.c2, c.kind, c.tat, c.text, c.wrist === 'silver', info && info.key]); lib.kids.forEach(q => q.set({kind: it.skin || '', c1: it.hc || '', c2: c.c2, tat: 0}, info)); if (lib.key === key) return; lib.key = key; lib.c2 = c.c2; lib.logo = c.logo; lib.c1b = new THREE.Color(c.c2).offsetHSL(.12, 0, .12).getStyle();
+    const c = {c1: it.c1 || LIB[id].c1, c2: it.c2 || LIB[id].c2, ...it, ...info}, key = JSON.stringify([c.c1, c.c2, c.kind, c.tat, c.text, c.wrist === 'silver', info && info.key, c.hair, c.tone, c.mood, c.lens]); lib.kids.forEach(q => q.set({kind: it.skin || '', c1: it.hc || '', c2: c.c2, tat: 0}, info)); if (lib.key === key) return; lib.key = key; lib.c2 = c.c2; lib.logo = c.logo; lib.c1b = new THREE.Color(c.c2).offsetHSL(.12, 0, .12).getStyle();
     for (const k in mats) { const q = mats[k]; for (const t of ['map', 'emissiveMap', 'alphaMap']) if (q[t] && q[t].userData.own) q[t].dispose(); q.dispose(); delete mats[k]; }
     const swap = (KINDS[id] || {})[c.kind] || {}; root.traverse(o => { if (!o.isMesh || !o.userData.surf || (o.userData.kid && !lib.kid)) return; let s = swap[o.userData.surf] || o.userData.surf; if (c.wrist === 'silver' && o.parent === nodes.watch && /^Gold/.test(s)) s = 'Chrome'; if (!mats[s]) { mats[s] = (SPECIAL[s] || SURF[s] || SURF.Chrome)(c, lib); if (id === 'hand' && /^(Gold|Gold2|Chrome|Diamond)$/.test(s)) { mats[s].envMapIntensity = 2.3; mats[s].roughness = Math.max(.12, mats[s].roughness); mats[s].emissive.copy(mats[s].color).multiplyScalar(.10); } mats[s].name = LIB[id].n + ' ' + s; } o.material = o.userData.orig = mats[s]; });
   };
@@ -476,6 +484,7 @@ const SETUP = {
 };
 /* ---------------------------------------------------------------- how they move by themselves */
 /* e: {D seconds, cyc(n) whole turns per loop, beat(p) 0..1 kick on every beat, it settings} */
+Object.assign(SETUP, CUTE_SETUP);
 const ACT = {
   none() {},
   wheel(m, p, e) { m.nodes.spin.rotation.z = -TAU * e.cyc(1.5 * e.it.speed2) * p; glow(m, e, 3.2); const wr = TAU * p; e.hit.push(0, .006 * Math.sin(wr * e.cyc(9)), 0); e.hit.turn(0, 0, .006 * Math.sin(wr * e.cyc(7) + 1)); },
@@ -612,6 +621,7 @@ const ACT = {
   disco(m, p, e) { m.nodes.ball.rotation.y = TAU * e.cyc(1 * e.it.speed2) * p; for (let i = 0; i < 4; i++) { const a = TAU * (e.cyc(1 * e.it.speed2) * p + i / 4); e.hit.light(W1.set(1.5 * Math.sin(a), -.95 + .25 * Math.cos(2 * a + i), .75), i % 2 ? W_RED.set(e.it.c2 || '#ff4fd8').clone() : WHITE, .20, 1.5 * Math.max(0, .25 + Math.cos(a) * .0 + .75 * (i % 2 ? 1 : .7)) * e.it.glow); } },
 };
 /* the logo in its own colours on a small colour display, with a clock line and a moving glow behind it */
+Object.assign(ACT, CUTE_ACT);
 function screenLogo(m, p, e, W, H, k) {
   const sc = m.special.scr || (m.special.scr = {c: canvasOf(W * 5, H * 5, () => { }), n: -1}), M = m.mats.Screen, tk = Math.floor(p * e.D * 15 + 1e-4); if (!M) return; M.emissiveIntensity = k * e.it.glow * .62;
   if (sc.n !== tk || sc.key !== m.key) { sc.n = tk; sc.key = m.key; const x = sc.c.getContext('2d'), w = W * 5, h = H * 5, a = TAU * p, g = x.createLinearGradient(0, 0, w, h); x.globalAlpha = 1; const h2 = new THREE.Color(m.c2); g.addColorStop(0, '#05060d'); g.addColorStop(.5, h2.clone().multiplyScalar(.35).getStyle()); g.addColorStop(1, '#0a0512'); x.fillStyle = g; x.fillRect(0, 0, w, h);
