@@ -1848,7 +1848,7 @@ function computeFrame() {
   FRAME.makeEmpty(); let up = 0;
   const d = THREE.MathUtils.degToRad, m = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), b = new THREE.Box3(), v = new THREE.Vector3(), sc = new THREE.Vector3();
   for (const u of SEGS.concat(MSEGS)) {
-    const it = itemOf(u); if (!it || it.hide || (u.model && it.follow === false)) continue;
+    const it = itemOf(u); if (!it || it.hide || (u.model && it.follow === false && !(LIB[u.rec.lib] && LIB[u.rec.lib].free))) continue;
     const k = it.s ?? 1, own = u.model && LIB[u.rec.lib] && LIB[u.rec.lib].exact;
     m.compose(v.set(u.c.x + (it.x || 0), u.c.y + (it.y || 0), it.z || 0).multiplyScalar(far(u, it)), q.setFromEuler(e.set(d(it.rx || 0), d(it.ry || 0), d(it.rz || 0))), sc.set(k * (it.sx ?? 1), k * (it.sy ?? 1), k * (it.sz ?? 1)));
     if (u.model) { if (own) { m.decompose(u.base.position, u.base.quaternion, u.base.scale); b.makeEmpty(); } else b.copy(u.box0); const c = u.lib && u.lib.reach && u.lib.reach(libEnv(it, 0, u.k * (it.s ?? 1) * (it.sx ?? 1), u)); if (c) b.union(c.applyMatrix4(u.inner.children[0].matrix)); } else { if (u.box.isEmpty()) continue; b.copy(u.box).translate(v.set(-u.c.x, -u.c.y, 0)); }
@@ -3003,7 +3003,7 @@ function hitsOf(g) {
   return o;
 }
 function applyHits() {
-  const g = LOGO_GROUP, q = clamp(HIT.q, -.35, .35); if (!OVR.freeze) { g.position.add(HIT.p); g.rotation.x += HIT.r.x; g.rotation.y += HIT.r.y; g.rotation.z += HIT.r.z; g.scale.x *= 1 + q * .55; g.scale.z *= 1 + q * .4; g.scale.y *= 1 - q; }
+  const g = LOGO_GROUP, q = clamp(HIT.q, -.35, .35); { g.position.add(HIT.p); g.rotation.x += HIT.r.x; g.rotation.y += HIT.r.y; g.rotation.z += HIT.r.z; g.scale.x *= 1 + q * .55; g.scale.z *= 1 + q * .4; g.scale.y *= 1 - q; }
   PIVOT.updateMatrixWorld(true); FREE.updateMatrixWorld(true); GLOWS.length = HEATS.length = SHOCKS.length = 0;
   for (const l of HIT.l) GLOWS.push({p: l.g.localToWorld(l.p), c: l.c, r: l.r, k: l.k}); if (OVR.freeze) return;
   for (const h of HIT.h) HEATS.push({p: h.g.localToWorld(h.p), r: h.r, k: h.k}); for (const w of HIT.w) { const m = w.g.localToWorld(w.p.clone().add(w.d)); w.g.localToWorld(w.p); SHOCKS.push({p: w.p, d: m.sub(w.p), t: w.t, r: w.r}); }
@@ -4087,6 +4087,7 @@ function blenderClone() {
   const cl = (o, name) => {
     if (!ok(o)) return null;
     let c;
+    if (o.name === 'fur') return null;   /* fur is a web shader: in Blender it is the bare skin, ready for real hair */
     if (o.isInstancedMesh) { const g = bakeInstances(o); if (!g) return null; c = new THREE.Mesh(g, matName(o.material)); }
     else if (o.isMesh && isWall(o.material)) c = new THREE.Mesh(o.geometry, wallMat(o.material));
     else if (o.isSkinnedMesh) { const g = bakeSkinned(o); temp.push(g); c = new THREE.Mesh(g, Array.isArray(o.material) ? o.material.map(matName) : matName(o.material)); }
