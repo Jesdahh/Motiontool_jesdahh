@@ -186,3 +186,7 @@ The Export tab says which path your browser will use. If none is available, the 
 - A Khmer interface and Khmer text editing.
 - GIF export and reusable templates.
 - A WebGL renderer for very large canvases and faster previews on low-end phones (the heavier styles can preview below 30 fps on older phones; the export is unaffected).
+
+## Phones and tablets
+
+Logo 3D switches to phone mode by itself on iPhone, iPad and Android: exports keep their full size but use much less graphics memory, and the screen stays on. If the phone still closes the page, the work is saved and safe mode starts at the next visit (turn it off in Export > Render quality). For 4K, long PNG sequences and many 3D models, use a computer.

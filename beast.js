@@ -28,7 +28,7 @@ export const BEAST_DETAIL = {
 };
 /* fur strands: the skin drawn many times */
 function shell(m, den) { m.alphaToCoverage = true; const F = m.userData.fur = {uNum: {value: SHELLS}, uDen: {value: den}}, old = m.onBeforeCompile; m.onBeforeCompile = function (q, g) { old.call(this, q, g); Object.assign(q.uniforms, F); }; return m; }
-const SHELLS = 22, PELTS = {'': '#2b2c30', white: '#d8dbe2', grey: '#6b7079', red: '#6a120c', gold: '#9a651f'};
+const SHELLS = /iPhone|iPad|iPod|Android|Mobi/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1) ? 14 : 22, PELTS = {'': '#2b2c30', white: '#d8dbe2', grey: '#6b7079', red: '#6a120c', gold: '#9a651f'};
 export const beastSurf = mk => ({
   Pelt: c => mk({color: C0.set(PELTS[c.kind] || PELTS['']).multiplyScalar(.10).getStyle(), metalness: 0, roughness: .85, envMapIntensity: .5}, 'skinDark'),
   PeltS: c => shell(mk({color: PELTS[c.kind] || PELTS[''], metalness: 0, roughness: 1, envMapIntensity: .55}, 'pelt'), 185),

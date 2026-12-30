@@ -39,6 +39,9 @@ const T = s => (window.L3D_STRINGS && window.L3D_STRINGS[s]) || s;
 const esc = s => String(s).replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
 const deep = o => o === undefined ? undefined : JSON.parse(JSON.stringify(o));
 const sleep = ms => new Promise(r => setTimeout(r, ms));
+/* Phones and tablets: iOS closes a page that takes too much memory or keeps the graphics chip busy too long, and the page starts again.
+   LITE 0: computer, nothing changes. LITE 1: phone, the same picture with small buffers. LITE 2: phone safe mode, switched on by itself after such a restart. */
+const PHONE = /iPhone|iPad|iPod|Android|Mobi/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 function rng(seed) { let a = seed >>> 0; return () => { a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
 function merge(dst, src) {
   for (const k in src) {
@@ -51,6 +54,10 @@ function merge(dst, src) {
 const getP = (o, p) => p.split('.').reduce((a, k) => a == null ? a : a[k], o);
 function setP(o, p, v) { const ks = p.split('.'); let a = o; for (let i = 0; i < ks.length - 1; i++) a = a[ks[i]] ?? (a[ks[i]] = {}); a[ks[ks.length - 1]] = v; }
 const lsGet = k => { try { return localStorage.getItem(k); } catch (e) { return null; } };
+let LITE = PHONE ? 1 : 0, GUARD = '';
+/* a note left while something heavy runs. Still there at the next visit: the page was closed by the phone in the middle of it */
+const guard = what => { if (!PHONE) return; GUARD = what || ''; try { if (GUARD && !document.hidden) localStorage.setItem('l3d.busy', GUARD); else localStorage.removeItem('l3d.busy'); } catch (e) { } };
+if (PHONE) { addEventListener('pagehide', () => { try { localStorage.removeItem('l3d.busy'); } catch (e) { } }); document.addEventListener('visibilitychange', () => guard(GUARD)); }
 const lsSet = (k, v) => { try { localStorage.setItem(k, v); return true; } catch (e) { return false; } };
 function canvas(w, h) { const c = document.createElement('canvas'); c.width = Math.max(1, w | 0); c.height = Math.max(1, h | 0); return c; }
 function download(blob, name) { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 4000); }
@@ -1811,12 +1818,12 @@ function holdUI() {
 }
 /* a model from the built-in library */
 async function addLibModel(lid, style = '', tab = 'models') {
-  if (!LIB[lid]) return; busy(T('Loading 3D model…'));
+  if (!LIB[lid]) return; busy(T('Loading 3D model…')); guard('model');
   try {
     const id = 'm' + Date.now().toString(36) + Math.floor(Math.random() * 1296).toString(36), rec = {id, name: LIB[lid].n, files: [], lib: lid}, u = await buildModel(rec);
-    snap(); S.models[id] = {...modelDefaults(u), ...(lid === 'hand' ? handStyle(style || LIB.hand.def.style) : {})}; MSEGS.push(u); MODEL_RECS.push(rec); saveModelRecs(); LOGO_MESH.add(u.base); applyModelMaterial(u);
+    snap(); S.models[id] = {...modelDefaults(u), ...(lid === 'hand' ? handStyle(style || LIB.hand.def.style) : {})}; MSEGS.push(u); MODEL_RECS.push(rec); saveModelRecs(); LOGO_MESH.add(u.base); applyModelMaterial(u); if (PHONE) setTimeout(() => { if (GUARD === 'model') guard(''); }, 6000);
     if (tab === 'models') { MSEL = id; SEG.sel = -1; TAB = 'models'; } else HSEL = id; placeFloor(); renderPane(); snapLater(); saveLater(); DIRTY = true; if (tab === 'models') toast(T('Model added. Drag the handles to place it.'), 3500); busy(''); return id;
-  } catch (e) { console.error(e); toast(T('Could not load this model. Check that all the m-….glb files are next to index.html.'), 6500); }
+  } catch (e) { console.error(e); toast(T('Could not load this model. Check that all the m-….glb files are next to index.html.'), 6500); guard(''); }
   busy('');
 }
 function removeModel(id) {
@@ -1830,7 +1837,9 @@ function syncModels() {
   if (MSEL && !S.models[MSEL]) MSEL = '';
   placeFloor();
 }
-async function restoreModels() {
+let MODELS_IN = false;
+async function restoreModels() { MODELS_IN = true; try { await restoreModels0(); } finally { MODELS_IN = false; } }
+async function restoreModels0() {
   const recs = (await IDB.get('models')) || [];
   for (const rec of recs) {
     if (!S.models[rec.id]) continue;
@@ -2159,7 +2168,7 @@ void main(){
 
 function initRenderer(cv) {
   try {
-    R = new THREE.WebGLRenderer({canvas: cv, antialias: false, alpha: true, premultipliedAlpha: false, powerPreference: 'high-performance'});
+    R = new THREE.WebGLRenderer({canvas: cv, antialias: false, alpha: true, premultipliedAlpha: false, powerPreference: PHONE ? 'default' : 'high-performance'});
   } catch (e) { return false; }
   R.setPixelRatio(1);
   R.toneMapping = THREE.NeutralToneMapping;
@@ -2187,8 +2196,9 @@ function initRenderer(cv) {
   SHADOW.rotation.x = -Math.PI / 2; SHADOW.renderOrder = 1; SCENE.add(SHADOW);
   PMREM = new THREE.PMREMGenerator(R);
   /* post-processing: multisampled HDR buffers */
-  const rt = new THREE.WebGLRenderTarget(2, 2, {type: THREE.HalfFloatType, samples: R.capabilities.isWebGL2 ? 4 : 0});
+  const rt = new THREE.WebGLRenderTarget(2, 2, {type: THREE.HalfFloatType, samples: R.capabilities.isWebGL2 && LITE < 2 ? 4 : 0});
   COMPOSER = new EffectComposer(R, rt); COMPOSER.renderToScreen = false; COMPOSER.setPixelRatio(1);
+  if (LITE) { COMPOSER.renderTarget1.samples = 0; COMPOSER.renderTarget1.depthBuffer = false; }   /* only the picture itself needs smooth edges, not the filters after it */
   RPASS = new RenderPass(SCENE, CAM);
   TAP = new TapPass(); TAP.enabled = false;
   BOKEH = new BokehPass(SCENE, CAM, {focus: 5, aperture: .002, maxblur: .008}); BOKEH.enabled = false;
@@ -2198,7 +2208,7 @@ function initRenderer(cv) {
   BLOOM.materialHighPassFilter.fragmentShader = `uniform sampler2D tDiffuse;uniform float luminosityThreshold;varying vec2 vUv;
 void main(){vec3 c=max(texture2D(tDiffuse,vUv).rgb,0.);float v=max(c.r,max(c.g,c.b)),k=max(0.,v-luminosityThreshold);k=k/(1.+k*.62);gl_FragColor=vec4(c/max(v,1e-4)*k,1.);}`;
   /* "Keep the letters clear": the glow stays round the logo, and less of it lies on top of the logo itself */
-  SAFE = {rt: new THREE.WebGLRenderTarget(2, 2, {type: THREE.UnsignedByteType, samples: 4}), m: new THREE.MeshBasicMaterial({color: '#ffffff', side: THREE.DoubleSide}), u: {tMask: {value: null}, uSafe: {value: 0}}};
+  SAFE = {rt: new THREE.WebGLRenderTarget(2, 2, {type: THREE.UnsignedByteType, samples: LITE ? 0 : 4}), m: new THREE.MeshBasicMaterial({color: '#ffffff', side: THREE.DoubleSide}), u: {tMask: {value: null}, uSafe: {value: 0}}};
   const bm = BLOOM.blendMaterial; bm.uniforms.tMask = SAFE.u.tMask; bm.uniforms.uSafe = SAFE.u.uSafe;
   bm.fragmentShader = 'uniform float opacity,uSafe;uniform sampler2D tDiffuse,tMask;varying vec2 vUv;void main(){vec4 t=texture2D(tDiffuse,vUv);float k=1.;if(uSafe>0.)k=1.-uSafe*.92*texture2D(tMask,vUv).r;gl_FragColor=opacity*k*t;}'; bm.needsUpdate = true;
   const br = BLOOM.render.bind(BLOOM); BLOOM.render = (r, ...a) => { SAFE.u.uSafe.value = S.fx.bloomSafe * (RV ? clamp(RV.x * 3 - 2, 0, 1) : 1); if (SAFE.u.uSafe.value > .004) glowMask(r); br(r, ...a); };
@@ -2225,6 +2235,7 @@ function setRenderSize(w, h, ss = 1) {
   SIZE.w = w; SIZE.h = h; SIZE.ss = ss;
   R.setSize(w, h, false);
   const iw = Math.round(w * ss), ih = Math.round(h * ss);
+  if (LITE) { const n = LITE > 1 || iw * ih > 2.4e6 ? 0 : 4, t = COMPOSER.renderTarget2; if (t.samples !== n) { t.samples = n; t.dispose(); } }
   COMPOSER.setSize(iw, ih);
   ACC.forEach(t => t.setSize(iw, ih));
   BLOOM.resolution.set(iw, ih);
@@ -3015,22 +3026,39 @@ function shadePass(seed) {
   const F = FRAME.isEmpty() ? null : FRAME, ext = Math.hypot(Math.max(LOGO_DIM.w / 2, AURA_EXT.x, F ? Math.max(-F.min.x, F.max.x) : 0), Math.max(LOGO_DIM.h / 2, AURA_EXT.y, F ? Math.max(-F.min.y, F.max.y) : 0)) * 1.02 + .35;
   SH.uShK.value.y = .75; SH.uShK.value.z = f.glow; setGlows(GLOWS); setHeat(HEATS); setShocks(SHOCKS);
   const front = COILS.children.length + FREE.children.length + FLY_GROUP.children.length > 0; LOGO_MATS.clear(); LOGO_GROUP.traverse(o => { for (const m of o.material ? [].concat(o.material) : []) if (m.isMeshStandardMaterial) LOGO_MATS.add(m); });
-  mirrorScene(R, SCENE, CAM, {amt: front && q > 1 && !OVR.freeze ? f.mirror * all : 0, mats: LOGO_MATS, keep: [PIVOT, FREE, FLY_GROUP], hide: [LOGO_GROUP, ...(RVFX ? [RVFX.group] : [])], pivot: PIVOT, ex: LOGO_DIM.w / 2 + .75, ey: LOGO_DIM.h / 2 + .75, far: 2.6, size: !EXPORTING && innerWidth < 900 ? 640 : 1024});
-  shadeScene(R, SCENE, CAM, {w: Math.round(SIZE.w * SIZE.ss), h: Math.round(SIZE.h * SIZE.ss), shadow: q > 0 ? f.shadow * all : 0, contact: q > 1 ? f.contact * all : 0, dir: KEY.position, ext, soft: .34, map: !EXPORTING && innerWidth < 900 ? 1024 : 2048, seed});
+  mirrorScene(R, SCENE, CAM, {amt: front && q > 1 && !OVR.freeze ? f.mirror * all : 0, mats: LOGO_MATS, keep: [PIVOT, FREE, FLY_GROUP], hide: [LOGO_GROUP, ...(RVFX ? [RVFX.group] : [])], pivot: PIVOT, ex: LOGO_DIM.w / 2 + .75, ey: LOGO_DIM.h / 2 + .75, far: 2.6, size: LITE || (!EXPORTING && innerWidth < 900) ? 640 : 1024});
+  shadeScene(R, SCENE, CAM, {w: Math.round(SIZE.w * SIZE.ss), h: Math.round(SIZE.h * SIZE.ss), shadow: q > 0 ? f.shadow * all : 0, contact: q > 1 ? f.contact * all : 0, dir: KEY.position, ext, soft: .34, map: LITE || (!EXPORTING && innerWidth < 900) ? 1024 : 2048, seed});
 }
-function drawScene(seed = 0) { shadePass(seed); COMPOSER.render(); SH.uShK.value.x = SH.uShK.value.z = 0; SH.uOn.value.set(0, 0, 0, 0); }
+function drawScene(seed = 0) { if (LITE) { COMPOSER.writeBuffer = COMPOSER.renderTarget1; COMPOSER.readBuffer = COMPOSER.renderTarget2; } shadePass(seed); COMPOSER.render(); SH.uShK.value.x = SH.uShK.value.z = 0; SH.uOn.value.set(0, 0, 0, 0); }
 /* Render one frame. `sub` sub-frames are blended for motion blur (shutter = mblur). */
-function renderFrame(t, sub = 1, fps = 30) {
-  const shutter = S.fx.cam.mblur;
-  if (sub <= 1 || shutter < .02) { applyTime(t); drawScene(); present(COMPOSER.readBuffer.texture); return; }
-  for (let k = 0; k < sub; k++) {
-    const tk = t - shutter * (1 - (k + .5) / sub) / fps;
-    applyTime(tk); drawScene(k);
-    const src = COMPOSER.readBuffer.texture, dst = ACC[k % 2], prev = ACC[(k + 1) % 2];
-    ACCQ.material.uniforms.a.value = k ? prev.texture : src; ACCQ.material.uniforms.b.value = src; ACCQ.material.uniforms.w.value = 1 / (k + 1);
-    R.setRenderTarget(dst); ACCQ.render(R);
-  }
+function* frameSteps(t, sub, fps, shutter) {
+  /* a phone draws every sub-frame a part of a pixel aside instead of drawing the picture larger: smooth edges for little memory */
+  const jit = LITE > 0 && EXPORTING && sub > 1;
+  if (sub <= 1 || (shutter < .02 && !jit)) { applyTime(t); drawScene(); present(COMPOSER.readBuffer.texture); return; }
+  try {
+    for (let k = 0; k < sub; k++) {
+      const tk = t - shutter * (1 - (k + .5) / sub) / fps;
+      if (jit) CAM.setViewOffset(SIZE.w, SIZE.h, (k + .5) / sub - .5, fract((k + 1) * .618034) - .5, SIZE.w, SIZE.h);
+      applyTime(tk); drawScene(k);
+      const src = COMPOSER.readBuffer.texture, dst = ACC[k % 2], prev = ACC[(k + 1) % 2];
+      ACCQ.material.uniforms.a.value = k ? prev.texture : src; ACCQ.material.uniforms.b.value = src; ACCQ.material.uniforms.w.value = 1 / (k + 1);
+      R.setRenderTarget(dst); ACCQ.render(R);
+      if (k < sub - 1) yield k;
+    }
+  } finally { if (jit) CAM.clearViewOffset(); }
   present(ACC[(sub - 1) % 2].texture);
+}
+function renderFrame(t, sub = 1, fps = 30, shutter = S.fx.cam.mblur) { for (const k of frameSteps(t, sub, fps, shutter)); }
+/* for videos. On a phone it waits after every sub-frame until the graphics chip is done, so the chip is never blocked for long */
+async function renderFrameCalm(t, sub, fps) {
+  if (!LITE) return renderFrame(t, sub, fps);
+  const gl = R.getContext(); if (gl.isContextLost()) throw new Error(T('The phone ran out of graphics memory.'));
+  for (const k of frameSteps(t, sub, fps, S.fx.cam.mblur)) await gpuIdle(gl);
+  if (gl.isContextLost()) throw new Error(T('The phone ran out of graphics memory.'));
+}
+async function gpuIdle(gl) {
+  const f = gl.fenceSync && gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0); if (!f) return sleep(4); gl.flush();
+  for (let i = 0; i < 1500; i++) { await sleep(1); const q = gl.clientWaitSync(f, 0, 0); if (q !== gl.TIMEOUT_EXPIRED) break; } gl.deleteSync(f);
 }
 function present(tex) { PRES.material.uniforms.t.value = tex; R.setRenderTarget(null); PRES.render(R); }
 
@@ -3451,7 +3479,8 @@ const PANES = {
     return H.card('Format', H.seg('ex.format', [['mp4', 'Video', 'MP4'], ['green', 'Green screen', 'MP4'], ['webm', 'Transparent', 'WebM'], ['png', 'Transparent', 'PNG frames']]) + (e.format === 'green' ? H.sub('Colour to remove later') + H.chips('ex.key', [['green', 'Green'], ['blue', 'Blue'], ['black', 'Black, keeps the glow']]) : '') + `<p class="l3note" id="l3Cap"></p>`) +
       H.card('Video size', H.chips('ex.size', SIZES) + H.sub('LED screens') + H.chips('ex.size', LED_SIZES.filter(x => x[0] !== '1920x1080')) + (custom ? `<div class="l3row" style="margin-top:10px"><input class="l3num" type="number" min="128" max="3840" step="2" data-set="ex.w" value="${e.w}" aria-label="${esc(T('Width'))}"> × <input class="l3num" type="number" min="128" max="3840" step="2" data-set="ex.h" value="${e.h}" aria-label="${esc(T('Height'))}"> px</div>` : '')) +
       H.card('Render quality', H.seg('ex.render', [['standard', 'Standard', 'fast'], ['high', 'High', 'smooth edges'], ['ultra', 'Ultra', 'slow, best']]) +
-        H.note({standard: 'One sample per pixel, light motion blur. Quick.', high: 'Renders 1.5× larger and filters down, 6-sample motion blur, sharper reflections.', ultra: 'Renders 2× larger, 10-sample motion blur and full-quality reflections, like an offline render. Slow on phones.'}[e.render]) +
+        (PHONE ? `<p class="l3note">${esc(T(LITE > 1 ? 'Phone safe mode is on: the page was closed by the phone last time, so it now uses as little memory as possible.' : 'Phone mode: videos use small memory so the page stays open. Keep this page open and the screen on until the video is ready.'))}${LITE > 1 ? ` <button type="button" class="l3btn sm ghost" data-act="safeOff">${esc(T('Turn off safe mode'))}</button>` : ''}</p>` + (e.w * e.h > 2.4e6 || e.format === 'png' ? `<p class="l3note">${esc(T(e.format === 'png' ? 'PNG frames need a lot of memory. On a phone keep it to a few seconds, or use a computer.' : 'This size is large for a phone. If the page restarts, choose 1080 px or use a computer.'))}</p>` : '') : '') +
+        H.note(PHONE ? {standard: 'Three passes per frame. Quick.', high: 'Five passes per frame for smooth edges and motion blur.', ultra: 'Eight passes per frame. Slow, best edges.'}[e.render] : {standard: 'One sample per pixel, light motion blur. Quick.', high: 'Renders 1.5× larger and filters down, 6-sample motion blur, sharper reflections.', ultra: 'Renders 2× larger, 10-sample motion blur and full-quality reflections, like an offline render. Slow on phones.'}[e.render]) +
         H.sub('Video bitrate') + H.seg('ex.quality', [['low', 'Low'], ['medium', 'Medium'], ['high', 'High'], ['max', 'Max']])) +
       H.card('Duration and loop', H.sl('ex.dur', 'Duration', 2, 30, 1, 's') + H.tg('ex.loop', 'Make it a perfect loop') + H.note('Perfect loop: every motion makes whole cycles, so the last frame flows into the first.') + H.sub('Frame rate') + H.seg('ex.fps', [[24, '24 fps'], [30, '30 fps'], [60, '60 fps']])) +
       H.card('Export', `<button type="button" class="l3btn acc wide" id="l3Go" style="min-height:52px;font-size:16px">${esc(T('Export video'))}</button>
@@ -3830,7 +3859,7 @@ function layout() {
   const aw = Math.max(80, st.width - (small ? 20 : pad)), ah = Math.max(80, st.height - ctlH - pad), A = S.ex.w / S.ex.h;
   let fw = aw, fh = aw / A; if (fh > ah) { fh = ah; fw = ah * A; }
   UI.frame.style.width = Math.round(fw) + 'px'; UI.frame.style.height = Math.round(fh) + 'px';
-  const dpr = Math.min(devicePixelRatio || 1, 2) * Q;
+  const dpr = Math.min(devicePixelRatio || 1, LITE > 1 ? 1.25 : 2) * Q;
   setRenderSize(Math.max(64, Math.round(fw * dpr)), Math.max(64, Math.round(fh * dpr)), 1);
   if (S.bg.type === 'image') fitBgImage();
   DIRTY = true;
@@ -3907,7 +3936,7 @@ async function makeEncoder(W, H, fps, bitrate, kind) {
 const RQ = {standard: {ss: 1, sub: 3}, high: {ss: 1.5, sub: 6}, ultra: {ss: 2, sub: 10}};
 function exportSS(W, H) {
   let ss = RQ[S.ex.render].ss; const lim = Math.min(R.capabilities.maxRenderbufferSize || 4096, R.capabilities.maxTextureSize || 4096, 8192);
-  if (/Mobi|Android|iPhone|iPad/i.test(navigator.userAgent)) ss = Math.min(ss, 1.5);
+  if (LITE) return 1;
   while (ss > 1 && (W * ss > lim || H * ss > lim || W * H * ss * ss > 16.8e6)) ss -= .25;
   return Math.max(1, ss);
 }
@@ -3947,26 +3976,29 @@ async function doExport() {
   if (TAB !== 'export') { TAB = 'export'; renderPane(); }
   const fmt = S.ex.format, W = Math.max(128, S.ex.w & ~1), Hh = Math.max(128, S.ex.h & ~1), fps = +S.ex.fps, N = Math.round(S.ex.dur * fps);
   if (fmt === 'webm' && !c.alpha) { toast(T('This browser cannot make a transparent WebM. Choose PNG frames or Green screen instead.'), 6000); return; }
+  EXP.busy = true;   /* a second tap does nothing */
+  if (MODELS_IN) { busy(T('Loading 3D model…')); for (let i = 0; i < 300 && MODELS_IN; i++) await sleep(100); busy(''); }   /* every model has to be there first */
   if (COIL_WAIT) { await COIL_WAIT; await new Promise(f => setTimeout(f, 400)); }
-  EXP.busy = true; EXP.cancel = false; if (EXP.url) URL.revokeObjectURL(EXP.url); EXP.url = ''; EXP.blob = null;
+  EXP.cancel = false; if (EXP.url) URL.revokeObjectURL(EXP.url); EXP.url = ''; EXP.blob = null;
   const o = ROOT.querySelector('#l3Out'); if (o) { o.innerHTML = ''; delete o.dataset.shown; }
   updExportUI();
   const wasPlaying = playing; playing = false; updPlay();
   EXPORTING = true; ROOT.classList.add('rendering');
-  const ss = exportSS(W, Hh), sub = S.fx.cam.mblur > .02 ? RQ[S.ex.render].sub : 1;
+  const ss = exportSS(W, Hh), sub = LITE ? {standard: LITE > 1 ? 2 : 3, high: LITE > 1 ? 3 : 5, ultra: LITE > 1 ? 4 : 8}[S.ex.render] : S.fx.cam.mblur > .02 ? RQ[S.ex.render].sub : 1;
   const bitrate = Math.round(W * Hh * fps * ({low: .05, medium: .09, high: .15, max: .26}[S.ex.quality] || .15));
   if (fmt === 'green') { OVR.green = true; updateBackground(); }
   const see = fmt === 'webm' || fmt === 'png', bg0 = S.bg.type; if (!see) OVR.opaque = true; else if (bg0 !== 'transparent') { S.bg.type = 'transparent'; updateBackground(); }
+  guard('export'); let wake = null; if (PHONE && navigator.wakeLock) try { wake = await navigator.wakeLock.request('screen'); } catch (e) { }   /* the screen stays on */
   setRenderSize(W, Hh, ss); if (S.bg.type === 'image') fitBgImage();
   busy(T('Rendering…'));
   let blob = null, ext = 'mp4'; const t0 = performance.now();
   try {
     const say = (i, what) => { const s = (performance.now() - t0) / 1000; prog((i + 1) / N, `${T('Rendering frame')} ${i + 1} / ${N} · ${what} · ${T('about')} ${Math.ceil(s / (i + 1) * (N - i - 1))} s ${T('left')}`); busy(`${T('Rendering')} ${Math.round((i + 1) / N * 100)}%`); };
-    if (fmt === 'webm') { ext = 'webm'; blob = await encodeAlpha({W, H: Hh, fps, N, bitrate, draw: i => { renderFrame(i / fps, sub, fps); return R.domElement; }, step: i => { say(i, 'WebM'); return EXP.cancel; }}); }
+    if (fmt === 'webm') { ext = 'webm'; blob = await encodeAlpha({W, H: Hh, fps, N, bitrate, draw: async i => { await renderFrameCalm(i / fps, sub, fps); return R.domElement; }, step: i => { say(i, 'WebM'); return EXP.cancel; }}); }
     else if (fmt === 'png') {
       ext = 'zip'; const files = [], cv = canvas(W, Hh), x = cv.getContext('2d'), nm = cleanName(LOGO.name);
       for (let i = 0; i < N && !EXP.cancel; i++) {
-        renderFrame(i / fps, sub, fps); x.clearRect(0, 0, W, Hh); x.drawImage(R.domElement, 0, 0);
+        await renderFrameCalm(i / fps, sub, fps); x.clearRect(0, 0, W, Hh); x.drawImage(R.domElement, 0, 0);
         files.push({name: `${nm}-${String(i + 1).padStart(4, '0')}.png`, data: new Uint8Array(await (await new Promise(r => cv.toBlob(r, 'image/png'))).arrayBuffer()), store: true}); say(i, 'PNG'); await sleep(0);
       }
       if (!EXP.cancel) blob = await makeZip(files);
@@ -3977,12 +4009,12 @@ async function doExport() {
         ext = enc.kind;
         for (let i = 0; i < N; i++) {
           if (EXP.cancel) break;
-          renderFrame(i / fps, sub, fps);
+          await renderFrameCalm(i / fps, sub, fps);
           /* yuv420p, BT.709 limited range (see yuv709.js) */
           const vf = window.YUV709 ? YUV709.frame(R.domElement, W, Hh, Math.round(i * 1e6 / fps), Math.round(1e6 / fps)) : new VideoFrame(R.domElement, {timestamp: Math.round(i * 1e6 / fps), duration: Math.round(1e6 / fps), alpha: 'discard'});
           enc.encoder.encode(vf, {keyFrame: i % (fps * 2) === 0}); vf.close();
           if (enc.st.err) throw enc.st.err;
-          while (enc.encoder.encodeQueueSize > 4) await sleep(2);
+          while (enc.encoder.encodeQueueSize > (LITE ? 2 : 4)) await sleep(2);
           const el = (performance.now() - t0) / 1000, eta = el / (i + 1) * (N - i - 1);
           prog((i + 1) / N, `${T('Rendering frame')} ${i + 1} / ${N} · ${enc.kind.toUpperCase()} · ${T('about')} ${Math.ceil(eta)} s ${T('left')}`);
           busy(`${T('Rendering')} ${Math.round((i + 1) / N * 100)}%`);
@@ -3993,6 +4025,7 @@ async function doExport() {
       } else { blob = await recordAlpha(W, Hh, fps, N, sub, bitrate, c.recMime); ext = 'webm'; }
     }
   } catch (e) { console.error(e); toast(T('Export failed:') + ' ' + (e.message || e), 7000); prog(0, T('Export failed. Try a smaller size or the Standard quality.')); }
+  guard(''); if (wake) wake.release().catch(() => { });
   if (S.bg.type !== bg0) S.bg.type = bg0;
   OVR.green = false; OVR.opaque = false; EXPORTING = false; EXP.busy = false; ROOT.classList.remove('rendering'); busy('');
   updateBackground(); layout();
@@ -4008,7 +4041,7 @@ async function doExport() {
 async function recordAlpha(W, Hh, fps, N, sub, bitrate, mime) {
   const frames = [], t0 = performance.now();
   for (let i = 0; i < N && !EXP.cancel; i++) {
-    renderFrame(i / fps, sub, fps);
+    await renderFrameCalm(i / fps, sub, fps);
     const cv = canvas(W, Hh), x = cv.getContext('2d'); x.drawImage(R.domElement, 0, 0);
     frames.push(await new Promise(r => cv.toBlob(r, 'image/webp', 1)));
     prog((i + 1) / N * .6, `${T('Rendering frame')} ${i + 1} / ${N} (${T('pass 1 of 2')})`); busy(`${T('Rendering')} ${Math.round((i + 1) / N * 60)}%`);
@@ -4036,7 +4069,7 @@ async function savePNG() {
   const W = Math.max(128, S.ex.w), Hh = Math.max(128, S.ex.h), ss = exportSS(W, Hh);
   EXPORTING = true; if (S.ex.format === 'green') { OVR.green = true; updateBackground(); }
   setRenderSize(W, Hh, ss); if (S.bg.type === 'image') fitBgImage();
-  renderFrame(tNow, 1, 30);
+  if (LITE) renderFrame(tNow, 6, 30, 0); else renderFrame(tNow, 1, 30);
   const cv = canvas(W, Hh); cv.getContext('2d').drawImage(R.domElement, 0, 0);
   OVR.green = false; EXPORTING = false; updateBackground(); layout();
   cv.toBlob(b => { if (b) download(b, `${cleanName(LOGO.name)}-logo3d-${W}x${Hh}.png`); }, 'image/png');
@@ -4328,6 +4361,7 @@ function bind() {
     if (b.id === 'l3Undo') { undo(); return; }
     if (b.id === 'l3Redo') { redo(); return; }
     const a = d.act; if (!a) return;
+    if (a === 'safeOff') { lsSet('l3d.safe', '0'); location.reload(); return; }
     if (a === 'tipsOk') hideTips();
     else if (a === 'giz') setGizMode(d.v);
     else if (a === 'manyT') { const m = S.ex.many, v = d.v, i = m.indexOf(v); S.ex.many = i < 0 ? [...m, v] : m.filter(q => q !== v); saveLater(); renderPane(); }
@@ -4471,12 +4505,20 @@ export async function mount(root) {
   ROOT = root;
   if (!document.getElementById('l3dCss')) { const st = document.createElement('style'); st.id = 'l3dCss'; st.textContent = CSS; document.head.appendChild(st); }
   try { const s = JSON.parse(lsGet('l3d.v1.state') || 'null'); if (s && s.v === 1) S = healLed(merge(deep(DEF), s), s); } catch (e) { }
+  const crash = PHONE ? lsGet('l3d.busy') : null;
+  if (PHONE) { if (crash) { lsSet('l3d.safe', '1'); if (crash === 'export') S.ex.render = 'standard'; } if (lsGet('l3d.safe') === '1') { LITE = 2; FXQ = 1; Q = .85; } guard('start'); }
   shell();
   if (!initRenderer(UI.cv)) {
     UI.stage.innerHTML = `<div class="l3c" style="max-width:520px"><h4>${esc(T('3D is not available'))}</h4><p>${esc(T('This browser or device has WebGL switched off, so Logo 3D cannot run. Try a recent Chrome, Edge, Safari or Firefox, and check that hardware acceleration is on.'))}</p></div>`;
     return;
   }
-  R.domElement.addEventListener('webglcontextlost', e => { e.preventDefault(); toast(T('The graphics card was reset. Reload the page if the preview stays black.'), 6000); });
+  R.domElement.addEventListener('webglcontextlost', e => {
+    e.preventDefault(); if (!PHONE) { toast(T('The graphics card was reset. Reload the page if the preview stays black.'), 6000); return; }
+    /* phone: everything is saved, so open the page again by itself, at most twice in a row */
+    let n = 0; try { n = +sessionStorage.getItem('l3d.lost') || 0; sessionStorage.setItem('l3d.lost', n + 1); } catch (q) { n = 9; }
+    const heavy = GUARD && !document.hidden; EXP.cancel = true; toast(T('The phone ran out of graphics memory. Your work is saved.'), 9000);
+    const go = () => { if (document.hidden) { document.addEventListener('visibilitychange', go, {once: true}); return; } if (heavy) lsSet('l3d.safe', '1'); location.reload(); }; if (n < 2) setTimeout(go, 1800);
+  });
   bind(); initGizmo(); applyLighting();
   { const im = new Image(); im.onerror = () => UI.presets.classList.add('nopic'); im.src = 'looks.jpg'; }
   UI.tabs.addEventListener('scroll', tabFade, {passive: true}); addEventListener('resize', tabFade); loadPics();
@@ -4496,7 +4538,8 @@ export async function mount(root) {
   rebuildMesh(); updateMaterials(); updateBackground(); buildParticles(); buildFlyers();
   renderSrc(); renderPresets(); renderPane(); updPlay(); snap(); showTips();
   ACTIVE = true; layout();
-  restoreModels().catch(e => console.error(e));
+  restoreModels().catch(e => console.error(e)).then(() => { if (PHONE) setTimeout(() => { if (GUARD === 'start') guard(''); try { sessionStorage.removeItem('l3d.lost'); } catch (e) { } }, 6000); });
+  if (crash) { playing = false; updPlay(); setTimeout(() => toast(T('The phone closed the page because it ran out of memory. Your work is saved and safe mode is on.'), 9000), 900); }
   if (window.ResizeObserver) new ResizeObserver(() => layout()).observe(UI.stage);
   requestAnimationFrame(loop);
   window.__l3d = {ready: async () => { for (let i = 0; i < 200 && (COIL_WAIT || JOBS.size || JOB_ON); i++) await new Promise(f => setTimeout(f, 50)); }, S: () => S, setS: s => { const b = deep(S); S = merge(deep(DEF), s); applyAll(b); }, renderFrame, applyTime, loopCheck, doExport, savePNG, exportBlender, makeZip, pose: t => { applyTime(t); PIVOT.updateMatrixWorld(true); return {pivot: PIVOT.matrixWorld.toArray().map(v => +v.toFixed(4)), cam: CAM.matrixWorld.toArray().map(v => +v.toFixed(4)), fov: CAM.fov, aspect: CAM.aspect, segs: SEGS.map(x => [x.it.anim, x.group.matrixWorld.toArray().map(v => +v.toFixed(3))])}; }, info: () => TRACE && {outers: TRACE.outers, holes: TRACE.holes, points: TRACE.points, wd: TRACE.wd, hd: TRACE.hd, halfStroke: TRACE.halfStroke, shapes: TRACE.shapes.length, parts: SEG.parts.map(p => ({name: p.name, kind: p.kind, n: p.n, letters: p.letters.length})), segs: SEGS.length}, pickSeg, SEG, dbg: () => ({cam: CAM.position.toArray(), dim: LOGO_DIM, floor: FLOOR.y, segs: SEGS.map(x => [x.style, x.box.min.toArray(), x.box.max.toArray()]), led: !!LED.sc, ledN: LED.sc && LED.sc.group.children.length}), openPaint, closePaint, PAINT, dbgPart: (k, budget = 3000) => { const fd = partField(k); const r = traceField(TRACE.F, fd.v, fd.gw, fd.gh, fd.ox, fd.oy, budget); return {gw: fd.gw, gh: fd.gh, ox: fd.ox, oy: fd.oy, outers: r.outers, holes: r.holes, shapes: r.shapes.map(sh => ({n: sh.getPoints().length, holes: sh.holes.length, bb: (() => { const p = sh.getPoints(); return [Math.min(...p.map(q => q.x)), Math.min(...p.map(q => q.y)), Math.max(...p.map(q => q.x)), Math.max(...p.map(q => q.y))].map(v => +v.toFixed(2)); })()}))}; }, setTime: t => { tNow = t; playing = false; updPlay(); DIRTY = true; }, EXP, caps, loadCanvas, applyPreset,

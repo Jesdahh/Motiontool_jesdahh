@@ -45,7 +45,7 @@ export async function encodeAlpha({W, H, fps, N, bitrate, draw, step}) {
   const cs = {primaries: 'bt709', transfer: 'bt709', matrix: 'bt709', fullRange: false};
   try {
     for (let i = 0; i < N; i++) {
-      x.clearRect(0, 0, W, H); x.drawImage(draw(i), 0, 0, W, H); const d = x.getImageData(0, 0, W, H).data;
+      x.clearRect(0, 0, W, H); const src = await draw(i); x.drawImage(src, 0, 0, W, H); const d = x.getImageData(0, 0, W, H).data;
       for (let j = 0, p = 0; j < n; j++, p += 4) { const a = d[p + 3], k = fade[a], r = d[p] * k, g = d[p + 1] * k, b = d[p + 2] * k; Q[j] = a; R[j] = r; G[j] = g; B[j] = b; Y[j] = 16.5 + .18259 * r + .61423 * g + .06201 * b; }
       for (let cy = 0, o = 0; cy < ch; cy++) for (let cx = 0; cx < cw; cx++, o++) {
         const a = cy * 2 * W + cx * 2, b = cx * 2 + 1 < W ? a + 1 : a, e = cy * 2 + 1 < H ? a + W : a, f = e + b - a, r = (R[a] + R[b] + R[e] + R[f]) / 4, g = (G[a] + G[b] + G[e] + G[f]) / 4, bl = (B[a] + B[b] + B[e] + B[f]) / 4;
