@@ -4,6 +4,12 @@ Font licenses
 The .woff2 fonts in this folder are licensed as below (SIL Open Font License 1.1 unless stated).
 
 ------------------------------------------------------------------------
+krovaxe, zyvolt
+------------------------------------------------------------------------
+Original letter drawings made for this tool, 2026. They are not based on another font file.
+Free to use for personal and commercial work: logos, posters, videos and websites.
+
+------------------------------------------------------------------------
 abril-fatface
 ------------------------------------------------------------------------
 Copyright (c) 2011, Copyright (c) 2011, TypeTogether (www.type-together.com info@type-together.com), with Reserved Font Names "Abril" and "Abril Fatface"

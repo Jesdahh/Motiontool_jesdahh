@@ -1098,13 +1098,26 @@ function projUV(g) {
   g.setAttribute('uv', new THREE.BufferAttribute(uv, 2)); if (!g.attributes.uv1) g.setAttribute('uv1', new THREE.BufferAttribute(uv1, 2));
   return g;
 }
+/* three.js fills the front of a bevelled letter from an outline that is shrunk by the bevel. At needle-sharp tips that shrunk outline can cross itself, and then
+   an open letter such as U gets filled in. Every front is checked: if its triangles don't add up to the letter's own area, the clean, unshrunk outline decides. */
+function safeCaps(shapes, build) {
+  const SU = THREE.ShapeUtils, own = SU.triangulateShape, ar = q => { let a = 0; for (let i = 0, j = q.length - 1; i < q.length; j = i++) a += q[j].x * q[i].y - q[i].x * q[j].y; return a / 2; }; let n = 0;
+  SU.triangulateShape = function (c, holes) {
+    const f = own.call(SU, c, holes), sh = shapes[n++], v = [c, ...holes].flat(); let sum = 0;
+    for (const [i, j, k] of f) sum += Math.abs((v[j].x - v[i].x) * (v[k].y - v[i].y) - (v[k].x - v[i].x) * (v[j].y - v[i].y)) / 2;
+    const want = Math.abs(ar(c)) - holes.reduce((s, h) => s + Math.abs(ar(h)), 0); if (Math.abs(sum - want) <= want * .003 || !sh) return f;
+    const P = sh.extractPoints(1); let o = P.shape; if (!SU.isClockWise(o)) { o = o.reverse(); P.holes.forEach((h, i) => { if (SU.isClockWise(h)) P.holes[i] = h.reverse(); }); }
+    return o.length === c.length && P.holes.length === holes.length && P.holes.every((h, i) => h.length === holes[i].length) ? own.call(SU, o, P.holes) : f;
+  };
+  try { return build(); } finally { SU.triangulateShape = own; }
+}
 function extrudeShapes(shapes, depth, bs, bt, segs, crease = 48, split = false) {
   const wd = TRACE.wd, hd = TRACE.hd;
   const UVG = {
     generateTopUV(g, v, a, b, c) { return [a, b, c].map(i => new THREE.Vector2(v[i * 3] / wd + .5, v[i * 3 + 1] / hd + .5)); },
     generateSideWallUV(g, v, a, b, c, d) { return [a, b, c, d].map(i => new THREE.Vector2(v[i * 3] / wd + .5, v[i * 3 + 1] / hd + .5)); },
   };
-  const geo = new THREE.ExtrudeGeometry(shapes, {depth, steps: 1, curveSegments: 1, bevelEnabled: bs > .0005 && bt > .0005, bevelThickness: bt, bevelSize: bs, bevelOffset: -bs, bevelSegments: segs, UVGenerator: UVG});
+  const geo = safeCaps(shapes, () => new THREE.ExtrudeGeometry(shapes, {depth, steps: 1, curveSegments: 1, bevelEnabled: bs > .0005 && bt > .0005, bevelThickness: bt, bevelSize: bs, bevelOffset: -bs, bevelSegments: segs, UVGenerator: UVG}));
   geo.translate(0, 0, -depth / 2);
   const g = toCreasedNormals(geo, THREE.MathUtils.degToRad(crease)); if (g !== geo) geo.dispose();
   /* keep the front and back faces perfectly flat (no shading streaks on big cap triangles) */
@@ -3065,7 +3078,8 @@ function present(tex) { PRES.material.uniforms.t.value = tex; R.setRenderTarget(
 /* ================================================================ type text -> 3D */
 /* To add a font: put the .woff2 file next to index.html and add one line here:
    [id, label, style group, file(s), weight]. Khmer fonts list a Khmer file too.
-   People can also add their own .ttf/.otf/.woff/.woff2 with "Add your own font". */
+   People can also add their own .ttf/.otf/.woff/.woff2 with "Add your own font".
+   A sixth value 'edge' marks a font with long edges: the first and last letter of the name grow long blades by themselves (see edgeText). */
 const FONTS = [
   ['rubik-wet-paint', 'Drip', 'Street', 'rubik-wet-paint-latin-400-normal.woff2'],
   ['rubik-bubbles', 'Bubbles', 'Fun', 'rubik-bubbles-latin-400-normal.woff2'],
@@ -3091,8 +3105,23 @@ const FONTS = [
   ['press-start-2p', 'Pixel', 'Retro', 'press-start-2p-latin-400-normal.woff2'],
   ['koulen', 'Koulen ខ្មែរ', 'Khmer', ['koulen-latin-400-normal.woff2', 'koulen-khmer-400-normal.woff2']],
   ['moul', 'Moul ខ្មែរ', 'Khmer', ['moul-latin-400-normal.woff2', 'moul-khmer-400-normal.woff2']],
+  ['krovaxe', 'Krovaxe', 'Metal', 'krovaxe.woff2', 400, 'edge'],
+  ['zyvolt', 'Zyvolt', 'Metal', 'zyvolt.woff2', 400, 'edge'],
 ];
 const FONT_LOADED = {};
+/* Long-edge fonts keep their blade letters under their own codes: 0x250 left blade A-Z, 0x26A right blade A-Z, 0x284 tall middle spike A-Z,
+   0x180 left blade 0-9, 0x18A right blade 0-9. mode: 'line' = first and last letter of the line, 'word' = of every word, 'off' = no blades.
+   How the name is typed (big or small letters) does not matter; only a single capital between small letters (VorTeX) becomes a spike. */
+function edgeText(line, mode) {
+  const c = [...line], abc = q => /^[a-z]$/i.test(q || ''), can = q => /^[a-z0-9]$/i.test(q || ''), big = q => /^[A-Z]$/.test(q || '');
+  const code = (q, a, d) => /[0-9]/.test(q) ? String.fromCharCode(d + +q) : String.fromCharCode(a + q.toLowerCase().charCodeAt(0) - 97);
+  const o = c.map((q, i) => !abc(q) ? q : mode !== 'off' && big(q) && abc(c[i - 1]) && abc(c[i + 1]) && !big(c[i - 1]) && !big(c[i + 1]) ? code(q, 0x284, 0) : q.toLowerCase());
+  if (mode === 'off') return o.join('');
+  const put = (a, b) => { while (a < b && !can(c[a])) a++; while (b > a && !can(c[b])) b--; if (can(c[a])) o[a] = code(c[a], 0x250, 0x180); if (b > a) o[b] = code(c[b], 0x26A, 0x18A); };
+  if (mode === 'word') { let a = -1; for (let i = 0; i <= c.length; i++) { const gap = i === c.length || /\s/.test(c[i]); if (!gap && a < 0) a = i; if (gap && a >= 0) { put(a, i - 1); a = -1; } } }
+  else put(0, c.length - 1);
+  return o.join('');
+}
 const fam = id => 'l3d-' + id;
 async function ensureFont(f) {
   if (!f) return;
@@ -3100,7 +3129,7 @@ async function ensureFont(f) {
   const files = [].concat(f[3] || []);
   FONT_LOADED[f[0]] = Promise.all(files.map(file => {
     const kh = /khmer/.test(file), u = new URL('./' + file, import.meta.url).href;
-    const ff = new FontFace(fam(f[0]), `url(${u}) format("woff2")`, {weight: String(f[4] || 400), unicodeRange: kh ? 'U+1780-17FF,U+19E0-19FF,U+200C-200D,U+25CC' : 'U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+2000-206F,U+20AC,U+2122,U+2212'});
+    const ff = new FontFace(fam(f[0]), `url(${u}) format("woff2")`, {weight: String(f[4] || 400), unicodeRange: f[5] ? 'U+0-10FFFF' : kh ? 'U+1780-17FF,U+19E0-19FF,U+200C-200D,U+25CC' : 'U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+2000-206F,U+20AC,U+2122,U+2212'});
     return ff.load().then(x => { document.fonts.add(x); }).catch(() => {});
   }));
   return FONT_LOADED[f[0]];
@@ -3117,24 +3146,37 @@ async function restoreUserFonts() {
   const saved = (await IDB.get('fonts')) || [];
   for (const s of saved) { try { const ff = new FontFace(fam(s.id), s.buf); await ff.load(); document.fonts.add(ff); if (!FONTS.find(f => f[0] === s.id)) FONTS.push([s.id, s.label, 'Yours', null]); FONT_LOADED[s.id] = Promise.resolve(); } catch (e) { /* skip broken */ } }
 }
-const TXT_DEF = {value: 'ROAR', font: 'rubik-wet-paint', fill: 'gradient', c1: '#ffffff', c2: '#9aa3b8', outline: 0, outlineColor: '#111114', fat: .15, spacing: 0, lineH: 1, slant: 0, upper: false};
+const TXT_DEF = {value: 'ROAR', font: 'rubik-wet-paint', fill: 'gradient', c1: '#ffffff', c2: '#9aa3b8', outline: 0, outlineColor: '#111114', fat: .15, spacing: 0, lineH: 1, slant: 0, upper: false, edge: 'line'};
+/* how far apart two lines must be so that their ink never touches (a quarter-size trial drawing, column by column) */
+function lineRoom(a, b, font, size, tx) {
+  const q = 4, h = Math.ceil(size * 3 / q), mk = l => { const c = canvas(8, 8), x = c.getContext('2d', {willReadFrequently: true}), set = () => { x.font = font; try { x.letterSpacing = (tx.spacing * size) + 'px'; } catch (e) { } }; set(); const w = Math.ceil(x.measureText(l).width / q) + 8;
+    c.width = w; c.height = h; set(); x.setTransform(1 / q, 0, 0, 1 / q, w / 2, h / 2); x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText(l, 0, 0); return {w, d: x.getImageData(0, 0, w, h).data}; };
+  const A = mk(a), B = mk(b), W = Math.max(A.w, B.w), low = new Float32Array(W).fill(-1e4), top = new Float32Array(W).fill(1e4), oa = (W - A.w) >> 1, ob = (W - B.w) >> 1;
+  for (let x = 0; x < A.w; x++) for (let y = h - 1; y >= 0; y--) if (A.d[(y * A.w + x) * 4 + 3] > 60) { low[x + oa] = y; break; }
+  for (let x = 0; x < B.w; x++) for (let y = 0; y < h; y++) if (B.d[(y * B.w + x) * 4 + 3] > 60) { top[x + ob] = y; break; }
+  const g = Math.ceil(size * (.07 + tx.outline * .12) / q); let need = 0;
+  for (let x = 0; x < W; x++) if (low[x] >= 0) for (let k = Math.max(0, x - g); k <= Math.min(W - 1, x + g); k++) need = Math.max(need, low[x] - top[k] + g);
+  return need * q;
+}
 async function renderTextLogo() {
   const tx = S.text, f = FONTS.find(x => x[0] === tx.font) || FONTS[0];
   await ensureFont(f);
-  const lines = String(tx.value || ' ').split('\n').slice(0, 5).map(l => tx.upper ? l.toUpperCase() : l).map(l => l || ' ');
+  const lines = String(tx.value || ' ').split('\n').slice(0, 5).map(l => tx.upper ? l.toUpperCase() : l).map(l => f[5] ? edgeText(l, tx.edge || 'line') : l).map(l => l || ' ');
+  const fat = tx.fat * (f[5] ? .4 : 1);   /* long-edge fonts have needle tips and small gaps: Chunky is gentler there */
   const size = 260, weight = f[4] || 400, font = `${weight} ${size}px "${fam(f[0])}", "Arial Black", system-ui, sans-serif`;
   const m = canvas(8, 8).getContext('2d'); m.font = font; try { m.letterSpacing = (tx.spacing * size) + 'px'; } catch (e) { /* older browsers */ }
-  const pad = size * (.35 + tx.outline * .15 + tx.fat * .15), lh = size * 1.18 * tx.lineH;
-  const widths = lines.map(l => m.measureText(l).width), W0 = Math.max(...widths) + pad * 2 + Math.abs(tx.slant) * lh * lines.length, H0 = lh * lines.length + pad * 2;
+  const pad = size * (.35 + tx.outline * .15 + fat * .15), lh = size * 1.18 * tx.lineH;
+  const widths = lines.map(l => m.measureText(l).width), at = [lh * .5]; for (let i = 1; i < lines.length; i++) at.push(at[i - 1] + (f[5] ? Math.max(lh, lineRoom(lines[i - 1], lines[i], font, size, tx)) : lh));
+  const tall = at[at.length - 1] + lh * .5, W0 = Math.max(...widths) + pad * 2 + Math.abs(tx.slant) * tall, H0 = tall + pad * 2;
   const k = Math.min(1, 3600 / W0, 2400 / H0), c = canvas(W0 * k, H0 * k), x = c.getContext('2d');
   x.scale(k, k); x.font = font; try { x.letterSpacing = (tx.spacing * size) + 'px'; } catch (e) { }
   x.textAlign = 'center'; x.textBaseline = 'middle'; x.lineJoin = 'round'; x.lineCap = 'round';
   let fill = tx.c1;
   if (tx.fill === 'gradient') { const g = x.createLinearGradient(0, pad, 0, H0 - pad); g.addColorStop(0, tx.c1); g.addColorStop(1, tx.c2); fill = g; }
   lines.forEach((l, i) => {
-    const cy = pad + lh * (i + .5);
+    const cy = pad + at[i];
     x.save(); x.translate(W0 / 2, cy); x.transform(1, 0, -tx.slant, 1, 0, 0);
-    const fatW = tx.fat * size * .14, outW = tx.outline * size * .12;
+    const fatW = fat * size * .14, outW = tx.outline * size * .12;
     /* letters that move on their own are drawn one at a time with a hair-thin gap, so each becomes its own shape (joined scripts stay whole) */
     if (lettersOn() && !COMPLEX.test(l)) {
       const G = window.Intl && Intl.Segmenter ? [...new Intl.Segmenter(undefined, {granularity: 'grapheme'}).segment(l)].map(q => q.segment) : [...l]; x.textAlign = 'left'; let pre = '';
@@ -3305,12 +3347,12 @@ function renderSrc() {
       `<div class="l3hint" style="margin:7px 2px 2px;font-size:12px;opacity:.62">${esc(T(exactOn() ? 'The front shows your picture with its own material, texture and colours, not changed by the lights.' : 'Want the look of your own file? Tap Same as my picture.'))}</div>`;
     return;
   }
-  const tx = S.text, groups = [...new Set(FONTS.map(f => f[2]))];
-  FONTS.forEach(f => ensureFont(f).then(() => { const b = UI.srcBox.querySelector(`[data-font="${f[0]}"]`); if (b) b.style.fontFamily = `"${fam(f[0])}"`; }));
+  const tx = S.text, groups = [...new Set(['Metal', ...FONTS.map(f => f[2])])], edgy = (FONTS.find(f => f[0] === tx.font) || [])[5];
+  FONTS.forEach(f => ensureFont(f).then(() => { const b = UI.srcBox.querySelector(`[data-font="${f[0]}"]`); if (!b) return; b.style.fontFamily = `"${fam(f[0])}"`; if (f[5]) { b.setAttribute('aria-label', f[1]); b.style.fontSize = '12.5px'; b.textContent = edgeText(f[1], 'line'); } }));
   UI.srcBox.innerHTML = H.card('Your text', `
     <textarea id="l3Txt" rows="2" maxlength="120" style="width:100%;min-height:64px;padding:12px 14px;border-radius:16px;border:1px solid rgba(255,255,255,.12);background:rgba(0,0,0,.35);font-size:20px;font-weight:700;resize:vertical" aria-label="${esc(T('Text'))}">${esc(tx.value)}</textarea>
     ${H.note('Press Enter for a new line (up to 5 lines). Khmer text works with the Khmer fonts.')}
-    ${groups.map(g => H.sub(g) + `<div class="l3chips">${FONTS.filter(f => f[2] === g).map(f => `<button type="button" data-pick="text.font" data-v="${f[0]}" data-font="${f[0]}" class="${tx.font === f[0] ? 'on' : ''}" style="font-size:16px">${esc(f[1])}</button>`).join('')}</div>`).join('')}
+    ${groups.map(g => H.sub(g) + `<div class="l3chips">${FONTS.filter(f => f[2] === g).map(f => `<button type="button" data-pick="text.font" data-v="${f[0]}" data-font="${f[0]}" class="${tx.font === f[0] ? 'on' : ''}" style="font-size:16px">${esc(f[1])}</button>`).join('')}</div>` + (g === 'Metal' && edgy ? H.sub('Long edges on the first and last letter') + H.seg('text.edge', [['line', 'Whole name'], ['word', 'Every word'], ['off', 'Off']]) : '')).join('')}
     <div class="l3row" style="margin-top:12px"><label class="l3btn sm" for="l3Font">${esc(T('Add your own font'))}</label></div>`) +
     H.card('Text style', `
     ${H.seg('text.fill', [['gradient', 'Gradient'], ['solid', 'Solid']])}

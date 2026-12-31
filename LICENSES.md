@@ -177,6 +177,7 @@ font files with the app, but not sell the fonts on their own.
 | faster-one | @fontsource/faster-one | 5.3.1 | OFL-1.1 | Copyright 2012 The Faster Project Authors (https://github.com/etunni/faster), with Reserved Font Name 'Faster' |
 | fredoka | @fontsource/fredoka | 5.3.1 | OFL-1.1 | Copyright 2016 The Fredoka Project Authors (https://github.com/hafontia/Fredoka-One) |
 | koulen | @fontsource/koulen | 5.3.1 | OFL-1.1 | Copyright 2019 The Koulen Project Authors (https://github.com/danhhong/Koulen) |
+| krovaxe | made for this tool | 1.0 | Free for personal and commercial work | Original letter drawings, 2026 |
 | lobster | @fontsource/lobster | 5.3.1 | OFL-1.1 | Copyright 2010 The Lobster Project Authors (https://github.com/impallari/The-Lobster-Font), with Reserved Font Name "Lobster". |
 | monoton | @fontsource/monoton | 5.3.1 | OFL-1.1 | Copyright (c) 2011, Vernon Adams (vern@newtypography.co.uk) with Reserved Font Name 'Monoton'. All rights reserved. |
 | moul | @fontsource/moul | 5.3.1 | OFL-1.1 | Copyright 2020 The Moul Project Authors (https://github.com/danhhong/Moul) |
@@ -191,3 +192,4 @@ font files with the app, but not sell the fonts on their own.
 | sedgwick-ave-display | @fontsource/sedgwick-ave-display | 5.3.1 | OFL-1.1 | Copyright 2017 The Sedgwick Ave Project Authors (https://github.com/googlefonts/sedgwickave) |
 | shrikhand | @fontsource/shrikhand | 5.3.1 | OFL-1.1 | Copyright (c) 2015 Jonny Pinhorn (jonpinhorn.typedesign@gmail.com) |
 | unifrakturmaguntia | @fontsource/unifrakturmaguntia | 5.3.1 | OFL-1.1 | Copyright (c) 2010 j. 'mach' wust (j.mach.wust@gmail.com) with Reserved Font Name UnifrakturMaguntia. Copyright (c) 2009 Peter Wiegel (wiegel@peter-wiegel.de). This Font Software is licensed under the SIL Open Font License, Version 1.1. |
+| zyvolt | made for this tool | 1.0 | Free for personal and commercial work | Original letter drawings, 2026 |
