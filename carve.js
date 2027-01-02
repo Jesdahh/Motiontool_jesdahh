@@ -55,6 +55,10 @@ export function carveGeo(shapes, {half, slope, body, lip, cap, step, flat = 0}) 
     const ccw = (t) => { const a = T[t * 3], b = T[t * 3 + 1], c = T[t * 3 + 2]; return (xy[b * 2] - xy[a * 2]) * (xy[c * 2 + 1] - xy[a * 2 + 1]) - (xy[b * 2 + 1] - xy[a * 2 + 1]) * (xy[c * 2] - xy[a * 2]) > 0; }, pos = nt && ccw(0), eIn = new Int32Array(N).fill(-1), stack = [], wall = new Uint8Array(T.length);
     for (let i = 0; i < N; i++) { const j = next[i], e = pos ? find.get(i * 1048576 + j) : find.get(j * 1048576 + i), o = pos ? find.get(j * 1048576 + i) : find.get(i * 1048576 + j); if (e !== undefined) { eIn[i] = Math.floor(e / 3); wall[e] = 1; stack.push(eIn[i]); } if (o !== undefined) wall[o] = 1; }
     while (stack.length) { const t = stack.pop(); if (inside[t]) continue; inside[t] = 1; for (let k = 0; k < 3; k++) if (!wall[t * 3 + k] && HE[t * 3 + k] >= 0) { const u = Math.floor(HE[t * 3 + k] / 3); if (!inside[u]) stack.push(u); } }
+    /* at a needle-sharp tip the two sides can touch or cross, and the filling leaks out there: triangles that lie in the open are not part of the letter */
+    const open = (x, y) => { let c = false, near = 1e9; for (let i = 0; i < N; i++) { const j = next[i], ax = xy[i * 2], ay = xy[i * 2 + 1], bx = xy[j * 2], by = xy[j * 2 + 1]; if ((ay > y) !== (by > y) && x < (bx - ax) * (y - ay) / (by - ay) + ax) c = !c; const ex = bx - ax, ey = by - ay, k = Math.max(0, Math.min(1, ((x - ax) * ex + (y - ay) * ey) / (ex * ex + ey * ey || 1))), qx = ax + ex * k - x, qy = ay + ey * k - y, d = qx * qx + qy * qy; if (d < near) near = d; } return !c && near > step * step * .02; };
+    for (let t = 0; t < nt; t++) if (inside[t]) { const a = T[t * 3] * 2, b = T[t * 3 + 1] * 2, d = T[t * 3 + 2] * 2; if (open((xy[a] + xy[b] + xy[d]) / 3, (xy[a + 1] + xy[b + 1] + xy[d + 1]) / 3)) inside[t] = 2; }
+    let leak = 0; for (let t = 0; t < nt; t++) if (inside[t] === 2) { inside[t] = 0; leak++; } for (let i = 0; i < N; i++) if (eIn[i] >= 0 && !inside[eIn[i]]) eIn[i] = -1;
     /* three samples on one straight line give a circle of any size: such a centre goes no further than the one behind its longest side, and never out of the shape */
     for (let pass = 0, moved = 1; pass < 8 && moved; pass++) {
       moved = 0;
@@ -80,10 +84,10 @@ export function carveGeo(shapes, {half, slope, body, lip, cap, step, flat = 0}) 
       for (let k = 0; k <= K; k++) { const a = A[k], b = Bb[k], c = Bb[k + 1], d = A[k + 1], out = k === 0 ? B : F, s = v => k === 0 ? 1.5 : steep(v[4]); if (k || p !== q) tri(out, a, b, c, N1(a, s(a)), N1(b, s(b)), N1(c, s(c))); tri(out, a, c, d, N1(a, s(a)), N1(c, s(c)), N1(d, s(d))); }
     };
     for (let i = 0; i < N; i++) {
-      const j = next[i], t = eIn[i]; if (t < 0) continue; const ne = edge[i], ni = corner[i] ? ne : dir[i], nj = corner[j] ? ne : dir[j]; strip(i, j, t, t, ni, nj);
+      const j = next[i], t = eIn[i], ne = edge[i], ni = corner[i] ? ne : dir[i], nj = corner[j] ? ne : dir[j]; if (t >= 0) strip(i, j, t, t, ni, nj);
       /* the fan of circles round this sample, from this piece back to the one before */
       const end = eIn[prev[i]]; let c = t, guard = 0;
-      while (c !== end && guard++ < 400) {
+      while (t >= 0 && end >= 0 && c !== end && guard++ < 400) {
         const k = [0, 1, 2].find(q => T[c * 3 + q] === i); if (k === undefined) break;   /* leave through the edge that does not start the way we came */
         const h = pos ? c * 3 + (k + 2) % 3 : c * 3 + k; if (wall[h] || HE[h] < 0) break; const u = Math.floor(HE[h] / 3); if (!inside[u]) break;
         const far = s => { if (corner[i] !== 2) return corner[i] ? ne : dir[i]; const x = cx[s] - xy[i * 2], y = cy[s] - xy[i * 2 + 1], l = Math.hypot(x, y) || 1; return [x / l, y / l]; };

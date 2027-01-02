@@ -7,6 +7,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from './BufferGeometryUtils.js';
 import { surface, detail, rawParts } from './models3d.js';
 import { cuteCoils, fairyWing, CUTE_AURA_GROUP, CUTE_AURA_TEXT, CUTE_AURA_NEED } from './cuteaura.js';
+import {FEST_AURA_GROUP, FEST_AURA_TEXT, festCoils} from './fest.js';
 
 const TAU = Math.PI * 2, V3 = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v)), lerp = (a, b, t) => a + (b - a) * t, fract = x => x - Math.floor(x);
@@ -20,11 +21,12 @@ export const AURA_GROUPS = [
   ['Chains and wraps', [['chain', 'Chain'], ['cuban', 'Cuban Link'], ['snake', 'Snake'], ['thorns', 'Thorns + Roses'], ['barbed', 'Barbed Wire'], ['ribbon', 'Liquid Metal'], ['tennis', 'Iced Tennis Chain'], ['pearls', 'Pearls + Stars'], ['cables', 'Cyber Cables']]],
   ['Around the logo', [['wings', 'Wings'], ['swords', 'Crossed Swords'], ['crown', 'Crown'], ['fangs', 'Fangs'], ['spikes', 'Tribal Spikes'], ['stars', 'Chrome Stars'], ['orbit', 'Y2K Orbit']]],
   ['Light and energy', [['lightning', 'Lightning'], ['flames', 'Flames'], ['rings', 'Rings'], ['halo', 'Halo'], ['eq', 'LED Equalizer'], ['hud', 'Sci-fi HUD'], ['lasers', 'Stage Lasers']]],
-  CUTE_AURA_GROUP,
+  CUTE_AURA_GROUP, FEST_AURA_GROUP,
 ];
+export const FEST_COIL = FEST_AURA_GROUP[1].map(a => a[0]);
 export const AURA_INFO = {
-  wraps: ['chain', 'cuban', 'snake', 'thorns', 'barbed', 'ribbon', 'tennis', 'pearls', 'cables', 'orbit', 'hearts', 'satin', 'boa', 'kandi'], sits: ['crown', 'halo'],
-  text: {...CUTE_AURA_TEXT, chain: 'Steel links that wind round the name.', cuban: 'A heavy necklace that hangs in front of the logo. Try the Iced material.', snake: 'A snake with real scales that crawls round the name.', thorns: 'A thorny vine with roses.', barbed: 'Twisted wire with sharp barbs.', ribbon: 'Liquid metal that circles the logo.', tennis: 'Cut stones in a silver setting. They flash as they move.', pearls: 'A pearl string with chrome stars.', cables: 'Rubber cables with light running through them.', wings: 'Metal wings that beat.', swords: 'Two swords that clash.', crown: 'A gold crown with stones.', fangs: 'A metal jaw that bites.', spikes: 'Sharp tribal blades behind the logo.', stars: 'Chrome stars that turn and twinkle.', orbit: 'Sharp chrome orbits with a star, the classic Y2K logo look.', lightning: 'Electric arcs round the outline.', flames: 'Fire that rises from the letters.', rings: 'Neon tubes that circle the logo.', halo: 'A ring of light.', eq: 'An LED equalizer round the logo that follows the beat.', hud: 'Turning sci-fi rings and markers behind the logo.', lasers: 'Laser beams that sweep behind the logo.'},
+  wraps: ['chain', 'cuban', 'snake', 'thorns', 'barbed', 'ribbon', 'tennis', 'pearls', 'cables', 'orbit', 'hearts', 'satin', 'boa', 'kandi', 'crackers', 'jasmine', 'lights'], sits: ['crown', 'halo'],
+  text: {...CUTE_AURA_TEXT, ...FEST_AURA_TEXT, chain: 'Steel links that wind round the name.', cuban: 'A heavy necklace that hangs in front of the logo. Try the Iced material.', snake: 'A snake with real scales that crawls round the name.', thorns: 'A thorny vine with roses.', barbed: 'Twisted wire with sharp barbs.', ribbon: 'Liquid metal that circles the logo.', tennis: 'Cut stones in a silver setting. They flash as they move.', pearls: 'A pearl string with chrome stars.', cables: 'Rubber cables with light running through them.', wings: 'Metal wings that beat.', swords: 'Two swords that clash.', crown: 'A gold crown with stones.', fangs: 'A metal jaw that bites.', spikes: 'Sharp tribal blades behind the logo.', stars: 'Chrome stars that turn and twinkle.', orbit: 'Sharp chrome orbits with a star, the classic Y2K logo look.', lightning: 'Electric arcs round the outline.', flames: 'Fire that rises from the letters.', rings: 'Neon tubes that circle the logo.', halo: 'A ring of light.', eq: 'An LED equalizer round the logo that follows the beat.', hud: 'Turning sci-fi rings and markers behind the logo.', lasers: 'Laser beams that sweep behind the logo.'},
 };
 export const AURA_METALS = [['auto', 'Natural'], ['silver', 'Silver'], ['gold', 'Gold'], ['black', 'Black chrome'], ['rose', 'Rose gold'], ['iced', 'Iced'], ['worn', 'Worn steel'], ['holo', 'Holo'], ['logo', 'Same as logo']];
 const METAL = {silver: ['#eef0f5', .1], gold: ['#ffc65c', .14], black: ['#3a3c46', .12], rose: ['#f3a283', .12], iced: ['#eef2fa', .1], worn: ['#aeb3be', .3], holo: ['#eef1fa', .1]};
@@ -746,7 +748,7 @@ export function tuneAura(group, bright, glow, col) {
 }
 export const hasAura = id => !!B[id];
 /* c: {W, H, D, metalId, logoCol, glowCol (or ''), sideCol (or ''), mask()} */
-Object.assign(B, cuteCoils({makePath, wrapPath, LiveTube, place, size, neon, glints, starGeo, detail, outline, partGroup, PARTS, canvasOf, tile, rnd}));
+Object.assign(B, cuteCoils({makePath, wrapPath, LiveTube, place, size, neon, glints, starGeo, detail, outline, partGroup, PARTS, canvasOf, tile, rnd}), festCoils({wrapPath, place, size, glints, detail, sparks, rnd}));
 export function buildAura(id, amt, c, opt = {}) {
   const v = makeVar(id, opt); if (v) amt = clamp(amt * v.size, .05, 1.4);
   const mats = {}; c = {...c, v, S: clamp(c.H * .55 + .42, .55, 1.25), glowSet: !!c.glowCol, two: !!c.sideCol};

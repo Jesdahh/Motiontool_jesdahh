@@ -14,11 +14,13 @@ import {Reflector} from 'three/addons/Reflector.js';
 import {toCreasedNormals, mergeGeometries} from 'three/addons/BufferGeometryUtils.js';
 import {TransformControls} from 'three/addons/TransformControls.js';
 import {LED_THEMES, LED_COLS, LED_LIGHT, buildLed} from './ledscene.js';
-import {PART_GROUPS, PART_LIST, PART_SET, FLY_GROUPS, FLY_LIST, FLY_SET, FLY_MODES, SIZE_FX, buildParts, buildFly} from './weather.js';
-import {auraNeeds, loadAuraPart, AURA_KINDS, AURA_GROUPS, AURA_METALS, AURA_MOVES, AURA_INFO, hasAura, buildAura, tuneAura, outline} from './aura.js';
+import {PART_GROUPS, PART_LIST, PART_SET, FLY_GROUPS, FLY_LIST, FEST_FLY, FLY_SET, FLY_MODES, SIZE_FX, buildParts, buildFly} from './weather.js';
+import {FEST_COIL, auraNeeds, loadAuraPart, AURA_KINDS, AURA_GROUPS, AURA_METALS, AURA_MOVES, AURA_INFO, hasAura, buildAura, tuneAura, outline} from './aura.js';
 import {alphaCodec, encodeAlpha} from './webm-alpha.js';
-import {LIB, LIB_GROUPS, HAND_STYLES, GELS, loadLib, solidOf } from './models3d.js';
+import {LIB, LIB_GROUPS, HAND_STYLES, GELS, loadLib, solidOf, paintsTwo } from './models3d.js';
 import {carveGeo} from './carve.js';
+import {GRADS, gradCss, paintArt, TEXTURES, isNew, texture, lay, OWN, buildOwn, FINISHES, SURF, loadPhoto, isPhoto, wornEdge, tornField} from './paint.js';
+import {solidMap, places, wholeLetters, sweepScraps, joinedShapes, openLetters, spread} from './letters.js';
 import {SH, installShade, shadeScene, mirrorScene, tagSolid, setGlows, setHeat, setShocks} from './shade.js';
 import {REVEALS, REVEAL_GROUPS, REVEAL_SET, revealLetters, revealColor, patchReveal, makeRevealFx, revealAt, applyReveal, revealPose} from './reveal.js';
 
@@ -86,15 +88,16 @@ const SIZES = [['1080x1080', '1:1 Square'], ['1080x1350', '4:5 Post'], ['1080x19
 const LED_SIZES = [['1920x1080', '16:9 Full HD'], ['3840x1080', '32:9 LED wall'], ['2560x1080', '21:9 Ultra-wide'], ['1920x640', '3:1 LED strip'], ['3840x2160', '16:9 4K']];
 const DEF = {
   v: 1,
-  obj: {colorMode: 'original', color: '#4aa0e6', shape: 'flat', depth: .16, smooth: .65, detail: .25, zoom: 1, rot: 0, two: false, side: '#ff2a2a', glow: .6, removeBg: true, sens: 35, edge: 'auto'},
-  parts: {on: true, split: .5, items: {}},
+  obj: {colorMode: 'original', color: '#4aa0e6', shape: 'flat', depth: .16, smooth: .65, detail: .25, zoom: 1, rot: 0, two: false, side: '#ff2a2a', glow: .6, torn: 0, removeBg: true, sens: 35, edge: 'auto'},
+  parts: {on: true, split: .5, items: {}, cut: 2, join: false},   /* cut 2: sharp outline and whole letters; 1: as projects made before this had it */
   models: {},
   reveal: {...REVEAL_SET},
   led: {id: 'none', c1: '', c2: '', props: .8, motion: 1, dots: .7, glow: 1, back: null},   /* back: the light and mirror floor to return to when the scene goes off */
   view: {az: 0, el: 0},
   bg: {type: 'gradient', color: '#15161b', g1: '#34353f', g2: '#09090c', gType: 'radial', shadow: true, shadowAmt: .6, reflect: false, reflectAmt: .45, reflectBlur: .3},
-  mat: {id: 'original', rough: .5, metal: 0, shine: .35, swipe: 0, exact: false},
-  tex: {id: 'none', scale: 2, relief: .35, asColor: false},
+  mat: {id: 'original', rough: .5, metal: 0, shine: .35, swipe: 0, exact: false, film: 0, glow: 0},
+  tex: {id: 'none', scale: 2, relief: .35, asColor: false, cover: 0, turn: 0, edge: 0, mirror: null},
+  paint: {stops: [{c: '#ffd36b', p: 0}, {c: '#ff5f6d', p: .5}, {c: '#7b2ff7', p: 1}], type: 'straight', angle: 90, flip: false, each: false, mix: .6, zoom: 1, x: 0, y: 0, turn: 0},
   anim: {sub: 'object', obj: 'sway', speed: 1, amt: 1, bpm: 120, cam: 'slow', camSpeed: 1, letters: {id: 'none', speed: 1, amt: 1, gap: .5, order: 'ltr'},
     custom: {on: false, mode: 'loop', tracks: {rotY: [], rotX: [], posY: [], scale: [], camOrbit: [], camDist: []}}},
   fx: {look: 'clean', lookAmt: 1, light: 'studio', lightAmt: 1,
@@ -165,7 +168,8 @@ const CSS = `
 #l3d .l3presets .l3btn{flex:0 0 auto;align-self:center}
 #l3d .l3look{flex:0 0 92px;padding:0 0 8px;border-radius:14px;border:1px solid rgba(255,255,255,.09);background:linear-gradient(180deg,#25262d,#1c1d23);color:inherit;font-size:12px;font-weight:650;cursor:pointer;overflow:hidden;white-space:nowrap}
 #l3d .l3look:hover{border-color:rgba(255,255,255,.28)}
-#l3d .l3look i{display:block;aspect-ratio:1;margin-bottom:7px;background:#0a0a0c url(looks.jpg) no-repeat;background-size:400% 500%}
+#l3d .l3look i{display:block;aspect-ratio:1;margin-bottom:7px;background:#0a0a0c url(looks.jpg) no-repeat;background-size:400% 600%}
+#l3d .l3look.two{white-space:normal;line-height:1.15}
 #l3d .l3presets.nopic{align-items:center}#l3d .l3presets.nopic .l3look{flex-basis:auto;padding:9px 14px}#l3d .l3presets.nopic .l3look i{display:none}
 #l3d .l3hist svg{display:none;width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
 #l3d .l3hist:disabled{opacity:.4;cursor:default}
@@ -191,6 +195,18 @@ const CSS = `
 #l3d .l3tiles button.on{background:linear-gradient(180deg,#f6f5fa,#dddce4);color:#141418;box-shadow:0 0 0 2px #ff7461,0 6px 18px rgba(0,0,0,.35)}
 #l3d .l3tiles .sw{width:54px;height:54px;border-radius:50%;background:#555 center/cover no-repeat;box-shadow:0 6px 14px rgba(0,0,0,.4)}
 #l3d .l3tiles .sw.sq{border-radius:14px}
+#l3d .l3grads{display:grid;grid-template-columns:repeat(6,1fr);gap:7px;margin:10px 0 4px}
+#l3d .l3grads button{height:34px;border-radius:9px;border:1px solid rgba(255,255,255,.14);cursor:pointer}
+#l3d .l3grads button:hover{border-color:#fff}
+#l3d .l3gbar{height:26px;border-radius:9px;border:1px solid rgba(255,255,255,.14);margin-bottom:8px}
+#l3d .l3stop{display:flex;align-items:center;gap:10px;margin-bottom:8px}
+#l3d .l3stop input[type=range]{flex:1;min-width:0}
+#l3d .l3stop .l3btn{min-height:32px;padding:2px 11px;font-size:16px}
+#l3d .l3own{display:flex;align-items:center;gap:12px;margin-bottom:10px;font-size:13px}
+#l3d .l3own .sw{width:54px;height:54px;border-radius:12px;background:#555 center/cover no-repeat;flex:none}
+#l3d .l3mine{position:relative;display:block}
+#l3d .l3mine>button:first-child{width:100%;height:100%}
+#l3d .l3mine .x{position:absolute;top:2px;right:2px;width:26px;height:26px;padding:0;display:grid;place-items:center;border-radius:50%;font-size:15px;line-height:1;background:rgba(0,0,0,.55);border:0;color:#fff}
 #l3d .l3parts{display:grid;grid-template-columns:repeat(auto-fill,minmax(98px,1fr));gap:8px;margin:12px 0 6px}
 #l3d .l3parts button{display:flex;flex-direction:column;align-items:center;gap:4px;padding:8px 6px;border-radius:16px;border:1px solid rgba(255,255,255,.08);background:linear-gradient(180deg,#34353e,#26272e);color:#e6e5ee;cursor:pointer}
 #l3d .l3parts button.on{box-shadow:0 0 0 2px #ff7461;background:linear-gradient(180deg,#3e3f49,#2d2e36)}
@@ -578,7 +594,7 @@ function blurField(v, gw, gh) {
   return o;
 }
 function maskField() {
-  const c = LOGO.cut, maxT = LOGO.vector ? 1100 : 560, s = Math.min(1, maxT / Math.max(c.width, c.height));
+  const c = LOGO.cut, maxT = LOGO.vector ? 1100 : S.parts.cut > 1 && !S.text.on ? 1000 : 560, s = Math.min(1, maxT / Math.max(c.width, c.height));
   const W = Math.max(8, Math.round(c.width * s)), H = Math.max(8, Math.round(c.height * s)), P = 3;
   const gw = W + P * 2, gh = H + P * 2;
   const m = canvas(gw, gh), mx = m.getContext('2d', {willReadFrequently: true});
@@ -590,6 +606,7 @@ function maskField() {
   for (let i = 0; i < v.length; i++) v[i] = clamp(.5 + (d[i * 4 + 3] / 255 - lv) / span, 0, 1);
   /* light box blurs: smooth outline instead of pixel stairs (vector art is already smooth) */
   for (let pass = 0; pass < (LOGO.vector ? 1 : 2); pass++) v = blurField(v, gw, gh);
+  if (S.obj.torn > 0) v = tornField(v, gw, gh, S.obj.torn, Math.min(H, W) * .5);
   /* small colour copy at the same scale, for part colours and thumbnails */
   const col = canvas(W, H), cx = col.getContext('2d', {willReadFrequently: true}); cx.imageSmoothingQuality = 'high'; cx.drawImage(c, 0, 0, W, H);
   return {v, W, H, P, gw, gh, sc: 2 / Math.max(W, H), rgba: cx.getImageData(0, 0, W, H).data};
@@ -826,6 +843,12 @@ function detectParts() {
     const n = g.reduce((s, c) => s + c.n, 0), x0 = Math.min(...g.map(c => c.x0)), x1 = Math.max(...g.map(c => c.x1)), y0 = Math.min(...g.map(c => c.y0)), y1 = Math.max(...g.map(c => c.y1));
     parts.push({kind: g.length >= 2 || (x1 - x0) / Math.max(1, y1 - y0) > 2.2 ? 'text' : 'object', comps: g, n});
   }
+  if (S.parts.cut > 1 && !S.text.on && parts.length > 1) {
+    /* a small solid piece that is joined to the lettering (the wide end of a spike) is part of it, not an object */
+    const J = labelComps(M, W, H).lab, where = p => new Set(p.comps.map(c => { for (let x = c.x0; x <= c.x1; x++) { const i = c.y0 * W + x; if (c.lab[i] === c.id) return J[i]; } return 0; }));
+    const main = parts.filter(p => p.kind === 'text').sort((a, b) => b.n - a.n)[0];
+    if (main) { const on = where(main), ms = main.comps.map(c => c.n).sort((a, b) => a - b)[main.comps.length >> 1]; for (const p of parts.slice()) if (p !== main && p.n < Math.max(main.n * .08, ms * .9) && [...where(p)].every(k => on.has(k))) { main.comps.push(...p.comps); main.n += p.n; parts.splice(parts.indexOf(p), 1); for (const [k, g] of groups) if (g === p.comps) groups.delete(k); } }
+  }
   /* thin pieces: which thick groups do they touch? */
   const gOf = new Int32Array(TK.list.length).fill(-1); let gi = 0;
   const gl = [...groups.values()]; gl.forEach((g, k) => g.forEach(c => { gOf[c.id] = k; }));
@@ -864,8 +887,23 @@ function detectParts() {
     const m = [0, 1, 2, 3].map(k => { const g = v.slice(Math.floor(v.length * k / 4), Math.floor(v.length * (k + 1) / 4)).map(q => q[2]).sort((p, q) => p - q); return g[g.length >> 1]; }), up = m[3] > m[0] ? m : m.slice().reverse();
     return up[3] > 1.6 * up[0] && up[1] >= up[0] * .9 && up[2] >= up[1] * .9 && up[3] >= up[2] * .9;
   };
+  const sharp = S.parts.cut > 1 && !S.text.on, near = rw * 2.2;
+  const gMax = gl.map(g => { const a = g.map(c => c.y1 - c.y0 + 1).sort((p, q) => p - q); return a[a.length >> 1]; });
+  if (sharp) SEG.dbg.thin = [];
   for (const c of tn) {
     const t = [...c.touch];
+    if (sharp && t.length) {
+      /* where does it touch the letters, and is it a real line of its own? A tip hangs on one end; a spike drawn as an outline is solid once its gap is closed */
+      const px = [], who = {}, pw = c.x1 - c.x0 + 1, cut = new Uint8Array(pw * (c.y1 - c.y0 + 1)); let fill = 0, own = 0, by = 0;
+      for (let y = c.y0; y <= c.y1; y++) for (let x = c.x0; x <= c.x1; x++) if (c.lab[y * W + x] === c.id) cut[(y - c.y0) * pw + x - c.x0] = 1;
+      const solid = solidMap(cut, pw, c.y1 - c.y0 + 1, rw * 1.15, chamfer);
+      for (let y = c.y0; y <= c.y1; y++) for (let x = c.x0; x <= c.x1; x++) { const i = y * W + x; if (c.lab[i] !== c.id) continue; fill += solid[(y - c.y0) * pw + x - c.x0]; own += dt[i]; if (dTk[i] < near) by++; let hit = -1; for (const j of [i - 1, i + 1, i - W, i + W]) if (j >= 0 && j < N && TK.lab[j] && gOf[TK.lab[j]] >= 0) hit = gOf[TK.lab[j]]; if (hit >= 0) { px.push(i); who[hit] = (who[hit] || 0) + 1; } }
+      const ends = places(px, W).length, g = +(Object.entries(who).sort((p, q) => q[1] - p[1])[0] || [t[0]])[0], tall = gpart[g].kind === 'text' ? gMax[g] : gsize(gl[g]);
+      fill /= own; by /= c.n; let fat = 0; for (const v of solid) if (v > fat) fat = v; const slim = 2 * fat / Math.hypot(pw, c.y1 - c.y0 + 1); let bn = 0; for (let y = c.y0; y <= c.y1; y++) for (let x = c.x0; x <= c.x1; x++) { const i = y * W + x; if (c.lab[i] === c.id && dTk[i] < rw) bn++; } bn /= c.n;
+      SEG.dbg.thin.push(['slim', +slim.toFixed(2), 'near', +bn.toFixed(2), +rw.toFixed(1), c.n, +c.len.toFixed(0), +c.md.toFixed(1), ends, +fill.toFixed(2), +(c.len / tall).toFixed(2), blade(c)]);
+      const rope = ends > 1 && !blade(c) && c.len > c.md * 48;   /* a chain or a wire that hangs between letters */
+      if (!rope && (fill > 1.5 || by > .85) || (ends < 2 && (blade(c) || c.len < tall * 1.5)) || (ends > 1 && !rope && c.len < tall * .5)) { gpart[g].comps.push(c); gpart[g].n += c.n; continue; }
+    }
     const hold = t.find(k => gpart[k].kind === 'text') ?? (t.length ? -1 : gl.findIndex((g, k) => gpart[k].kind === 'text' && inside(c, k)));
     if (hold >= 0 && c.len < maxDim * .4 && blade(c)) { gpart[hold].comps.push(c); gpart[hold].n += c.n; continue; }
     const inText = gl.findIndex((g, k) => gpart[k].kind === 'text' && inside(c, k) && hugs(c));
@@ -1327,9 +1365,19 @@ function findGlyphs(k) {
   const {W, H, M, plab, clab, dt, rgba} = SEG, pt = k < 0 ? allParts() : SEG.parts[k], [X0, Y0, X1, Y1] = pt.bbox, C = new Map(), mine = i => k < 0 ? plab[i] > 0 : plab[i] === k + 1;   /* k = -1: the whole typed text, whatever parts were found in it */
   if (!SEG.llab) SEG.llab = new Int32Array(W * H); const L = SEG.llab;
   for (let y = Y0; y <= Y1; y++) for (let x = X0; x <= X1; x++) { const i = y * W + x; if (!M[i] || !mine(i)) continue; const c = clab[i]; let b = C.get(c); if (!b) C.set(c, b = {id: c, x0: x, x1: x, y0: y, y1: y, n: 0}); b.x0 = Math.min(b.x0, x); b.x1 = Math.max(b.x1, x); b.y0 = Math.min(b.y0, y); b.y1 = Math.max(b.y1, y); b.n++; }
-  let B = [...C.values()]; const to = new Map();
+  let B = [...C.values()], mh = 1; const to = new Map(), whole = S.parts.cut > 1 && !S.text.on, area = {W, H, M, dt, lab: L, box: [X0, Y0, X1, Y1], rw: SEG.dbg.rw, log: SEG.dbg.log = []};
+  if (whole) {
+    const at = (k + 1) * 4096, J = SEG.jlab || (SEG.jlab = labelComps(M, W, H).lab), ids = new Map();
+    for (let y = Y0; y <= Y1; y++) for (let x = X0; x <= X1; x++) { const i = y * W + x; if (M[i] && mine(i) && clab[i]) { const q = clab[i] * 65536 + J[i]; if (!ids.has(q)) ids.set(q, ids.size + 1); } }
+    const fine = ids.size < 2000, first = new Map(); for (const [q, v] of ids) { const a = Math.floor(q / 65536); if (!first.has(a)) first.set(a, v); }
+    for (let y = Y0; y <= Y1; y++) for (let x = X0; x <= X1; x++) { const i = y * W + x; if (mine(i)) L[i] = !clab[i] ? 0 : at + (!fine ? clab[i] : M[i] ? ids.get(clab[i] * 65536 + J[i]) : first.get(clab[i]) || clab[i]); else if (L[i] > at && L[i] < at + 4096) L[i] = 0; }
+    /* only this part's own labels may be looked at */
+    const own = new Uint8Array(W * H); for (let y = Y0; y <= Y1; y++) for (let x = X0; x <= X1; x++) { const i = y * W + x; own[i] = M[i] && mine(i) ? 1 : 0; } area.M = own;
+    if (S.parts.join) return out(joinedShapes({...area, first: at + 2048}));
+    const w = wholeLetters(area); B = w.list; mh = w.mh; area.rows = w.core; area.ch = w.ch;
+  } else {
   /* the usual letter height: half of the metal is in pieces at least this tall, so scraps don't count */
-  let mh = 1, half = 0; for (const b of B.slice().sort((p, q) => (q.y1 - q.y0) - (p.y1 - p.y0))) { half += b.n; mh = b.y1 - b.y0 + 1; if (half >= pt.n / 2) break; }
+  let half = 0; for (const b of B.slice().sort((p, q) => (q.y1 - q.y0) - (p.y1 - p.y0))) { half += b.n; mh = b.y1 - b.y0 + 1; if (half >= pt.n / 2) break; }
   const big = B.filter(b => b.y1 - b.y0 + 1 > mh * .52);
   for (const b of B) { to.set(b.id, b.id); if (big.includes(b) || !big.length) continue; let best = null, bd = 1e9; for (const q of big) { const ov = Math.min(b.x1, q.x1) - Math.max(b.x0, q.x0), dy = Math.max(0, q.y0 - b.y1, b.y0 - q.y1), d = dy + Math.max(0, -ov) * 1.5; if (d < bd) { bd = d; best = q; } } if (best && (bd < mh * .5 || b.n < pt.n * .012)) { to.set(b.id, best.id); } }
   /* halves of a broken letter that sit above each other belong together */
@@ -1337,8 +1385,9 @@ function findGlyphs(k) {
   loose.forEach((b, i) => { for (let j = 0; j < i; j++) { const q = loose[j], ov = Math.min(b.x1, q.x1) - Math.max(b.x0, q.x0), gap = Math.max(q.y0 - b.y1, b.y0 - q.y1); if (to.get(q.id) === q.id && ov > .4 * Math.min(b.x1 - b.x0, q.x1 - q.x0) && gap < mh * .15) { to.set(b.id, q.id); break; } } });
   for (const b of B) { const t = to.get(b.id); if (t !== b.id) { const q = C.get(t); q.x0 = Math.min(q.x0, b.x0); q.x1 = Math.max(q.x1, b.x1); q.y0 = Math.min(q.y0, b.y0); q.y1 = Math.max(q.y1, b.y1); } }
   for (let y = Y0; y <= Y1; y++) for (let x = X0; x <= X1; x++) { const i = y * W + x; if (mine(i) && clab[i]) L[i] = (k + 1) * 4096 + (to.get(clab[i]) || clab[i]); }
-  B = B.filter(b => to.get(b.id) === b.id).map(b => ({...b, id: (k + 1) * 4096 + b.id})); let next = (k + 1) * 4096 + 2048;
-  if (S.text.on) return out(B);
+  B = B.filter(b => to.get(b.id) === b.id).map(b => ({...b, id: (k + 1) * 4096 + b.id}));
+  }
+  let next = (k + 1) * 4096 + 2048; if (S.text.on) return out(B);
   /* sort the pixels into two colours; the one that hugs the rim is the outline, the other one the letter fronts */
   const px = []; for (let i = 0; i < W * H; i++) if (M[i] && plab[i] === k + 1 && i % 3 === 0) px.push(i);
   const at = i => [rgba[i * 4], rgba[i * 4 + 1], rgba[i * 4 + 2]], far = (i, c) => Math.hypot(rgba[i * 4] - c[0], rgba[i * 4 + 1] - c[1], rgba[i * 4 + 2] - c[2]);
@@ -1356,34 +1405,134 @@ function findGlyphs(k) {
       if (best) { for (let y = a.y0; y <= a.y1; y++) for (let x = a.x0; x <= a.x1; x++) if (L[y * W + x] === a.id) L[y * W + x] = best.id; best.x0 = Math.min(best.x0, a.x0); best.x1 = Math.max(best.x1, a.x1); best.y0 = Math.min(best.y0, a.y0); best.y1 = Math.max(best.y1, a.y1); best.n += a.n; rows.delete(best.id); B.splice(i, 1); again = true; } }
   }
   /* the cheapest path from top to bottom. First along the outline colour; then through the thinnest metal, only in clearly wide pieces */
-  const seam = (b, m, col) => {
+  const seam = (b, m, col, toll) => {
     const h = b.y1 - b.y0 + 1, lo = b.x0 + m, n = b.x1 - m - lo + 1; if (n < 3) return null; let c0 = new Float32Array(n), c1 = new Float32Array(n); const from = new Int8Array(n * h);
-    for (let y = 0; y < h; y++) { for (let x = 0; x < n; x++) { let bst = c0[x], d = 0; if (x && c0[x - 1] + .05 < bst) { bst = c0[x - 1] + .05; d = -1; } if (x < n - 1 && c0[x + 1] + .05 < bst) { bst = c0[x + 1] + .05; d = 1; } const i = (y + b.y0) * W + x + lo; c1[x] = bst + (M[i] && L[i] === b.id ? (col && !face(i) ? .08 : 1) : .01); from[y * n + x] = d; } [c0, c1] = [c1, c0]; }
-    let e = 0; for (let x = 1; x < n; x++) if (c0[x] < c0[e]) e = x; return {cost: c0[e] / h, e, from, lo, n, h};
+    for (let y = 0; y < h; y++) { for (let x = 0; x < n; x++) { let bst = c0[x], d = 0; if (x && c0[x - 1] + .05 < bst) { bst = c0[x - 1] + .05; d = -1; } if (x < n - 1 && c0[x + 1] + .05 < bst) { bst = c0[x + 1] + .05; d = 1; } const i = (y + b.y0) * W + x + lo; c1[x] = bst + (M[i] && L[i] === b.id ? (col && !face(i) ? .08 : 1) : toll && !M[i] && encl(i) ? .16 : .01); from[y * n + x] = d; } [c0, c1] = [c1, c0]; }
+    let e = 0; for (let x = 1; x < n; x++) if (c0[x] < c0[e]) e = x;
+    let hole = 0; if (whole) for (let y = h - 1, x = e; y >= 0; y--) { const i = (y + b.y0) * W + x + lo; if (!M[i] && encl(i)) hole++; x += from[y * n + x]; }
+    return {cost: (c0[e] - (toll ? hole * .15 : 0)) / h, hole, e, from, lo, n, h};
   };
+  /* empty places that are closed in by the logo, like the inside of a D */
+  let INN = null; const encl = i => { if (!INN) { INN = new Uint8Array(W * H); const st = []; const go = j => { if (!INN[j] && !M[j]) { INN[j] = 1; st.push(j); } }; for (let x = 0; x < W; x++) { go(x); go((H - 1) * W + x); } for (let y = 0; y < H; y++) { go(y * W); go(y * W + W - 1); } while (st.length) { const j = st.pop(), x = j % W; if (x) go(j - 1); if (x < W - 1) go(j + 1); if (j >= W) go(j - W); if (j < W * (H - 1)) go(j + W); } } return !INN[i]; };
   for (let q = 0; q < B.length && B.length < 60; q++) {
     const b = B[q], w = b.x1 - b.x0 + 1, h = b.y1 - b.y0 + 1; if (h < 8 || h < mh * .5) continue; let c = null;
-    if (two && w > h * .85) { c = seam(b, Math.round(h * .27), true); if (c && c.cost > .078) c = null; }
-    if (!c && w >= h * 1.4) { c = seam(b, Math.round(h * .42), false); if (c && c.cost > .34) c = null; }
+    const more = b.m || 0;
+    if (whole) { let l = W, e = -1; for (const y of area.rows) if (y >= b.y0 && y <= b.y1) for (let x = b.x0; x <= b.x1; x++) { const i = y * W + x; if (L[i] === b.id && M[i]) { if (x < l) l = x; if (x > e) e = x; } } b.cw = (e - l + 1) / area.ch; if (!b.m) SEG.dbg.log.push(['w', +b.cw.toFixed(2)]); if (b.cw < .95) continue; }
+    if (two && w > h * .85) { c = seam(b, Math.round(h * .27 + more), true); if (c && c.cost > .078) c = null; }
+    if (!c && w >= h * 1.4) { c = seam(b, Math.round(h * .42 + more), false); if (c && c.cost > .34) c = null; }
     if (!c) continue;
+    if (whole && c.hole > mh * .12) {
+      /* this path runs through a closed-in space: the inside of a D, or the space between two letters that touch twice. A path that costs about the same and goes around it is the better one */
+      const col = two && c.cost <= .078, o = seam(b, Math.round(h * (col ? .27 : .42) + more), col, true);
+      SEG.dbg.log.push(['hole', +b.cw.toFixed(2), +(c.hole / mh).toFixed(2), +c.cost.toFixed(3), col, o ? +o.cost.toFixed(3) : 0, o ? +(o.hole / mh).toFixed(2) : 0, c.e / c.n, o ? o.e / o.n : 0]);
+      if (b.cw < 1.3) continue;
+      if (o && b.cw < 1.7 && o.hole < mh * .04 && o.cost < c.cost * 1.25 && o.e > o.n * .25 && o.e < o.n * .75) c = o;
+    }
     const nb = {id: next++, x0: W, x1: 0, y0: H, y1: 0, n: 0}, ob = {id: b.id, x0: W, x1: 0, y0: H, y1: 0, n: 0};
     for (let y = c.h - 1, x = c.e; y >= 0; y--) { for (let xx = b.x0; xx <= b.x1; xx++) { const i = (y + b.y0) * W + xx; if (L[i] !== b.id) continue; const t = xx > x + c.lo ? nb : ob; L[i] = t.id; if (M[i]) { t.n++; t.x0 = Math.min(t.x0, xx); t.x1 = Math.max(t.x1, xx); t.y0 = Math.min(t.y0, y + b.y0); t.y1 = Math.max(t.y1, y + b.y0); } } x += c.from[y * c.n + x]; }
     /* a real letter is tall and has some weight. If one side is only a swash, a serif or a thin tail, the cut is undone */
-    const ok = o => two ? o.n : o.n && o.y1 - o.y0 + 1 >= Math.min(h, mh) * .4 && o.n >= b.n * .13 && o.x1 - o.x0 + 1 >= h * .16;
+    const ok = o => whole ? o.n >= b.n * .1 && o.y1 - o.y0 + 1 >= Math.min(h, mh) * .45 && o.x1 - o.x0 + 1 >= h * .16 : two ? o.n : o.n && o.y1 - o.y0 + 1 >= Math.min(h, mh) * .4 && o.n >= b.n * .13 && o.x1 - o.x0 + 1 >= h * .16;
     if (ok(nb) && ok(ob)) { B[q] = ob; B.push(nb); q--; }
     else for (let y = b.y0; y <= b.y1; y++) for (let x = b.x0; x <= b.x1; x++) { const i = y * W + x; if (L[i] === nb.id) L[i] = b.id; }
+    if (whole && L && !(ok(nb) && ok(ob)) && more < h * .5) { b.m = more + h * .17; q--; }
   }
-  return out(B);
+  return out(whole ? sweepScraps(area) : B);
+}
+/* letters the user joined or cut by hand. They are kept as a small map of numbers, one for each pixel */
+function handLetters() {
+  let U = SEG.userL; if (!U || S.text.on || !SEG.plab) return null; const {W, H, M, plab} = SEG;
+  if (U.name !== LOGO.name || Math.abs(U.W / U.H - W / H) > .04) { SEG.userL = null; IDB.set('letters', null); toast(T('Your hand-made letters were reset because the cut-out changed.'), 4000); return null; }
+  if (U.W !== W || U.H !== H) { const l = new Uint8Array(W * H); for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) l[y * W + x] = U.lab[Math.min(U.H - 1, Math.floor((y + .5) * U.H / H)) * U.W + Math.min(U.W - 1, Math.floor((x + .5) * U.W / W))]; U = SEG.userL = {...U, lab: l, W, H}; }
+  const L = Int32Array.from(spread(U.lab, M, W, H)), B = new Map();
+  for (let i = 0; i < W * H; i++) { const a = L[i]; if (!a || !M[i]) continue; const x = i % W, y = (i / W) | 0; let b = B.get(a); if (!b) B.set(a, b = {id: a, x0: x, x1: x, y0: y, y1: y, n: 0, of: {}}); b.x0 = Math.min(b.x0, x); b.x1 = Math.max(b.x1, x); b.y0 = Math.min(b.y0, y); b.y1 = Math.max(b.y1, y); b.n++; b.of[plab[i]] = (b.of[plab[i]] || 0) + 1; }
+  SEG.llab = L; return [...B.values()].map(b => ({k: Math.max(0, Object.entries(b.of).sort((p, q) => q[1] - p[1])[0][0] - 1), id: b.id, x: (b.x0 + b.x1) / 2, y: (b.y0 + b.y1) / 2, h: b.y1 - b.y0 + 1, still: U.still.includes(b.id)}));
+}
+function lettersByHand() {
+  if (!SEG.plab || !TRACE || S.text.on) return; const {W, H, M, plab, rgba} = SEG, lab = new Uint8Array(W * H), old = SEG.llab, still = [], ids = new Map(), hand = handLetters();
+  const U = hand ? hand.map(g => ({letter: g.id, lab: SEG.llab, still: g.still})) : letterUnits().map(u => ({...u, still: !u.gn}));
+  for (const u of U) { const n = ids.size + 1; if (n > 250) break; ids.set(u, n); if (u.still) still.push(n); for (let i = 0; i < W * H; i++) if (M[i] && (u.letter ? u.lab[i] === u.letter : u.k < 0 || plab[i] === u.k + 1)) lab[i] = n; }
+  SEG.llab = old; playing = false; updPlay(); PAINT.on = true;
+  openLetters({frame: UI.frame, W, H, M, rgba, lab, still, T, esc, toast, done: r => {
+    PAINT.on = false; if (!r) return;
+    SEG.userL = {...r, W, H, name: LOGO.name}; IDB.set('letters', SEG.userL); S.parts.join = false; schedule('geo', 0); renderPane(); saveLater();
+    toast(T(lettersOn() ? 'Letters updated' : 'Letters saved. Choose a letter motion to see them move.'), 3200);
+  }});
+}
+const surfPic = (key, round) => { const i = SURF.keys.indexOf(key), n = SURF.across, rows = Math.ceil(SURF.keys.length / n); return `<span class="sw${round ? '' : ' sq'}" style="background-image:url(${SURF.f});background-size:${n * 100}% ${rows * 100}%;background-position:${(i % n) * 100 / (n - 1)}% ${rows > 1 ? Math.floor(i / n) * 100 / (rows - 1) : 0}%"></span>`; };
+const gradBar = () => gradCss(S.paint.flip ? S.paint.stops.map(s => ({c: s.c, p: 1 - s.p})) : S.paint.stops, 0);
+function colourCard(m) {
+  const cm = S.obj.colorMode, P = S.paint, mix = artTone() && (cm === 'gradient' || SKIN.img) ? H.sl('paint.mix', 'Keep the light and dark of the logo', 0, 1, .01, 'pct') : '', each = H.tg('paint.each', 'Every letter by itself');
+  let h = H.seg('obj.colorMode', [['original', 'Original Color'], ['solid', 'Solid Color'], ['gradient', 'Gradient'], ['image', 'Picture']]);
+  if (cm === 'gradient') {
+    h += `<div class="l3grads">${GRADS.map(g => `<button type="button" data-grad="${g[0]}" title="${esc(T(g[1]))}" aria-label="${esc(T(g[1]))}" style="background:${g[3] === 'edge' ? `radial-gradient(ellipse at center,${g[2].slice().reverse().map(([c, p]) => c + ' ' + Math.round((1 - p) * 75) + '%').join(',')})` : gradCss(g[2], g[4])}"></button>`).join('')}</div>` +
+      H.sub('Your colours') + `<div class="l3gbar" id="l3GBar" style="background:${gradBar()}"></div>` +
+      P.stops.map((s, i) => `<div class="l3stop">${H.col(`paint.stops.${i}.c`)}<input type="range" data-set="paint.stops.${i}.p" data-f="pct" min="0" max="1" step=".01" value="${s.p}" style="--p:${s.p * 100}%" aria-label="${esc(T('Place of this colour'))}">${P.stops.length > 2 ? `<button type="button" class="l3btn sm ghost" data-act="stopDel" data-i="${i}" aria-label="${esc(T('Remove this colour'))}">×</button>` : ''}</div>`).join('') +
+      `<div class="l3row">${P.stops.length < 6 ? `<button type="button" class="l3btn sm" data-act="stopAdd">+ ${esc(T('Colour'))}</button>` : ''}<button type="button" class="l3btn sm ghost" data-act="stopFlip">${esc(T('Turn around'))}</button></div>` +
+      H.sub('Direction') + H.chips('paint.type', [['straight', 'Straight'], ['round', 'From the middle'], ['edge', 'From the edge'], ['sweep', 'Around'], ['liquid', 'Liquid']]) +
+      (['straight', 'sweep', 'liquid'].includes(P.type) ? H.sl('paint.angle', 'Angle', 0, 360, 1, 'deg') : '') + (P.type === 'edge' ? '' : each) + mix + H.note('Works with every material. On Chrome, Gold or Glass the gradient shines like coloured metal or glass.');
+  } else if (cm === 'image') {
+    h += `<label class="l3btn wide" for="l3PicFile">${esc(T(SKIN.img ? 'Change picture' : 'Choose picture'))}</label>` + (SKIN.img ? H.sl('paint.zoom', 'Size', .2, 4, .01, 'pct') + H.sl('paint.x', 'Left and right', -1, 1, .01, 'pct') + H.sl('paint.y', 'Up and down', -1, 1, .01, 'pct') + H.sl('paint.turn', 'Turn', -180, 180, 1, 'deg') + each + mix : '') + H.note('Fills the logo with your picture: marble, clouds, fire, a city at night…');
+  } else h += `<div class="l3row">${H.col('obj.color')}</div>` + H.note(cm === 'original' ? (m.side ? 'The front keeps your logo colours. The sides use the material colour.' : 'The front keeps your logo colours. The sides use the logo\'s main colour.') : 'The whole shape is filled with this colour. Detail relief keeps the logo\'s lines visible.');
+  return H.card('Colour', h);
+}
+/* ---- ready finishes and the user's own */
+let MINE = []; try { MINE = JSON.parse(lsGet('l3d.myMats') || '[]').filter(q => q && q.s && q.s.mat).slice(0, 16); } catch (e) { MINE = []; }
+function finishCard() {
+  return H.card('Ready finishes', [...new Set(FINISHES.map(f => f.g))].map(g => H.sub(g) + `<div class="l3tiles">${FINISHES.filter(f => f.g === g).map(f => `<button type="button" data-finish="${f.id}">${surfPic('f:' + f.id)}${esc(T(f.n))}</button>`).join('')}</div>`).join('') + H.note('One tap sets the material, the colour and the surface together. The motion stays as it is.')) +
+    H.card('My materials', (MINE.length ? `<div class="l3tiles">${MINE.map((q, i) => `<span class="l3mine"><button type="button" data-mine="${i}"><span class="sw"${/^data:image\/(webp|png|jpeg);base64,[\w+/=]+$/.test(q.t || '') ? ` style="background-image:url(${q.t})"` : ''}></span>${esc(q.n)}</button><button type="button" class="x" data-act="mineDel" data-i="${i}" aria-label="${esc(T('Delete'))}">×</button></span>`).join('')}</div>` : '') +
+      `<button type="button" class="l3btn sm" data-act="mineSave"${MINE.length > 15 ? ' disabled' : ''}>+ ${esc(T('Save this look as my material'))}</button>` + H.note('Keeps the material, colours, gradient and texture in this browser, so you can use them on your next logo.'));
+}
+const gradStops = g => g[2].map(([c, p]) => ({c, p}));
+function applyFinish(f) {
+  snap(); const [id, over] = f.mat, m = matDef(id), g = f.grad && GRADS.find(q => q[0] === f.grad), t = TEXTURES.find(q => q.id === f.tex[0]), two = S.obj.two;
+  S.mat = {...deep(DEF.mat), id: m.id, ...m.p, ...over}; S.tex = {...deep(DEF.tex), ...(t ? {id: t.id, asColor: true, cover: 1, ...t.set, ...f.tex[1]} : {})};
+  if (g || f.paint) { S.paint = {...deep(DEF.paint), mix: S.paint.mix, ...(g ? {stops: gradStops(g), type: g[3], angle: g[4]} : deep(f.paint))}; S.obj.colorMode = 'gradient'; } else { S.obj.colorMode = 'solid'; S.obj.color = f.color; }
+  const torn = f.torn || 0; if (torn !== S.obj.torn) { S.obj.torn = torn; schedule('cut', 0); } S.obj.two = false; if (two) schedule('geo', 0); lookChanged(); toast(T(f.n));
+}
+function lookChanged() { schedule('mat', 0); if (Object.keys(AURA).length) schedule('coils', 120); renderSrc(); renderPane(); snapLater(); saveLater(); }
+function applyMine(q) { snap(); const two = S.obj.two, s = cleanSettings(q.s); S.mat = merge(deep(DEF.mat), s.mat || {}); S.tex = merge(deep(DEF.tex), s.tex || {}); S.paint = merge(deep(DEF.paint), s.paint || {}); for (const k of ['colorMode', 'color', 'two', 'side', 'glow']) if (s.obj && k in s.obj) S.obj[k] = s.obj[k]; if (S.tex.id === 'own' && !OWN.tile) { S.tex.id = 'none'; toast(T('This look used your own texture. Choose the picture again in the Texture tab.'), 4500); } else toast(q.n); if (two !== S.obj.two) schedule('geo', 0); lookChanged(); }
+function saveMine() {
+  const o = S.obj, g = S.obj.colorMode === 'gradient', t = S.tex.id === 'own' ? T('Own texture') : S.tex.id !== 'none' ? T((TEXTURES.find(q => q.id === S.tex.id) || {n: (PATS.find(q => q[0] === S.tex.id) || ['', ''])[1]}).n) : '', base = [T(matDef(S.mat.id).n), t || (g ? T('Gradient') : '')].filter(Boolean).join(' + '), n = MINE.filter(q => q.n.startsWith(base)).length;
+  MINE.push({n: base + (n ? ' ' + (n + 1) : ''), t: ballPic(makeMaterial('face')), s: deep({mat: S.mat, tex: S.tex, paint: S.paint, obj: {colorMode: o.colorMode, color: o.color, two: o.two, side: o.side, glow: o.glow}})});
+  if (lsSet('l3d.myMats', JSON.stringify(MINE)) === false) { MINE.pop(); toast(T('This browser has no space left for more materials.'), 4000); } else toast(T('Saved in My materials')); renderPane();
+}
+/* a small picture of a material on a ball */
+function ballPic(M) {
+  const sc = new THREE.Scene(); sc.environment = envFor('studio'); const cam = new THREE.PerspectiveCamera(30, 1, .1, 10); cam.position.set(0, 0, 3.9); const key = new THREE.DirectionalLight(0xffffff, 2); key.position.set(2, 3, 4); sc.add(key);
+  const sph = new THREE.Mesh(new THREE.SphereGeometry(1, 48, 32), M), c = canvas(96, 96), save = {w: SIZE.w, h: SIZE.h, ss: SIZE.ss}; sph.rotation.y = -Math.PI / 2; sc.add(sph);
+  R.setSize(96, 96, false); R.setRenderTarget(null); R.setClearColor(0, 0); R.clear(); R.render(sc, cam); c.getContext('2d').drawImage(R.domElement, 0, 0); sph.geometry.dispose(); M.dispose(); setRenderSize(save.w, save.h, save.ss); DIRTY = true; return c.toDataURL('image/webp', .85);
+}
+function pickTexture(id) {
+  const t = TEXTURES.find(q => q.id === id), was = isNew(S.tex.id); if (S.tex.id === id) return;
+  if (t || id === 'own') { Object.assign(S.tex, {id, asColor: true, cover: 1, turn: 0, ...(t ? t.set : {scale: 2, relief: .35})}); if (t && t.g === 'Metal' && matDef(S.mat.id).orig && id !== 'rust') { S.mat.metal = 1; S.tex.cover = S.obj.colorMode === 'original' ? 0 : .5; } }
+  else { S.tex.id = id; if (was) Object.assign(S.tex, deep(DEF.tex), {id}); }
+  onChange('tex.id'); snapLater(); renderPane();
+}
+function lettersCard() {
+  if (S.text.on) return '';
+  return H.card('Letters of this logo', H.tg('parts.join', 'Keep joined letters together') + H.note('Letters that touch each other then move as one piece. Off: every letter moves by itself, with its tips and tails.') +
+    (S.parts.cut < 2 ? `<div class="l3row" style="margin-top:10px"><button type="button" class="l3btn sm acc" data-act="newLetters">${esc(T('Find whole letters again'))}</button></div>` + H.note('This project was made with the older letter finding, which could cut off tips. Parts you changed by hand go back to automatic.') : '') +
+    `<div class="l3row" style="margin-top:10px"><button type="button" class="l3btn sm" data-act="fixLetters">${esc(T('Fix letters by hand'))}</button>${SEG.userL ? `<button type="button" class="l3btn sm ghost" data-act="autoLetters">${esc(T('Back to automatic'))}</button>` : ''}</div>`);
+}
+/* line by line, left to right */
+function readOrder(G) {
+  const mh = G.map(g => g.h).sort((a, b) => a - b)[G.length >> 1] || 1; G.sort((a, b) => a.y - b.y); let line = 0; G.forEach((g, i) => { if (i && g.y - G[i - 1].y > mh * .5) line++; g.line = line; });
+  return G.sort((a, b) => a.line - b.line || a.x - b.x);
 }
 /* every letter of the logo in reading order; objects and chains stay whole */
 function letterUnits() {
   if (S.text.on && COMPLEX.test(S.text.value)) return [{k: -1, gi: 0, gn: 1}];   /* Khmer and similar scripts are never cut up: the text moves as one piece */
-  SEG.llab = null; const P = SEG.parts, text = P.map((p, k) => k).filter(k => P[k].kind === 'text' || S.text.on || P.length === 1), plain = !segMode(), units = [];
+  SEG.llab = null;
+  if (SEG.userL && !S.parts.join) {
+    const G = handLetters(), plain = !segMode();
+    if (G) { const go = readOrder(G.filter(g => !g.still)); return [...go.map((g, gi) => ({k: g.k, letter: g.id, lab: SEG.llab, li: gi, gi, gn: go.length, plain})), ...G.filter(g => g.still).map(g => ({k: g.k, letter: g.id, lab: SEG.llab, plain}))]; }
+  }
+  const P = SEG.parts, text = P.map((p, k) => k).filter(k => P[k].kind === 'text' || S.text.on || P.length === 1), plain = !segMode(), units = [];
   /* scraps next to a big picture are not the name */
   const all = P.reduce((a, p) => a + p.n, 0); for (let i = text.length - 1; i >= 0 && !S.text.on; i--) if (P[text[i]].n < all * .08) text.splice(i, 1);
   if (!text.length && P.filter(p => p.n > all * .08).length < 2) return [{k: -1, gi: 0, gn: 1}];   /* one picture, no separate name: it moves as one */
   let G = S.text.on ? findGlyphs(-1) : text.flatMap(findGlyphs); if (G.length < 2 && P.length > 1) { G = P.map((p, k) => ({k, id: 0, x: (p.bbox[0] + p.bbox[2]) / 2, y: (p.bbox[1] + p.bbox[3]) / 2, h: p.bbox[3] - p.bbox[1] + 1})); text.push(...P.map((_, k) => k)); }
-  const mh = G.map(g => g.h).sort((a, b) => a - b)[G.length >> 1] || 1; G.sort((a, b) => a.y - b.y); let line = 0; G.forEach((g, i) => { if (i && g.y - G[i - 1].y > mh * .5) line++; g.line = line; }); G.sort((a, b) => a.line - b.line || a.x - b.x);
+  readOrder(G);
   G.forEach((g, gi) => units.push({k: Math.max(0, g.k), letter: g.id, lab: g.id ? SEG.llab : null, li: gi, gi, gn: G.length, plain}));
   P.forEach((_, k) => { if (!text.includes(k)) units.push({k, plain}); });
   return units;
@@ -1432,15 +1581,17 @@ function clearSegs() {
   SEGS = [];
 }
 function buildSegs() {
-  clearSegs(); ensureItems();
-  const units = [];
+  clearSegs(); ensureItems(); SEG.jlab = null;
+  const units = []; SEG.llab = null;
   if (lettersOn() && SEG.parts.length) units.push(...letterUnits());
   if (units.length) { /* letters */ }
   else if (!segMode()) units.push({k: -1});
-  else SEG.parts.forEach((pt, k) => { const it = S.parts.items[pt.key]; if (pt.kind === 'text' && it.letters && pt.letters.length > 1) pt.letters.forEach((c, li) => units.push({k, letter: c, li})); else units.push({k}); });
+  else SEG.parts.forEach((pt, k) => { const it = S.parts.items[pt.key]; 
+    if (pt.kind === 'text' && it.letters && S.parts.cut > 1 && !S.text.on) { const hand = !S.parts.join && handLetters(), G = readOrder(hand ? hand.filter(g => g.k === k) : findGlyphs(k)); if (G.length > 1) G.forEach((g, li) => units.push({k, letter: g.id, lab: SEG.llab, li})); else units.push({k}); }
+    else if (pt.kind === 'text' && it.letters && pt.letters.length > 1) pt.letters.forEach((c, li) => units.push({k, letter: c, li})); else units.push({k}); });
   const total = SEG.parts.reduce((s, p) => s + p.n, 0) || 1;
   for (const u of units) {
-    try { const B = traceBudget(), s = buildUnit(u, u.k < 0 ? B : Math.max(400, Math.round(B * SEG.parts[u.k].n / total / (u.letter ? (u.gn ? units.filter(q => q.k === u.k).length : SEG.parts[u.k].letters.length) : 1)))); if (s) SEGS.push(s); }
+    try { const B = traceBudget(), s = buildUnit(u, u.k < 0 ? B : Math.max(400, Math.round(B * SEG.parts[u.k].n / total / (u.letter ? units.filter(q => q.k === u.k).length : 1)))); if (s) SEGS.push(s); }
     catch (e) { console.error(e); }
   }
   const bb = new THREE.Box3(); for (const s of SEGS) bb.union(s.box);
@@ -1517,7 +1668,9 @@ function segMat(s, kind) {
   const m = makeMaterial(kind, {id, ...matDef(id).p}); s.own.push(m); return m;
 }
 function assignSegMaterials() {
+  const fine = isNew(S.tex.id);
   for (const s of SEGS) {
+    if (fine && s.mesh && Array.isArray(s.mesh.material)) boxUV(s.mesh.geometry);
     s.own = s.own.filter(m => { if (s.ov && m === s.ov.material) return true; disposeMat(m); return false; });
     if (s.matKind === 'two' && s.mesh) s.mesh.material = [segMat(s, 'face'), segMat(s, 'side'), segMat(s, 'bevel')];
     else if (s.matKind === 'carve' && s.mesh) s.mesh.material = [segMat(s, 'carve'), segMat(s, 'side'), segMat(s, 'bevel')];
@@ -1835,7 +1988,7 @@ async function addLibModel(lid, style = '', tab = 'models') {
   try {
     const id = 'm' + Date.now().toString(36) + Math.floor(Math.random() * 1296).toString(36), rec = {id, name: LIB[lid].n, files: [], lib: lid}, u = await buildModel(rec);
     snap(); S.models[id] = {...modelDefaults(u), ...(lid === 'hand' ? handStyle(style || LIB.hand.def.style) : {})}; MSEGS.push(u); MODEL_RECS.push(rec); saveModelRecs(); LOGO_MESH.add(u.base); applyModelMaterial(u); if (PHONE) setTimeout(() => { if (GUARD === 'model') guard(''); }, 6000);
-    if (tab === 'models') { MSEL = id; SEG.sel = -1; TAB = 'models'; } else HSEL = id; placeFloor(); renderPane(); snapLater(); saveLater(); DIRTY = true; if (tab === 'models') toast(T('Model added. Drag the handles to place it.'), 3500); busy(''); return id;
+    if (tab === 'models') { MSEL = id; SEG.sel = -1; TAB = 'models'; } else if (tab !== 'look') HSEL = id; placeFloor(); renderPane(); snapLater(); saveLater(); DIRTY = true; if (tab === 'models') toast(T('Model added. Drag the handles to place it.'), 3500); busy(''); return id;
   } catch (e) { console.error(e); toast(T('Could not load this model. Check that all the m-….glb files are next to index.html.'), 6500); guard(''); }
   busy('');
 }
@@ -1973,6 +2126,7 @@ function modelsPane(title = '3D models') {
 }
 
 /* ---------------------------------------------------------------- fix parts by hand: a brush over the flat logo */
+let OLD_PARTS = false;   /* the settings come from before whole letters: parts painted back then need the old outline size */
 const PAINT = {on: false, lab: null, metas: null, cur: 1, brush: 10, undo: [], el: null, cv: null, last: null};
 function openPaint() {
   if (!SEG.plab || !TRACE) return;
@@ -2368,6 +2522,8 @@ function ledSwitch() {
 }
 /* saved before Off gave the light back: the scene is gone but its light is still there */
 function healLed(s, raw) {
+  /* parts that were given their own shape, motion or place keep the letter finding they were made with */
+  if (raw && raw.parts && !('cut' in raw.parts)) { const std = ['text', 'object', 'line'].map(segDefaults); s.parts.cut = Object.values(raw.parts.items || {}).some(it => it && !std.some(d => Object.keys(d).every(k => !(k in it) || it[k] === d[k]))) ? 1 : 2; OLD_PARTS = true; }
   if (raw && raw.led && !('back' in raw.led) && s.led.id === 'none' && s.led.c1 && Object.values(LED_LIGHT).includes(s.fx.light)) s.fx.light = plainLight(s);
   return s;
 }
@@ -2391,20 +2547,78 @@ function applyLighting() {
 function lightLevels() { const L = LIGHT_DEF[S.fx.light] || LIGHT_DEF.studio, k = S.fx.lightAmt * LK[0]; SCENE.environmentIntensity = k; KEY.intensity = L.key[1] * k; RIM.intensity = L.rim[1] * S.fx.lightAmt * LK[1]; FILL.intensity = L.fill[2] * k; SPOT.intensity = L.spot * k; }
 
 /* ================================================================ logo materials and textures */
+const FMAPS = {};   /* the detailed texture, laid over the whole front: colour, roughness with metal, glow */
+const tileOf = id => isNew(id) ? texture(id) : makePattern(id);
 function patternTex(id, which, rep) {
-  const p = makePattern(id), t = new THREE.CanvasTexture(which === 'col' ? p.col : p.hei);
+  const p = tileOf(id), t = new THREE.CanvasTexture(which === 'col' ? p.col : which === 'hei' ? p.hei : p[which]);
   t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(rep, rep); t.anisotropy = 4; t.channel = 1;
-  if (which === 'col') t.colorSpace = THREE.SRGBColorSpace;
+  if (which === 'col' || which === 'glo') t.colorSpace = THREE.SRGBColorSpace;
   return t;
+}
+/* how many tiles of a detailed texture fit across the logo. A long, low logo has small letters, so it gets more of them */
+const texFit = () => clamp(Math.sqrt(LOGO.w / LOGO.h), 1, 2.2), texRep = () => S.tex.scale * 1.5 * (isNew(S.tex.id) ? texFit() : 1);
+/* detailed textures go around the corner onto the walls at the same size as on the front (box mapping, like in Blender) */
+function boxUV(g) {
+  const key = TRACE.wd + '|' + TRACE.hd; if (g.userData.box === key) return; const p = g.attributes.position, ix = g.index, uv = new Float32Array(p.count * 2), A = new THREE.Vector3(), B = new THREE.Vector3(), C = new THREE.Vector3(), wd = TRACE.wd;
+  const put = (i, nx, ny, nz) => { const x = p.getX(i) / wd + .5, y = (p.getY(i) + TRACE.hd / 2) / wd, z = p.getZ(i) / wd; nx = Math.abs(nx); ny = Math.abs(ny); nz = Math.abs(nz); if (nz > nx && nz > ny) { uv[i * 2] = x; uv[i * 2 + 1] = y; } else if (nx > ny) { uv[i * 2] = z; uv[i * 2 + 1] = y; } else { uv[i * 2] = x; uv[i * 2 + 1] = z; } };
+  if (ix) { const n = g.attributes.normal; for (let i = 0; i < p.count; i++) put(i, n.getX(i), n.getY(i), n.getZ(i)); }
+  else for (let i = 0; i < p.count; i += 3) { A.fromBufferAttribute(p, i); B.fromBufferAttribute(p, i + 1).sub(A); C.fromBufferAttribute(p, i + 2).sub(A); B.cross(C); for (let j = i; j < i + 3; j++) put(j, B.x, B.y, B.z); }
+  g.setAttribute('uv2', new THREE.BufferAttribute(uv, 2)); g.userData.box = key;
+}
+const wallMap = (id, which) => { const t = patternTex(id, which, texRep()); t.channel = 2; return t; };
+/* the bumps of a texture as a normal map tile, as strong as on the front */
+function wallNormal(id) {
+  const p = texture(id), N = 512, src = canvas(N, N), x = src.getContext('2d', {willReadFrequently: true}); let out = src; x.imageSmoothingQuality = 'high'; x.drawImage(p.nrm || p.hei, 0, 0, N, N);
+  const t = S.tex, im = x.getImageData(0, 0, N, N), q = im.data;
+  if (p.nrm) { const k = t.relief * 2.6; for (let i = 0; i < q.length; i += 4) { const Z = Math.max(.2, q[i + 2] / 127.5 - 1), X = (q[i] / 127.5 - 1) / Z * k, Y = (q[i + 1] / 127.5 - 1) / Z * k, n = 1 / Math.hypot(X, Y, 1); q[i] = 127.5 + 127.5 * X * n; q[i + 1] = 127.5 + 127.5 * Y * n; q[i + 2] = 127.5 + 127.5 * n; } }
+  else {
+    const H = new Float32Array(N * N), k = t.relief * (p.flat ? 9 : 14) * S.tex.scale * 1.5 * N / relief().w / 8 / 255, M = N - 1; for (let i = 0; i < N * N; i++) H[i] = q[i * 4];
+    for (let y = 0; y < N; y++) for (let x2 = 0; x2 < N; x2++) {
+      const l = x2 - 1 & M, R2 = x2 + 1 & M, u = (y - 1 & M) * N, b = (y + 1 & M) * N, m = y * N, sx = k * (H[u + R2] + 2 * H[m + R2] + H[b + R2] - H[u + l] - 2 * H[m + l] - H[b + l]), sy = k * (H[b + l] + 2 * H[b + x2] + H[b + R2] - H[u + l] - 2 * H[u + x2] - H[u + R2]), n = 1 / Math.hypot(sx, sy, 1), o = (m + x2) * 4;
+      q[o] = 127.5 - 127.5 * sx * n; q[o + 1] = 127.5 + 127.5 * sy * n; q[o + 2] = 127.5 + 127.5 * n; q[o + 3] = 255;
+    }
+  }
+  x.putImageData(im, 0, 0); const T2 = new THREE.CanvasTexture(out); T2.wrapS = T2.wrapT = THREE.RepeatWrapping; T2.repeat.set(texRep(), texRep()); T2.anisotropy = 8; T2.channel = 2; return T2;
+}
+function faceMaps() {
+  if (FMAPS.done) return FMAPS; const p = texture(S.tex.id), t = S.tex, ar = LOGO.h / LOGO.w, w = Math.round(Math.min(PHONE ? 1024 : 2048, Math.sqrt((PHONE ? 8e5 : 2.4e6) / ar))), h = Math.max(8, Math.round(w * ar)), rep = texRep();
+  const mk = (c, col) => { const q = new THREE.CanvasTexture(c); q.anisotropy = 8; if (col) q.colorSpace = THREE.SRGBColorSpace; return q; };
+  if (t.asColor) {
+    const c = canvas(w, h), x = c.getContext('2d'), top = lay(p.col, w, h, rep, t.turn), solid = S.obj.colorMode === 'solid';
+    if (!solid && LOGO_TEX) { x.imageSmoothingQuality = 'high'; x.drawImage(LOGO_TEX.image, 0, 0, w, h); } else { x.fillStyle = solid ? S.obj.color : matDef(S.mat.id).base || '#ffffff'; x.fillRect(0, 0, w, h); }
+    x.globalCompositeOperation = 'multiply'; x.drawImage(top, 0, 0); x.globalCompositeOperation = 'source-over'; x.globalAlpha = clamp(t.cover ?? 1, 0, 1); x.drawImage(top, 0, 0); if (t.edge > 0 && SEG.M) wornEdge(c, strokeMap(), t.edge); FMAPS.col = mk(c, true); if (p.lit) FMAPS.col.wrapS = FMAPS.col.wrapT = THREE.MirroredRepeatWrapping;
+  }
+  if (p.orm) FMAPS.orm = mk(lay(p.orm, w, h, rep, t.turn)); if (p.glo) FMAPS.glo = mk(lay(p.glo, w, h, rep, t.turn), true);
+  FMAPS.done = true; return FMAPS;
+}
+/* how far every point is from the outline, and the value in the middle of a normal stroke */
+function strokeMap() { const {W, H, M, dt} = SEG, v = []; for (let i = 0; i < W * H; i += 7) if (M[i]) v.push(dt[i]); v.sort((a, b) => a - b); return {v: dt, w: W, h: H, max: Math.max(2, v[Math.floor(v.length * .96)] || 2)}; }
+/* a photo of metal holds its own reflections. They glide a little when the logo turns, as real ones do */
+function litPhoto(P, ms) {
+  P.emissiveMap = P.map; P.emissive.copy(P.color); P.emissiveIntensity = .95; P.metalness = Math.max(.55, Math.min(ms.metal, .85)); P.roughness = clamp(ms.rough, .16, .5); P.iridescence = P.iridescence || 0;
+  P.onBeforeCompile = sh => { sh.fragmentShader = sh.fragmentShader.replace('#include <map_fragment>', '  vec3 glN = normalize( vNormal ), glV = normalize( vViewPosition ); vec2 glide = reflect( - glV, glN ).xy * vec2( -0.055, 0.055 );\n' + THREE.ShaderChunk.map_fragment.replace('vMapUv', 'vMapUv + glide')).replace('#include <emissivemap_fragment>', THREE.ShaderChunk.emissivemap_fragment.replace('vEmissiveMapUv', 'vEmissiveMapUv + glide')); };
+}
+/* gives a material the roughness, metal and glow of the chosen texture */
+function dressMat(P, ms, maps, side) {
+  const t = S.tex, p = texture(t.id);
+  if (maps.orm) { P.roughnessMap = maps.orm; P.roughness = clamp(ms.rough * 2, .1, 1.7); if (t.asColor && (t.cover ?? 1) > .5 && p.metal) { P.metalnessMap = maps.orm; P.metalness = 1; } }
+  if (maps.glo) { P.emissiveMap = maps.glo; P.emissive.set('#ffffff'); P.emissiveIntensity = p.led ? (side ? .8 : 1.15) : side ? 1.1 : 1.5; }
+  if (t.asColor && (t.cover ?? 1) > .5 && matDef(ms.id).orig) { P.clearcoat *= .5; }
 }
 /* Fine surface detail of the front face as a normal map: the logo's own lines plus the chosen pattern.
    (A normal map looks the same at every video size, in the preview and in Blender; a bump map did not.) */
 function faceNormalTex() {
   const det = S.obj.detail, tid = S.tex.id; if (!LOGO.tex || (det < .01 && tid === 'none')) return null;
-  const RL = relief(), w = RL.w, h = RL.h, c0 = canvas(w, h), x0 = c0.getContext('2d'), im = x0.createImageData(w, h), d = im.data, r = RL.r, kd = det < .01 ? 0 : det * (S.obj.shape === 'round' ? 9 : 18); let pt = null, kp = 0;
-  if (tid !== 'none') {
+  const RL = relief(), nw = isNew(tid) && texture(tid), up = nw && !PHONE && RL.h <= 1400 ? 2 : 1, w = RL.w * up, h = RL.h * up, c0 = canvas(w, h), x0 = c0.getContext('2d'), im = x0.createImageData(w, h), d = im.data, kd = det < .01 ? 0 : det * (S.obj.shape === 'round' ? 9 : 18) * up; let r = RL.r, pt = null, kp = 0, nx = null;
+  if (up > 1) { r = new Float32Array(w * h); for (let y = 0; y < h; y++) { const v = clamp(y / up - .25, 0, RL.h - 1.001), b = v | 0, fv = v - b; for (let x = 0; x < w; x++) { const u = clamp(x / up - .25, 0, RL.w - 1.001), a = u | 0, fu = u - a, i = b * RL.w + a; r[y * w + x] = lerp(lerp(RL.r[i], RL.r[i + 1], fu), lerp(RL.r[i + RL.w] ?? RL.r[i], RL.r[i + RL.w + 1] ?? RL.r[i + 1], fu), fv); } } }
+  if (nw && nw.nrm) {
+    const q = lay(nw.nrm, w, h, texRep(), S.tex.turn, '#8080ff').getContext('2d').getImageData(0, 0, w, h).data, a = (S.tex.turn || 0) * Math.PI / 180, ca = Math.cos(a), sa = Math.sin(a), k = S.tex.relief * 2.6; nx = new Float32Array(w * h * 2);
+    for (let i = 0; i < w * h; i++) { const X = q[i * 4] / 127.5 - 1, Y = 1 - q[i * 4 + 1] / 127.5, Z = Math.max(.2, q[i * 4 + 2] / 127.5 - 1); nx[i * 2] = -(X * ca - Y * sa) / Z * k; nx[i * 2 + 1] = -(X * sa + Y * ca) / Z * k; }
+  } else if (nw) {
+    const q = lay(nw.hei, w, h, texRep(), S.tex.turn).getContext('2d').getImageData(0, 0, w, h).data; pt = new Float32Array(w * h); for (let i = 0; i < w * h; i++) pt[i] = q[i * 4] / 255; if (nw.flat) pt = boxBlur(pt, w, h, 2); pt = boxBlur(pt, w, h, 1); kp = S.tex.relief * (nw.flat ? 9 : 14) * up / texFit();
+  } else if (tid !== 'none') {
     const c = canvas(w, h), x = c.getContext('2d', {willReadFrequently: true}), p = makePattern(tid), pat = x.createPattern(p.hei, 'repeat'), rep = S.tex.scale * 1.5, sc = w / rep / p.hei.width;
-    pat.setTransform(new DOMMatrix([sc, 0, 0, sc, 0, 0])); x.fillStyle = pat; x.fillRect(0, 0, w, h);
+    pat.setTransform(S.tex.turn ? new DOMMatrix().translate(w / 2, h / 2).rotate(S.tex.turn).translate(-w / 2, -h / 2).scale(sc) : new DOMMatrix([sc, 0, 0, sc, 0, 0])); x.fillStyle = pat; x.fillRect(0, 0, w, h);
     const q = x.getImageData(0, 0, w, h).data; pt = new Float32Array(w * h); for (let i = 0; i < w * h; i++) pt[i] = q[i * 4] / 255; pt = boxBlur(pt, w, h, 1); kp = S.tex.relief * 9;
   }
   const fl = new Uint16Array(w * h * 4), half = THREE.DataUtils.toHalfFloat, one = half(1);
@@ -2412,6 +2626,7 @@ function faceNormalTex() {
     const i = y * w + x, l = x ? i - 1 : i, R2 = x < w - 1 ? i + 1 : i, u = y ? i - w : i, b = y < h - 1 ? i + w : i;
     let sx = kd * (r[R2] - r[l]) / 2, sy = kd * (r[b] - r[u]) / 2; const m = 1 / (1 + Math.hypot(sx, sy) * 1.5); sx *= m; sy *= m;
     if (pt) { sx += kp * (pt[R2] - pt[l]) / 2; sy += kp * (pt[b] - pt[u]) / 2; }
+    if (nx) { sx += nx[i * 2]; sy += nx[i * 2 + 1]; }
     const n = 1 / Math.sqrt(sx * sx + sy * sy + 1), o = i * 4;
     d[o] = 127.5 - 127.5 * sx * n; d[o + 1] = 127.5 + 127.5 * sy * n; d[o + 2] = 127.5 + 127.5 * n; d[o + 3] = 255;
     const f = ((h - 1 - y) * w + x) * 4; fl[f] = half(.5 - .5 * sx * n); fl[f + 1] = half(.5 + .5 * sy * n); fl[f + 2] = half(.5 + .5 * n); fl[f + 3] = one;
@@ -2431,9 +2646,9 @@ function faceToneTex() {
 function faceColorCanvas() {
   /* "Show pattern as colour": logo colours (or solid colour) multiplied with the pattern colours */
   const w = 1024, h = Math.max(8, Math.round(1024 * LOGO.h / LOGO.w)), c = canvas(w, h), x = c.getContext('2d');
-  if (S.obj.colorMode === 'original' && LOGO.tex) x.drawImage(LOGO.tex, 0, 0, w, h); else { x.fillStyle = '#ffffff'; x.fillRect(0, 0, w, h); }
+  if (S.obj.colorMode !== 'solid' && LOGO_TEX) x.drawImage(LOGO_TEX.image, 0, 0, w, h); else { x.fillStyle = '#ffffff'; x.fillRect(0, 0, w, h); }
   const p = makePattern(S.tex.id), pat = x.createPattern(p.col, 'repeat'), rep = S.tex.scale * 1.5, sc = w / rep / p.col.width;
-  pat.setTransform(new DOMMatrix([sc, 0, 0, sc, 0, 0])); x.globalCompositeOperation = 'multiply'; x.fillStyle = pat; x.fillRect(0, 0, w, h); x.globalCompositeOperation = 'source-over';
+  pat.setTransform(S.tex.turn ? new DOMMatrix().translate(w / 2, h / 2).rotate(S.tex.turn).translate(-w / 2, -h / 2).scale(sc) : new DOMMatrix([sc, 0, 0, sc, 0, 0])); x.globalCompositeOperation = 'multiply'; x.fillStyle = pat; x.fillRect(0, 0, w, h); x.globalCompositeOperation = 'source-over';
   return c;
 }
 /* the physical look of a material (roughness, metal, clearcoat, glass…) without any colour maps */
@@ -2478,6 +2693,36 @@ function swipeTex() {
   const B = new Uint8Array(w * h * 4); for (let y = 0; y < h; y++) for (let q = 0; q < w; q++) { const o = ((h - 1 - y) * w + q) * 4; B[o] = B[o + 1] = B[o + 2] = Math.round(k[y * w + q] * 255); B[o + 3] = 255; }
   const t = new THREE.DataTexture(B, w, h); t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = true; t.anisotropy = 8; t.needsUpdate = true; return SWIPE_TEX = t;
 }
+/* a gradient or a picture of the user in place of the logo's own colours. It fills the same texture, so sides, parts, effects and the Blender file follow */
+const SKIN = {img: null, name: '', n: 0}, ART = {key: 'own', n: 0, src: null, tr: null, trn: 0};
+const painted = () => S.obj.colorMode === 'gradient' || (S.obj.colorMode === 'image' && !!SKIN.img);
+const artTone = () => { if (!LOGO.tex) return null; const q = relief(); return q.hi - q.lo > .2 ? q : null; };
+function artKey() {
+  if (!painted() || !TRACE || !LOGO.tex) return 'own'; if (ART.src !== LOGO.tex || ART.tr !== TRACE) { ART.src = LOGO.tex; ART.tr = TRACE; ART.trn++; }
+  return JSON.stringify([S.obj.colorMode, S.paint, ART.trn, S.obj.colorMode === 'image' ? SKIN.n : 0, S.paint.each ? [S.parts.join, SEG.userL ? SEG.userL.lab.length + ':' + SEG.userL.still : 0, S.parts.split] : 0]);
+}
+/* which letter every pixel belongs to, as a small map of numbers */
+function letterMap() {
+  const {W, H, M, plab} = SEG, lab = new Uint8Array(W * H), old = SEG.llab, still = [], hand = handLetters(), U = hand && !S.parts.join ? hand.map(g => ({letter: g.id, lab: SEG.llab, still: g.still})) : letterUnits().map(u => ({...u, still: !u.gn}));
+  U.slice(0, 250).forEach((u, j) => { const n = j + 1; if (u.still) still.push(n); for (let i = 0; i < W * H; i++) if (M[i] && (u.letter ? u.lab[i] === u.letter : u.k < 0 || plab[i] === u.k + 1)) lab[i] = n; });
+  SEG.llab = old; return {lab, still};
+}
+function paintedCanvas() {
+  const {W, H, M, dt} = SEG, ar = LOGO.h / LOGO.w, lim = PHONE ? 7e5 : 1.9e6, w = Math.round(Math.min(PHONE ? 1024 : 1800, Math.sqrt(lim / ar))), h = Math.max(8, Math.round(w * ar)), P = S.paint, pic = S.obj.colorMode === 'image';
+  let units = null, edge = null;
+  if (P.each) { const lab = spread(letterMap().lab, M, W, H, Math.ceil(W / 60)), boxes = new Map(); for (let i = 0; i < W * H; i++) { const a = lab[i]; if (!a || !M[i]) continue; const x = i % W, y = (i / W) | 0, b = boxes.get(a); if (!b) boxes.set(a, [x, y, x, y]); else { if (x < b[0]) b[0] = x; if (x > b[2]) b[2] = x; if (y > b[3]) b[3] = y; } } units = {lab, w: W, h: H, boxes}; }
+  if (!pic && P.type === 'edge') edge = strokeMap();
+  return paintArt({P, w, h, dt: edge, tone: artTone(), units, img: pic ? SKIN.img : null});
+}
+async function setSkin(f) {
+  const im = await createImageBitmap(f), c = toCanvas(im, PHONE ? 1024 : 1600); if (!c.width || !c.height) throw new Error('empty picture');
+  SKIN.img = c; SKIN.name = f.name || 'picture'; SKIN.n++;
+}
+/* texture files of the user: one picture, or the colour, normal, roughness, metal and height files of a texture pack */
+async function setOwnTexture(files) {
+  const imgs = []; for (const f of files.slice(0, 8)) imgs.push({name: f.name || 'texture', img: await createImageBitmap(f)});
+  if (!buildOwn(imgs, S.tex.mirror, PHONE ? 512 : 1024)) throw new Error(T('No picture found in these files.')); OWN.files = files.slice(0, 8);
+}
 const swipeOn = () => S.obj.colorMode !== 'solid' && !!LOGO_TEX && (S.mat.swipe || 0) > .01;
 /* Exactly like the picture: no light, no gloss, and the film curve at the end of the render is undone beforehand, so every colour comes out as it is in the file.
    Only shadows of other objects still fall on it. */
@@ -2487,7 +2732,7 @@ THREE.ShaderChunk.tonemapping_pars_fragment = THREE.ShaderChunk.tonemapping_pars
   float P = max( color.r, max( color.g, color.b ) ); if ( P < 0.9 ) return color;
   float n = 1.0 - 0.01 / ( P - 0.8 ); color *= n / P; float over = max( 0.0, P - 1.25 );
   return mix( color, vec3( n ), 1.0 - 1.0 / ( 0.15 * over + 1.0 ) ); }`);
-const exactOn = () => S.obj.colorMode !== 'solid' && !!LOGO_TEX && !!S.mat.exact && !!matDef(S.mat.id).orig;
+const exactOn = () => S.obj.colorMode !== 'solid' && !painted() && !!LOGO_TEX && !!S.mat.exact && !!matDef(S.mat.id).orig;
 function artShader(P) {
   const sw = swipeOn(), ex = exactOn();
   if (ex) { P.color.set('#000000'); P.metalness = 0; P.roughness = 1; P.specularIntensity = 0; P.clearcoat = 0; P.iridescence = 0; P.sheen = 0; P.normalMap = null; P.emissiveIntensity = 1; }
@@ -2508,10 +2753,18 @@ vec3 unTone( vec3 c ) { c = min( c, vec3( 0.975 ) ); float P = max( c.r, max( c.
   P.customProgramCacheKey = () => 'art' + (sw ? 1 : 0) + (ex ? 1 : 0);
 }
 function makeMaterial(kind, ms = S.mat) {
+  const P = baseMaterial(kind, ms), film = ms.film || 0, glow = ms.glow || 0;
+  if (film > .01 && kind !== 'bevel') { if (!(P.iridescence > film)) P.iridescence = film; if (!matDef(ms.id).x.iridescence) { P.iridescenceIOR = 1.75; P.iridescenceThicknessMinimum = 160; P.iridescenceThicknessMaximum = 560; } }
+  if (glow > .01 && kind !== 'bevel' && !(S.obj.two && kind === 'side')) { if (!P.emissiveMap) { if (P.map) { P.emissiveMap = P.map; P.emissive.set('#ffffff'); } else P.emissive.copy(P.color); P.emissiveIntensity = 0; } P.emissiveIntensity += glow * 1.5; }
+  return P;
+}
+function baseMaterial(kind, ms) {
+  const fine = isNew(S.tex.id) && texture(S.tex.id), skinned = fine && S.tex.asColor && (S.tex.cover ?? 1) > 0;   /* a detailed texture that brings its own colour */
   if (S.obj.two && kind === 'side') {
     const c = new THREE.Color(S.obj.side), P = new THREE.MeshPhysicalMaterial({color: c, metalness: 1, roughness: swipeOn() ? .34 : .14, clearcoat: swipeOn() ? 0 : .6, clearcoatRoughness: .06, envMapIntensity: 1.1});
     P.emissive.copy(c); P.emissiveMap = wallTex(); P.emissiveIntensity = S.obj.glow * 4.2; return P;
   }
+  if (kind === 'bevel' && skinned && !S.obj.two) return makeMaterial('side', ms);
   if (kind === 'bevel') {
     const P = physMaterial(ms), m2 = matDef(ms.id);
     if (S.obj.two || S.obj.colorMode === 'solid') { P.color.set(S.obj.colorMode === 'solid' ? S.obj.color : (m2.side && !m2.orig ? m2.base : '#e9ebf0')).lerp(new THREE.Color('#ffffff'), .35); P.metalness = Math.max(ms.metal, .9); P.roughness = Math.min(ms.rough, .12); P.envMapIntensity = 1.7; }
@@ -2524,40 +2777,46 @@ function makeMaterial(kind, ms = S.mat) {
     if (!sol && LOGO_TEX) { P.map = LOGO_TEX; P.color.set('#ffffff'); P.emissiveMap = LOGO_TEX; P.emissive.set('#ffffff'); P.emissiveIntensity = m2.orig ? .3 : .12; if (m2.orig) { P.clearcoat = Math.max(P.clearcoat, .6); P.clearcoatRoughness = .05; } }
     else P.color.set(sol ? S.obj.color : m2.base || '#ffffff');
     if (ms.metal > .5) { P.envMapIntensity = 1.5; if (sol) P.color.lerp(new THREE.Color('#ffffff'), .22); }
-    if (S.tex.id !== 'none') { P.bumpMap = patternTex(S.tex.id, 'hei', S.tex.scale * 1.2); P.bumpScale = S.tex.relief * 4; }
+    if (fine) P.normalMap = wallNormal(S.tex.id); else if (S.tex.id !== 'none' && !isNew(S.tex.id)) { P.bumpMap = patternTex(S.tex.id, 'hei', S.tex.scale * 1.2); P.bumpScale = S.tex.relief * 4; }
+    if (fine) { const F = faceMaps(); if (F.col) { P.map = F.col; P.color.set('#ffffff'); P.emissiveMap = null; P.emissiveIntensity = 0; } dressMat(P, ms, F); }
     return P;
   }
   const m = matDef(ms.id), P = physMaterial(ms), sh = ms.shine;
-  const solid = S.obj.colorMode === 'solid', tid = S.tex.id, rep = S.tex.scale;
+  const solid = S.obj.colorMode === 'solid', tid = isNew(S.tex.id) && !fine ? 'none' : S.tex.id, rep = S.tex.scale, pnt = painted();
   if (kind === 'face') {
-    if (S.tex.asColor && tid !== 'none') { const t = new THREE.CanvasTexture(faceColorCanvas()); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; P.map = t; P.color.set(solid ? S.obj.color : '#ffffff'); }
+    if (fine && S.tex.asColor) { P.map = faceMaps().col; P.color.set('#ffffff'); }
+    else if (S.tex.asColor && tid !== 'none') { const t = new THREE.CanvasTexture(faceColorCanvas()); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; P.map = t; P.color.set(solid ? S.obj.color : '#ffffff'); }
     else if (!solid && LOGO_TEX) {
       /* the image's own colours, shading and baked effects show through; real light adds glints on top */
       P.map = LOGO_TEX; P.color.set('#ffffff'); P.emissiveMap = LOGO_TEX; P.emissive.set('#ffffff');
-      P.emissiveIntensity = m.orig ? .62 : P.transmission > 0 ? .15 : .3;
+      P.emissiveIntensity = pnt ? (m.orig ? .4 : P.transmission > 0 ? .12 : ms.metal > .5 ? .2 : .2) : m.orig ? .62 : P.transmission > 0 ? .15 : .3;
       if (m.orig) { P.metalness = Math.min(P.metalness, .15); P.clearcoat = Math.max(P.clearcoat, .55); P.clearcoatRoughness = .06; }
     }
     else P.color.set(solid ? S.obj.color : (m.base || '#ffffff'));
     if (FACE_TONE && !P.map && solid && ms.metal > .5) { P.map = FACE_TONE; P.emissiveMap = FACE_TONE; P.emissive.set(S.obj.color); P.emissiveIntensity = .24; }
     if (FACE_NRM) P.normalMap = FACE_NRM;
+    if (fine) dressMat(P, ms, faceMaps()); if (fine && S.tex.asColor) { if (fine.lit) litPhoto(P, ms); else if (S.tex.edge > 0 && !fine.glo) { P.emissiveMap = P.map; P.emissive.set('#ffffff'); P.emissiveIntensity = .55 * S.tex.edge; } }
     if ((swipeOn() || exactOn()) && P.map === LOGO_TEX) artShader(P);
   } else {
     if (solid) P.color.set(S.obj.color);
-    else if (m.side && !m.orig) P.color.set(m.base);
+    else if (m.side && !m.orig && !pnt) P.color.set(m.base);
     else if (LOGO_TEX) {
       /* sides carry the logo's edge colours through the depth */
       P.map = SIDE_TEX || LOGO_TEX; P.color.set('#ffffff');
       if (m.orig) { P.metalness = .6; P.roughness = Math.min(P.roughness, .2); P.clearcoat = .6; P.clearcoatRoughness = .05; P.emissiveMap = P.map; P.emissive.set('#ffffff'); P.emissiveIntensity = .14; }
     } else P.color.set(LOGO.edge);
     if (tid !== 'none') {
-      P.bumpMap = patternTex(tid, 'hei', rep * 1.2); P.bumpScale = S.tex.relief * 4;
-      if (S.tex.asColor) { P.map = patternTex(tid, 'col', rep * 1.2); P.emissiveMap = null; P.emissiveIntensity = 0; }
+      if (fine) P.normalMap = wallNormal(tid); else { P.bumpMap = patternTex(tid, 'hei', rep * 1.2); P.bumpScale = S.tex.relief * 4; }
+      if (S.tex.asColor) { P.map = fine ? wallMap(tid, 'col') : patternTex(tid, 'col', rep * 1.2); P.emissiveMap = null; P.emissiveIntensity = 0; if (fine && !solid) P.color.set(pnt && S.obj.colorMode === 'gradient' ? S.paint.stops[S.paint.stops.length >> 1].c : pnt ? '#ffffff' : m.side && !m.orig ? m.base : LOGO.edge || '#ffffff'); if (fine) P.color.lerp(new THREE.Color('#ffffff'), clamp(S.tex.cover ?? 1, 0, 1)); }
+      if (fine) { dressMat(P, ms, {orm: fine.orm && wallMap(tid, 'orm'), glo: fine.glo && wallMap(tid, 'glo')}, true); if (m.orig && S.tex.asColor && !(fine.metal && S.tex.cover > .5)) P.metalness = ms.metal; } if (fine && fine.lit && S.tex.asColor) { litPhoto(P, ms); P.emissiveIntensity = .5; }
     }
   }
   return P;
 }
-function disposeMat(M) { if (!M) return; for (const k of ['map', 'bumpMap', 'emissiveMap']) if (M[k] && M[k] !== LOGO_TEX && M[k] !== SIDE_TEX && M[k] !== FACE_TONE && M[k] !== WALL_TEX) M[k].dispose(); M.dispose(); }
+function disposeMat(M) { if (!M) return; for (const k of ['map', 'bumpMap', 'emissiveMap', 'roughnessMap', 'metalnessMap', 'normalMap']) if (M[k] && M[k] !== FACE_NRM && M[k] !== LOGO_TEX && M[k] !== SIDE_TEX && M[k] !== FACE_TONE && M[k] !== WALL_TEX) M[k].dispose(); M.dispose(); }
 function updateMaterials() {
+  if (TRACE && LOGO.tex && ART.key !== artKey()) updateLogoTexture(false);
+  for (const k in FMAPS) { if (FMAPS[k] && FMAPS[k].dispose) FMAPS[k].dispose(); delete FMAPS[k]; }
   if (FACE_NRM) FACE_NRM.dispose(); if (FACE_TONE) FACE_TONE.dispose();
   FACE_NRM = faceNormalTex(); FACE_TONE = S.obj.colorMode === 'solid' ? faceToneTex() : null;
   disposeMat(FACE_MAT); disposeMat(SIDE_MAT); disposeMat(BEVEL_MAT); disposeMat(CARVE_MAT); CARVE_MAT = null;
@@ -2566,14 +2825,15 @@ function updateMaterials() {
   for (const u of MSEGS) { const it = S.models[u.id]; if (it && it.mat === 'logo') applyModelMaterial(u); }
   DIRTY = true;
 }
-function updateLogoTexture() {
+function updateLogoTexture(fresh = true) {   /* fresh: a new logo that has no outline yet, so its own colours come first */
   if (SWIPE_TEX) { SWIPE_TEX.dispose(); SWIPE_TEX = null; } if (LOGO_TEX) LOGO_TEX.dispose(); if (SIDE_TEX) SIDE_TEX.dispose(); SIDE_TEX = null;
-  LOGO_TEX = LOGO.tex ? new THREE.CanvasTexture(LOGO.tex) : null;
+  const key = fresh ? 'own' : artKey(), art = key === 'own' ? LOGO.tex : paintedCanvas(); ART.key = key;
+  LOGO_TEX = LOGO.tex ? new THREE.CanvasTexture(art) : null;
   if (LOGO_TEX) {
     LOGO_TEX.colorSpace = THREE.SRGBColorSpace; LOGO_TEX.anisotropy = R.capabilities.getMaxAnisotropy();
     /* sides and bevels use a softened copy: smooth colour along the walls, no streaks */
     const w = 512, h = Math.max(8, Math.round(512 * LOGO.h / LOGO.w)), c = canvas(w, h), x = c.getContext('2d');
-    x.filter = 'blur(5px) saturate(1.15)'; x.drawImage(LOGO.tex, 0, 0, w, h); x.filter = 'none';
+    x.filter = 'blur(5px) saturate(1.15)'; x.drawImage(art, 0, 0, w, h); x.filter = 'none';
     SIDE_TEX = new THREE.CanvasTexture(c); SIDE_TEX.colorSpace = THREE.SRGBColorSpace;
   }
 }
@@ -2681,7 +2941,7 @@ function buildCoils() {
   for (const k in COIL) delete COIL[k];
   for (const k in AURA) { AURA[k].own.forEach(t => t.dispose()); delete AURA[k]; }
   const W = LOGO_DIM.w, H = LOGO_DIM.h, Dp = Math.max(LOGO_DIM.d, .15), c = S.fx.coils;
-  const metalCol = () => { const m = matDef(S.mat.id); return S.obj.colorMode === 'solid' ? S.obj.color : m.side ? m.base : LOGO.edge; };
+  const metalCol = () => { const m = matDef(S.mat.id); return S.obj.colorMode === 'solid' ? S.obj.color : S.obj.colorMode === 'gradient' ? S.paint.stops[0].c : m.side ? m.base : LOGO.edge; };
   const V = S.fx.auraVar, N = clamp(Math.round(V.places) || 1, 1, 4); let nth = 0;
   /* sculpted parts (crown, sword, snake head) are fetched the first time they are used; then the coils are built again */
   const need = [...new Set(COIL_LIST.flatMap(([id]) => c[id] > 0 ? auraNeeds(id, coilSet(id).kind) : []))].filter(n => !PART_BAD.has(n));
@@ -3242,7 +3502,7 @@ const PV = {
   cam: {f: 'pv-camera.jpg', keys: CAM_ANIMS.map(a => a[0]), n: PV_N}, rev: {f: 'pv-reveal.jpg', keys: REVEAL_GROUPS.flatMap(g => g[1]), n: PV_N},
   fx: {f: 'pv-effects.jpg', keys: [...LOOKS.map(a => 'look:' + a[0]), ...LIGHTS.map(a => 'light:' + a[0]), ...GRADES.map(a => 'grade:' + a[0]), ...LED_THEMES.map(a => 'led:' + a[0])]},
   /* the objects themselves, without the logo */
-  ob: {f: 'pv-objects.jpg', keys: [...COIL_LIST.map(a => 'coil:' + a[0]), ...Object.keys(AURA_KINDS).flatMap(c => AURA_KINDS[c].filter(k => k[0]).map(k => `kind:${c}:${k[0]}`)), ...PART_LIST.map(a => 'part:' + a[0]), ...FLY_LIST.map(a => 'fly:' + a[0]), ...AURA_METALS.map(a => 'metal:' + a[0])]},
+  ob: {f: 'pv-objects.jpg', keys: [...COIL_LIST.filter(a => !FEST_COIL.includes(a[0])).map(a => 'coil:' + a[0]), ...Object.keys(AURA_KINDS).flatMap(c => AURA_KINDS[c].filter(k => k[0]).map(k => `kind:${c}:${k[0]}`)), ...PART_LIST.map(a => 'part:' + a[0]), ...FLY_LIST.filter(a => !FEST_FLY.includes(a[0])).map(a => 'fly:' + a[0]), ...AURA_METALS.map(a => 'metal:' + a[0]), ...FEST_COIL.map(a => 'coil:' + a), ...FEST_FLY.map(a => 'fly:' + a)]},
   /* hands and other models: square pictures */
   hd: {f: 'pv-hands.jpg', sq: 1, keys: [...HAND_LIST.map(a => 'hand:' + a[0]), ...HOLDERS.map(a => 'hold:' + a[0]), ...LIB.hand.opts.filter(o => LIB.hand.pics[o[0]]).flatMap(o => (typeof o[2] === 'function' ? o[2]() : o[2]).map(a => LIB.hand.pics[o[0]] + a[0])), ...LIB_IDS.filter(i => LIB[i].kinds).flatMap(i => LIB[i].kinds.map(k => `mk:${i}:${k[0]}`))]},
 };
@@ -3331,6 +3591,8 @@ function shell() {
 <input type="file" id="l3File" accept="image/png,image/webp,image/jpeg,image/gif,image/svg+xml,.png,.jpg,.jpeg,.webp,.svg" hidden>
 <input type="file" id="l3BgFile" accept="image/*" hidden>
 <input type="file" id="l3Model" accept=".glb,.gltf,.obj,.stl,.bin,.png,.jpg,.jpeg,.webp,model/gltf-binary,model/gltf+json" multiple hidden>
+<input type="file" id="l3PicFile" accept="image/*" hidden>
+<input type="file" id="l3TexFile" accept="image/*" multiple hidden>
 <input type="file" id="l3Proj" accept=".logo3d,.json,application/json" hidden>
 <input type="file" id="l3Style" accept="application/json,.json" hidden>
 <input type="file" id="l3Font" accept=".ttf,.otf,.woff,.woff2,font/*" hidden>`;
@@ -3367,7 +3629,7 @@ function renderSrc() {
 }
 /* pictures of the looks: looks.jpg, 4 across and 5 down, in the order of PRESETS. Without that file only the names show. */
 function renderPresets() {
-  UI.presets.innerHTML = Object.entries(PRESETS).map(([id, p], i) => `<button type="button" class="l3look" data-preset="${id}"><i style="background-position:${i % 4 / 3 * 100}% ${Math.floor(i / 4) / 4 * 100}%"></i>${esc(T(p.n))}</button>`).join('') +
+  UI.presets.innerHTML = LOOK_SHOW.map(id => { const i = LOOK_IDS.indexOf(id); return `<button type="button" class="l3look${PRESETS[id].fest ? ' two' : ''}" data-preset="${id}"><i style="background-position:${i % 4 / 3 * 100}% ${Math.floor(i / 4) / (LOOK_ROWS - 1) * 100}%"></i>${esc(T(PRESETS[id].n))}</button>`; }).join('') +
     `<button type="button" class="l3btn sm" data-preset="random">${esc(T('Surprise me'))}</button><button type="button" class="l3btn sm ghost" data-act="saveStyle">${esc(T('Save my style'))}</button><label class="l3btn sm ghost" for="l3Style">${esc(T('Load style'))}</label>${lsGet('l3d.myStyle') ? `<button type="button" class="l3btn sm ghost" data-act="myStyle">${esc(T('My style'))}</button>` : ''}<button type="button" class="l3btn sm ghost" data-act="resetAll">${esc(T('Reset'))}</button>`;
 }
 function renderTabs() {
@@ -3395,7 +3657,7 @@ const PANES = {
   models() {
     const on = MSEGS.filter(u => S.models[u.id]);
     let h = H.card('Model library', H.note('Detailed 3D models that go with your logo. Tap one to add it, then move, turn and size it here or on the stage.') +
-      LIB_GROUPS.map(([g, l]) => H.sub(g) + `<div class="l3lib">${l.map(id => `<button type="button" data-act="lib" data-id="${id}"><i style="background-image:url(models.jpg);background-position:${libPos(id)}"></i><span>${esc(T(LIB[id].n))}</span></button>`).join('')}</div>`).join(''));
+      [LIB_GROUPS[LIB_GROUPS.length - 1], ...LIB_GROUPS.slice(0, -1)].map(([g, l]) => H.sub(g) + `<div class="l3lib">${l.map(id => `<button type="button" data-act="lib" data-id="${id}"><i style="background-image:url(models.jpg);background-position:${libPos(id)}"></i><span>${esc(T(LIB[id].n))}</span></button>`).join('')}</div>`).join(''));
     return h + modelsPane(on.length ? 'On your stage' : 'Your own model');
   },
   parts() {
@@ -3411,19 +3673,19 @@ const PANES = {
         H.sub('3D shape') + H.chips(k + '.style', SEG_STYLES) + H.note(line ? 'Tube, Chain links and Beads follow the centre line of the part. They suit chains, wires, rings and swirls.' : 'Round makes the part soft and inflated. Tube, Chain links and Beads turn thin details into real 3D lines.') +
         H.sub('Motion') + H.chips(k + '.anim', SEG_ANIMS.filter(a => a[0] !== 'around' && (a[0] !== 'flow' || line)).map(a => [a[0], a[1]])) + H.desc(an[1], an[2]) +
         (it.anim !== 'none' ? (it.anim !== 'spin' && it.anim !== 'roll' && it.anim !== 'flow' ? H.sl(k + '.amt', 'Amount', 0, 2, .01, 'pct') : '') + H.sub('Speed') + H.seg(k + '.speed', [[.5, 'Slow'], [1, 'Normal'], [2, 'Fast'], [3, 'Faster']]) + H.sl(k + '.offset', 'Timing', 0, 1, .01, 'pct') : '') +
-        (pt.letters.length > 1 && pt.kind === 'text' ? H.tg(k + '.letters', 'Letters move one by one') + (it.letters ? H.sl(k + '.stagger', 'Delay between letters', 0, .25, .01, 'pct') : '') : '') +
+        ((pt.letters.length > 1 || S.parts.cut > 1) && pt.kind === 'text' ? H.tg(k + '.letters', 'Letters move one by one') + (it.letters ? H.sl(k + '.stagger', 'Delay between letters', 0, .25, .01, 'pct') : '') : '') +
         H.sub('Thickness') + H.sl(k + '.depth', 'Thickness', .2, 3, .01, 'x') + placeUI(k) +
         H.sub('Material') + H.chips(k + '.mat', [['', 'Same as logo'], ...MATS.filter(m => m.id !== 'original').map(m => [m.id, m.n])]) +
         H.tg(k + '.hide', 'Hide this part'));
+      if (pt.kind === 'text' && it.letters) h += lettersCard();
     }
     return h + modelsPane();
   },
   object() {
     const m = matDef(S.mat.id);
-    return H.card('Colour', H.seg('obj.colorMode', [['original', 'Original Color'], ['solid', 'Solid Color']]) + `<div class="l3row">${H.col('obj.color')}</div>` +
-      H.note(S.obj.colorMode === 'original' ? (m.side ? 'The front keeps your logo colours. The sides use the material colour.' : 'The front keeps your logo colours. The sides use the logo\'s main colour.') : 'The whole shape is filled with this colour. Detail relief keeps the logo\'s lines visible.')) +
+    return colourCard(m) +
       H.card('Glowing sides', H.tg('obj.two', 'Sides in their own colour') + (S.obj.two ? (S.obj.shape === 'round' ? H.note('Choose Flat + bevel or Chisel to see the sides.') : '') + `<div class="l3row">${H.col('obj.side')}</div>` + H.sl('obj.glow', 'Glow', 0, 1, .01, 'pct') : '')) +
-      H.card('Shape', H.seg('obj.shape', [['flat', 'Flat + bevel'], ['chisel', 'Chisel', 'sharp cut metal'], ['carved', 'Carved', 'a sharp ridge down every stroke'], ['round', 'Round', 'inflated, like a balloon']]) + H.sl('obj.depth', S.obj.shape === 'round' ? 'Puffiness' : 'Depth', .02, .8, .01) + H.sl('obj.smooth', 'Smoothness', 0, 1, .01, 'pct') + H.sl('obj.detail', 'Detail relief', 0, 1, .01, 'pct') + H.sl('obj.zoom', 'Zoom', .5, 2, .01, 'pct') + H.sl('obj.rot', 'Rotation', -180, 180, 1, 'deg')) +
+      H.card('Shape', H.seg('obj.shape', [['flat', 'Flat + bevel'], ['chisel', 'Chisel', 'sharp cut metal'], ['carved', 'Carved', 'a sharp ridge down every stroke'], ['round', 'Round', 'inflated, like a balloon']]) + H.sl('obj.depth', S.obj.shape === 'round' ? 'Puffiness' : 'Depth', .02, .8, .01) + H.sl('obj.smooth', 'Smoothness', 0, 1, .01, 'pct') + H.sl('obj.torn', 'Torn outline', 0, 1, .01, 'pct') + H.sl('obj.detail', 'Detail relief', 0, 1, .01, 'pct') + H.sl('obj.zoom', 'Zoom', .5, 2, .01, 'pct') + H.sl('obj.rot', 'Rotation', -180, 180, 1, 'deg')) +
       (S.text.on ? '' : H.card('Cut out', (LOGO.vector ? H.note('SVG vector logo: traced from a sharp high-resolution drawing, so edges and corners stay crisp.', 'ok') : '') +
         H.tg('obj.removeBg', 'Automatically remove background') + H.sl('obj.sens', 'Sensitivity', 1, 100, 1, 'int') +
         H.note(LOGO.hasAlpha ? 'This image already has a transparent background, so its own cut-out is used.' : 'This image has no transparency. The plain background around it (and inside letters) is removed by colour.', LOGO.hasAlpha ? 'ok' : '') +
@@ -3456,13 +3718,20 @@ const PANES = {
   },
   material() {
     const grp = g => `<div class="l3tiles">${MATS.filter(m => m.g === g).map(m => `<button type="button" data-mat="${m.id}" class="${S.mat.id === m.id ? 'on' : ''}"><span class="sw" data-sw="${m.id}"></span>${esc(T(m.n))}</button>`).join('')}</div>`;
-    return H.card('Material', H.sub('Basics') + grp('Basics') + H.sub('Metals') + grp('Metals') + H.sub('Special') + grp('Special')) +
-      H.card('Fine tune', H.sl('mat.rough', 'Roughness', 0, 1, .01, 'pct') + H.sl('mat.metal', 'Metalness', 0, 1, .01, 'pct') + H.sl('mat.shine', 'Shine', 0, 1, .01, 'pct') +
+    return finishCard() + H.card('Material', H.sub('Basics') + grp('Basics') + H.sub('Metals') + grp('Metals') + H.sub('Special') + grp('Special')) +
+      H.card('Fine tune', H.sl('mat.rough', 'Roughness', 0, 1, .01, 'pct') + H.sl('mat.metal', 'Metalness', 0, 1, .01, 'pct') + H.sl('mat.shine', 'Shine', 0, 1, .01, 'pct') + H.sl('mat.film', 'Rainbow film', 0, 1, .01, 'pct') + H.sl('mat.glow', 'Glow', 0, 1, .01, 'pct') +
         (S.obj.colorMode !== 'solid' && LOGO_TEX ? H.sl('mat.swipe', 'Dark reflection', 0, 1, .01, 'pct') + H.note('A dark reflection slides over the logo\'s own colours when it turns. Best on bright chrome artwork.') : '') + `<button type="button" class="l3btn sm ghost" data-act="matReset">${esc(T('Back to material defaults'))}</button>`);
   },
   texture() {
-    return H.card('Texture', `<div class="l3tiles">${PATS.map(([id, n]) => `<button type="button" data-pick="tex.id" data-v="${id}" class="${S.tex.id === id ? 'on' : ''}"><span class="sw sq" data-pat="${id}" style="${id === 'none' ? 'background:#6a6a72' : (PAT_CACHE[id] ? `background-image:url(${PAT_CACHE[id].thumb})` : 'background:#45454d')}"></span>${esc(T(n))}</button>`).join('')}</div>`) +
-      H.card('Settings', H.sl('tex.scale', 'Scale', .5, 8, .1, 'x') + H.sl('tex.relief', 'Relief depth', 0, 1, .01, 'pct') + H.tg('tex.asColor', 'Show pattern as colour') + H.note('Relief adds bumps that catch the light. "Show pattern as colour" also paints the pattern on.'));
+    const t = S.tex, on = t.id !== 'none', fine = isNew(t.id), tile = (id, n, sw) => `<button type="button" data-tex="${id}" class="${t.id === id ? 'on' : ''}">${sw}${esc(T(n))}</button>`;
+    const none = tile('none', 'None', '<span class="sw sq" style="background:#6a6a72"></span>'), groups = [...new Set(TEXTURES.map(q => q.g))];
+    return H.card('Your own texture', (OWN.tile ? `<div class="l3own"><span class="sw sq" style="background-image:url(${OWN.tile.thumb})"></span><span>${esc(OWN.names.split(',').map(k => T({col: 'colour', nrm: 'normal', rough: 'roughness', gloss: 'gloss', metal: 'metal', hei: 'height', glo: 'glow'}[k] || k)).join(', '))}</span>${t.id === 'own' ? '' : `<button type="button" class="l3btn sm" data-tex="own">${esc(T('Use it'))}</button>`}</div>` : '') +
+        `<label class="l3btn wide" for="l3TexFile">${esc(T(OWN.tile ? 'Change texture' : 'Choose a picture or texture files'))}</label>` + (t.id === 'own' && OWN.tile ? `<label class="l3t"><input type="checkbox" data-mirror="1"${OWN.mirror ? ' checked' : ''}><span class="k"></span><span>${esc(T('Mirror the edges so it repeats without a line'))}</span></label>` : '') +
+        H.note('One photo is enough. From a texture pack for Blender you can choose all the files together: colour, normal, roughness, metal and height.')) +
+      (on ? H.card('Settings', H.sl('tex.scale', 'Scale', .5, 8, .1, 'x') + H.sl('tex.turn', 'Turn', -180, 180, 1, 'deg') + H.sl('tex.relief', 'Relief depth', 0, 1, .01, 'pct') + H.tg('tex.asColor', 'Show pattern as colour') + (fine && t.asColor ? H.sl('tex.cover', 'Cover the logo colour', 0, 1, .01, 'pct') + H.sl('tex.edge', 'Bright worn edges', 0, 1, .01, 'pct') : '') +
+        H.note(fine ? 'At 0% the texture is mixed with the logo\'s own colour, at 100% only the texture is seen. Turn the colour off to keep just the bumps and the shine.' : 'Relief adds bumps that catch the light. "Show pattern as colour" also paints the pattern on.')) : '') +
+      H.card('Textures', groups.map((g, i) => H.sub(g) + `<div class="l3tiles">${i ? '' : none}${TEXTURES.filter(q => q.g === g).map(q => tile(q.id, q.n, surfPic(q.id))).join('')}</div>`).join('')) +
+      H.card('Simple patterns', `<div class="l3tiles">${PATS.slice(1).map(([id, n]) => tile(id, n, `<span class="sw sq" data-pat="${id}" style="${PAT_CACHE[id] ? `background-image:url(${PAT_CACHE[id].thumb})` : 'background:#45454d'}"></span>`)).join('')}</div>`);
   },
   animation() {
     const a = S.anim, on = animName(a.obj), cn = camName(a.cam), nk = Object.values(a.custom.tracks).reduce((s, l) => s + l.length, 0);
@@ -3479,6 +3748,7 @@ const PANES = {
         (['bars', 'glitch', 'keys', 'gears', 'magnet', 'stairs', 'spread'].includes(L.id) ? '' : H.sub('Order') + H.chips('anim.letters.order', [['ltr', 'Left to right'], ['rtl', 'Right to left'], ['mid', 'From the middle'], ['random', 'Random']])) +
         H.note('This works together with the Object motion. For the clearest effect set Object to None or Gentle Sway.'));
       h += H.card('Letters move one by one', none('anim.letters.id', L.id) + LETTER_ANIMS.map(([g, l]) => H.sub(g) + H.pics('anim.letters.id', l, 'let')).join(''));
+      h += lettersCard();
       h += H.note(L.id !== 'none' && nl < 2 ? 'Only one piece was found, so there are no separate letters to move. Typed text always works.' : 'Works best with typed text. In a picture, letters that touch are cut apart where they join.');
     } else if (a.sub === 'camera') {
       h += H.card('Now', H.desc(cn[1], cn[2]) + H.sl('anim.camSpeed', 'Speed', .25, 3, .05, 'x') + (['cuts', 'rush', 'whippan', 'snapzoom'].includes(a.cam) ? H.sl('anim.bpm', 'Beat', 60, 180, 1, 'bpm') : '') + H.note('Drag on the stage to set the starting angle. Pinch or scroll to zoom.')) + H.card('Camera motion', H.pics('anim.cam', CAM_ANIMS, 'cam'));
@@ -3556,9 +3826,9 @@ function matThumbs() {
     const m = need.shift();
     if (!m || !ACTIVE || EXPORTING) { sph.geometry.dispose(); thumbBusy = false; lsSet('l3d.matThumbs.v1', JSON.stringify(MAT_THUMB)); return; }
     const keep = {id: S.mat.id, rough: S.mat.rough, metal: S.mat.metal, shine: S.mat.shine, cm: S.obj.colorMode, col: S.obj.color, tex: S.tex.id, ac: S.tex.asColor};
-    S.obj.colorMode = 'solid'; S.tex.id = 'none'; S.tex.asColor = false; S.mat.id = m.id; Object.assign(S.mat, m.p); S.obj.color = m.orig ? '#ffffff' : m.base;
+    keep.film = S.mat.film; keep.gl = S.mat.glow; S.mat.film = S.mat.glow = 0; S.obj.colorMode = 'solid'; S.tex.id = 'none'; S.tex.asColor = false; S.mat.id = m.id; Object.assign(S.mat, m.p); S.obj.color = m.orig ? '#ffffff' : m.base;
     const M = makeMaterial('face');
-    Object.assign(S.mat, {id: keep.id, rough: keep.rough, metal: keep.metal, shine: keep.shine}); S.obj.colorMode = keep.cm; S.obj.color = keep.col; S.tex.id = keep.tex; S.tex.asColor = keep.ac;
+    Object.assign(S.mat, {id: keep.id, rough: keep.rough, metal: keep.metal, shine: keep.shine, film: keep.film, glow: keep.gl}); S.obj.colorMode = keep.cm; S.obj.color = keep.col; S.tex.id = keep.tex; S.tex.asColor = keep.ac;
     if (m.orig) { const g = canvas(64, 64), gx = g.getContext('2d'); if (gx.createConicGradient) { const cg = gx.createConicGradient(0, 32, 32); ['#ff4d4d', '#ffd84d', '#4dff88', '#4dd2ff', '#8a4dff', '#ff4dd2', '#ff4d4d'].forEach((c, i, a) => cg.addColorStop(i / (a.length - 1), c)); gx.fillStyle = cg; } else gx.fillStyle = '#ff8a4d'; gx.fillRect(0, 0, 64, 64); M.map = new THREE.CanvasTexture(g); M.map.colorSpace = THREE.SRGBColorSpace; }
     sph.material = M;
     const save = {w: SIZE.w, h: SIZE.h, ss: SIZE.ss};
@@ -3602,7 +3872,7 @@ async function runJobs() {
     if (j.has('geo')) rebuildMesh();
     if (j.has('models')) syncModels();
     if (j.has('frame') && !j.has('geo')) placeFloor();
-    if (j.has('mat')) updateMaterials();
+    if (j.has('mat')) { try { await loadPhoto(S.tex.id); } catch (e) { console.warn(e); toast(T('The texture picture is missing. Upload this file next to index.html:') + ` tx-${S.tex.id}.jpg`, 6000); } updateMaterials(); }
     if (j.has('led') || (S.led.id !== 'none' && (j.has('geo') || j.has('cut')))) buildLedScene();
     if (j.has('bg')) updateBackground();
     if (j.has('coils')) buildCoils();
@@ -3618,18 +3888,18 @@ function renderSrcThumb() { const im = UI.srcBox && UI.srcBox.querySelector('.l3
 function onChange(path) {
   const top = path.split('.')[0];
   if (/^fx\.auraPos\.\w+\.(x|y|z|rx|ry|rz|s|beat|turn|float|enter|follow)$/.test(path)) { placeFloor(); DIRTY = true; saveLater(); return; }
-  if (Object.keys(AURA).length && /^(mat\.|obj\.(color|side|two))/.test(path)) schedule('coils', 120);   /* they can share the logo's colours and material */
+  if (Object.keys(AURA).length && /^(mat\.|paint\.|obj\.(color|side|two))/.test(path)) schedule('coils', 120);   /* they can share the logo's colours and material */
   if (path === 'obj.depth' || path === 'obj.smooth' || path === 'obj.shape' || path === 'obj.two') { schedule('geo', 90); schedule('mat', 60); }
   else if (path === 'obj.side' || path === 'obj.glow') schedule('mat', 60);
-  else if (top === 'parts') { if (path === 'parts.split') schedule('detect', 250); else if (/\.(x|y|z|rx|ry|rz|s|sx|sy|sz|hide)$/.test(path)) schedule('frame', 250); else if (!/\.(anim|amt|speed|offset|stagger)$/.test(path)) schedule('geo', 90); }
+  else if (top === 'parts') { if (path === 'parts.split') schedule('detect', 250); else if (path === 'parts.join') { schedule('geo', 0); saveLater(); } else if (/\.(x|y|z|rx|ry|rz|s|sx|sy|sz|hide)$/.test(path)) schedule('frame', 250); else if (!/\.(anim|amt|speed|offset|stagger)$/.test(path)) schedule('geo', 90); }
   else if (top === 'models') {
     const u = MSEGS.find(x => path.startsWith('models.' + x.id + '.'));
     if (u && path.endsWith('.style')) { const it = S.models[u.id]; Object.assign(it, handStyle(it.style)); applyModelMaterial(u); placeFloor(); DIRTY = true; }
     else if (u && /\.(mat|keep|c1|c2|text|kind|wrist|tat)$/.test(path)) { clearTimeout(onChange.mt); onChange.mt = setTimeout(() => applyModelMaterial(u), path.endsWith('text') ? 160 : 30); }
     else if (/\.(x|y|z|rx|ry|rz|s|sx|sy|sz|hide|follow)$/.test(path)) schedule('frame', 250);
   }
-  else if (path === 'obj.removeBg' || path === 'obj.sens' || path === 'obj.edge') { schedule('cut', 200); }
-  else if (path.startsWith('obj.color') || path === 'obj.colorMode' || path === 'obj.detail' || top === 'mat' || top === 'tex') { schedule('mat', 60); if (path === 'obj.detail' && (S.obj.shape === 'round' || Object.values(S.parts.items).some(i => i.style === 'round'))) schedule('geo', 150); }
+  else if (path === 'obj.removeBg' || path === 'obj.sens' || path === 'obj.edge' || path === 'obj.torn') { schedule('cut', 200); }
+  else if (path.startsWith('obj.color') || path === 'obj.colorMode' || path === 'obj.detail' || top === 'mat' || top === 'tex' || top === 'paint') { if (path === 'obj.colorMode' && S.mat.exact && S.obj.colorMode !== 'original') { S.mat.exact = false; renderSrc(); } if (top === 'paint') { const g = document.getElementById('l3GBar'); if (g) g.style.background = gradBar(); } schedule('mat', 60); if (path === 'obj.detail' && (S.obj.shape === 'round' || Object.values(S.parts.items).some(i => i.style === 'round'))) schedule('geo', 150); }
   else if (path === 'anim.letters.id' || path === 'reveal.id') { if (path === 'reveal.id' && S.reveal.id !== 'none') { tNow = 0; playing = true; updPlay(); } const on = lettersOn(); if (on !== onChange.lt) { if (S.text.on) schedule('text', 0); else schedule('geo', 0); schedule('mat', 0); } onChange.lt = on; }
   else if (top === 'bg') schedule('bg', 30);
   else if (path === 'fx.light' || path === 'fx.lightAmt') schedule('light', 0);
@@ -3675,7 +3945,7 @@ function saveLater() { clearTimeout(saveT); saveT = setTimeout(() => { const s =
 /* full refresh after a preset, undo or load; only re-trace the logo when the cut-out or text changed */
 function applyAll(before) {
   const textChanged = !before || JSON.stringify(before.text) !== JSON.stringify(S.text) || lettersIn(before) !== lettersOn();
-  const cutChanged = !before || before.obj.removeBg !== S.obj.removeBg || before.obj.sens !== S.obj.sens || before.obj.edge !== S.obj.edge;
+  const cutChanged = !before || before.obj.removeBg !== S.obj.removeBg || before.obj.sens !== S.obj.sens || before.obj.edge !== S.obj.edge || before.obj.torn !== S.obj.torn || before.parts.cut !== S.parts.cut;
   if (S.text.on && textChanged) JOBS.add('text'); else if (cutChanged || (before && before.text.on !== S.text.on)) JOBS.add('cut');
   ['geo', 'mat', 'models', 'led', 'bg', 'coils', 'parts', 'fly', 'light', 'size'].forEach(j => JOBS.add(j));
   if (before && !S.text.on && before.text.on && LOGO.imageSrc) { LOGO.src = LOGO.imageSrc; LOGO.name = LOGO.imageName; JOBS.add('cut'); }
@@ -3703,7 +3973,15 @@ const PRESETS = {
   ledgarden: {n: 'LED Garden', led: 1, s: {led: {id: 'garden'}, mat: {id: 'gold', rough: .16, metal: 1, shine: .8}, obj: {colorMode: 'solid', color: '#ffd27a', shape: 'round', detail: .45}, view: {az: 0, el: 6}, anim: {obj: 'sway', cam: 'drift'}, bg: {shadow: true, shadowAmt: .55, reflect: false}, fx: {look: 'clean', light: 'garden', bloom: .35, vignette: .2, sweep: .25, fly: {leaves: .2}}}},
   ledstage: {n: 'LED Stage', led: 1, s: {led: {id: 'stage'}, mat: {id: 'foil', rough: .2, metal: .85, shine: .7}, obj: {colorMode: 'solid', color: '#ff9ccb', shape: 'round', detail: .35}, view: {az: 0, el: 5}, anim: {obj: 'float', cam: 'drift'}, bg: {shadow: true, shadowAmt: .4, reflect: false}, fx: {look: 'clean', light: 'stage', lightAmt: .85, bloom: .22, vignette: .15, grade: {contrast: .14, saturation: .08}}}},
   drip: {n: 'Liquid Drip', s: {mat: {id: 'iridescent', rough: .08, metal: .85, shine: .9}, obj: {colorMode: 'solid', color: '#e6e8f0', detail: .4, smooth: .9, depth: .22, shape: 'round'}, anim: {obj: 'wave', cam: 'slow'}, bg: {type: 'gradient', g1: '#4a4a50', g2: '#101012', gType: 'radial'}, fx: {look: 'clean', light: 'studio', bloom: .3}}},
+  /* the festivals. lib: a model that comes with the look */
+  cny: {n: 'Chinese New Year', fest: 1, lib: [['lantern']], s: {mat: {id: 'gold', rough: .14, metal: 1, shine: .8}, obj: {colorMode: 'solid', color: '#ffc95f', shape: 'chisel', depth: .22, smooth: .6, two: true, side: '#ff1a1a', glow: .6}, anim: {obj: 'sway', cam: 'slow'}, bg: {type: 'gradient', g1: '#7c0b12', g2: '#170103', gType: 'radial', shadow: false}, fx: {look: 'clean', light: 'chrome', bloom: .45, vignette: .35, sweep: .35, fly: {redpack: .35}}}},
+  khmerny: {n: 'Khmer New Year', fest: 1, lib: [['starlamp']], s: {mat: {id: 'gold', rough: .15, metal: 1, shine: .8}, obj: {colorMode: 'solid', color: '#ffcb6b', shape: 'chisel', depth: .22, smooth: .6, two: true, side: '#ff2f7d', glow: .6}, anim: {obj: 'sway', cam: 'slow'}, bg: {type: 'gradient', g1: '#17606a', g2: '#03141c', gType: 'radial', shadow: false}, fx: {look: 'clean', light: 'chrome', bloom: .4, vignette: .35, sweep: .35, fly: {rumduol: .35}}}},
+  halloween: {n: 'Halloween', fest: 1, lib: [['jack']], s: {mat: {id: 'lacquer', rough: .28, metal: 0, shine: .7}, paint: {stops: [{c: '#ffc04a', p: 0}, {c: '#f5730c', p: .28}, {c: '#c8440a', p: .7}, {c: '#8a2606', p: 1}], type: 'edge'}, obj: {colorMode: 'gradient', shape: 'chisel', depth: .24, smooth: .5, two: true, side: '#7a2bff', glow: .65}, anim: {obj: 'none', cam: 'slow'}, bg: {type: 'gradient', g1: '#37165c', g2: '#07030d', gType: 'radial', shadow: false}, fx: {look: 'clean', light: 'studio', lightAmt: 1.15, bloom: .45, vignette: .4, fog: .1, fly: {bats: .45}, flySize: 1.25}}},
+  pchum: {n: 'Pchum Ben', fest: 1, lib: [['lotus', {kind: 'white'}]], s: {mat: {id: 'ceramic', rough: .26, metal: 0, shine: .7}, obj: {colorMode: 'solid', color: '#fff8ea', shape: 'round', depth: .18, smooth: .6, detail: .3, two: true, side: '#d9a24a', glow: .1}, anim: {obj: 'float', cam: 'still', speed: .7}, bg: {type: 'gradient', g1: '#4a3518', g2: '#0b0703', gType: 'radial', shadow: false}, fx: {look: 'clean', light: 'studio', lightAmt: 1.3, bloom: .4, vignette: .45}}},
+  water: {n: 'Water Festival', fest: 1, lib: [['naga']], s: {mat: {id: 'chrome', rough: .13, metal: 1, shine: .8}, obj: {colorMode: 'solid', color: '#dfe8fb', shape: 'chisel', depth: .22, smooth: .6, two: true, side: '#1f6bff', glow: .6}, anim: {obj: 'none', cam: 'slow'}, bg: {type: 'gradient', g1: '#173a86', g2: '#020716', gType: 'radial', shadow: false}, fx: {look: 'clean', light: 'chrome', bloom: .45, vignette: .4, fly: {skylamps: .3}}}},
 };
+/* the picture sheet follows the list above; on the page the festivals come right after the first look */
+const LOOK_IDS = Object.keys(PRESETS), LOOK_ROWS = Math.ceil(LOOK_IDS.length / 4), LOOK_SHOW = [LOOK_IDS[0], ...LOOK_IDS.filter(k => PRESETS[k].fest), ...LOOK_IDS.slice(1).filter(k => !PRESETS[k].fest)];
 /* "Same as my picture": the front shows the file as it is. Everything that would change its colours is put to neutral; motion, effects, models and background stay */
 let EXACT_PREV = null;
 function setExact(on) {
@@ -3717,11 +3995,11 @@ function setExact(on) {
 }
 function applyPreset(id) {
   snap(); const before = deep(S);
-  const keep = {obj: deep(S.obj), view: deep(S.view), ex: deep(S.ex), text: deep(S.text), parts: deep(S.parts), models: deep(S.models)};
-  S = deep(DEF); S.obj = keep.obj; S.obj.two = false; S.view = keep.view; S.ex = keep.ex; S.text = keep.text; S.parts = keep.parts; S.models = keep.models;
+  const paint = deep(S.paint), keep = {obj: deep(S.obj), view: deep(S.view), ex: deep(S.ex), text: deep(S.text), parts: deep(S.parts), models: deep(S.models)};
+  S = deep(DEF); S.obj = keep.obj; S.obj.two = false; S.view = keep.view; S.ex = keep.ex; S.text = keep.text; S.parts = keep.parts; S.models = keep.models; S.paint = paint; for (const k in S.models) if (S.models[k].look) delete S.models[k];   /* a model that came with another look leaves with it */
   if (id === 'random') {
     const r = Math.random, pick = a => a[Math.floor(r() * a.length)];
-    const m = pick(MATS); S.mat = {id: m.id, ...m.p}; S.obj.colorMode = r() < .6 ? 'original' : 'solid'; if (m.side) S.obj.color = m.base;
+    const m = pick(MATS); S.mat = {...S.mat, id: m.id, ...m.p}; S.obj.colorMode = r() < .6 ? 'original' : 'solid'; if (r() < .3) { const g = pick(GRADS); S.obj.colorMode = 'gradient'; Object.assign(S.paint, {stops: gradStops(g), type: g[3], angle: g[4]}); } if (m.side) S.obj.color = m.base;
     S.anim.obj = pick(OBJ_ANIMS.flatMap(g => g[1]).map(a => a[0]).filter(a => a !== 'follow')); S.anim.cam = pick(CAM_ANIMS)[0];
     S.fx.light = pick(LIGHTS)[0]; S.fx.look = pick(LOOKS)[0]; S.fx.lookAmt = .5 + r() * .5; S.fx.bloom = .2 + r() * .5;
     if (r() < .6) S.fx.parts[pick(PART_LIST)[0]] = .3 + r() * .5; if (r() < .35) S.fx.fly[pick(FLY_LIST)[0]] = .3 + r() * .5; if (r() < .3) { const k = pick(COIL_LIST)[0]; S.fx.coils[k] = .5 + r() * .4; if (r() < .7) S.fx.auraVar.seed[k] = newSeed(); }
@@ -3731,9 +4009,11 @@ function applyPreset(id) {
     if (S.led.id !== 'none' && LED_COLS[S.led.id]) { [S.led.c1, S.led.c2] = LED_COLS[S.led.id]; }
     if (P.led && S.ex.w / S.ex.h < 1.3) { S.ex.size = '1920x1080'; S.ex.w = 1920; S.ex.h = 1080; setTimeout(() => toast(T('Video size set to 16:9 for the LED screen. Change it in the LED Visual tab.'), 3800), 2700); }
   }
-  applyAll(before);
+  const done = applyAll(before), L = id === 'random' ? [] : PRESETS[id].lib || [];
   toast(id === 'random' ? T('Randomized') : T(PRESETS[id].n));
+  return Promise.resolve(done).then(async () => { const run = ++LOOK_RUN; for (const [lid, set] of L) { if (run !== LOOK_RUN || MSEGS.some(u => S.models[u.id] && u.rec.lib === lid)) continue; const k = await addLibModel(lid, '', 'look'); if (k && S.models[k]) { Object.assign(S.models[k], set, {look: id}); if (run !== LOOK_RUN) { delete S.models[k]; } applyModelMaterial(MSEGS.find(u => u.id === k)); renderPane(); snapLater(); saveLater(); DIRTY = true; } } });
 }
+let LOOK_RUN = 0;
 function hsl(h, s, l) { const c = new THREE.Color(); c.setHSL((h % 360) / 360, s / 100, l / 100, THREE.SRGBColorSpace); return '#' + c.getHexString(THREE.SRGBColorSpace); }
 
 /* ---------------------------------------------------------------- loading images */
@@ -3814,7 +4094,7 @@ async function loadFile(file) {
 async function useImage(img, name) {
   const before = {src: LOGO.src, name: LOGO.name};
   LOGO.src = img; LOGO.name = name; LOGO.imageSrc = img; LOGO.imageName = name;
-  S.parts.items = {}; SEG.user = null; SEG.sel = -1; IDB.set('parts', null);
+  S.parts.items = {}; S.parts.cut = 2; SEG.user = SEG.userL = null; SEG.sel = -1; IDB.set('parts', null); IDB.set('letters', null);
   if (S.text.on) { S.text.on = false; renderSrc(); }
   try { prepareLogo(); updateLogoTexture(); traceLogo(); rebuildMesh(); updateMaterials(); renderSrc(); if (TAB === 'object') renderPane(); hideTips(); saveLater(); }
   catch (e) { LOGO.src = before.src; LOGO.name = before.name; try { if (before.src) { prepareLogo(); updateLogoTexture(); traceLogo(); rebuildMesh(); updateMaterials(); } } catch (_) { } throw Object.assign(e, {shown: true}); }
@@ -3846,9 +4126,9 @@ async function saveProject() {
     else if (src) logo = {name: LOGO.imageName || 'logo.png', data: toCanvas(src, 4096).toDataURL('image/png')};
     if (S.bg.type === 'image' && BG_FILE) bg = {name: BG_FILE.name, data: await b64(BG_FILE)};
     const uf = ((await IDB.get('fonts')) || []).find(f => f.id === S.text.font); if (uf) font = {id: uf.id, label: uf.label, data: await b64(new Blob([uf.buf]))};
-    const pt = SEG.user, parts = pt ? {...pt, lab: await b64(new Blob([pt.lab])), type: pt.lab.constructor.name} : null, models = [];
+    const pt = SEG.user, parts = pt ? {...pt, lab: await b64(new Blob([pt.lab])), type: pt.lab.constructor.name} : null, skinF = S.obj.colorMode === 'image' && await IDB.get('skin'), skin = skinF && skinF.blob ? {name: skinF.name, data: await b64(skinF.blob)} : null, texture = S.tex.id === 'own' && OWN.files ? await Promise.all(OWN.files.map(async f => ({name: f.name, data: await b64(f)}))) : null, letters = SEG.userL ? {...SEG.userL, lab: await b64(new Blob([SEG.userL.lab]))} : null, models = [];
     for (const r of MODEL_RECS) if (S.models[r.id]) models.push({id: r.id, name: r.name, lib: r.lib || '', files: await Promise.all(r.files.map(async f => ({name: f.name, data: await b64(f.blob)})))});
-    download(new Blob([JSON.stringify({app: 'logo3d', v: 1, settings: S, logo, parts, models, font, bg})], {type: 'application/json'}), cleanName(LOGO.name) + '.logo3d');
+    download(new Blob([JSON.stringify({app: 'logo3d', v: 1, settings: S, logo, parts, letters, models, font, bg, skin, texture})], {type: 'application/json'}), cleanName(LOGO.name) + '.logo3d');
     toast(T('Project saved as a file'));
   } catch (e) { console.error(e); toast(T('Could not save the project.') + ' ' + (e.message || ''), 5000); }
   busy('');
@@ -3865,18 +4145,22 @@ async function openProject(file) {
     for (const r of j.models || []) if (/^[\w-]{1,60}$/.test(r.id)) recs.push({id: r.id, name: String(r.name), lib: LIB[r.lib] ? r.lib : '', files: await Promise.all((r.files || []).map(async f => ({name: String(f.name), blob: await unb64(f.data, f.name)})))});
     let user = null;
     if (j.parts) { const A = {Uint8Array, Int8Array, Int16Array, Uint16Array, Int32Array}[j.parts.type]; if (A) user = {...cleanSettings({...j.parts, lab: 0}), lab: new A(await (await unb64(j.parts.lab)).arrayBuffer())}; }
+    let userL = null; if (j.letters) userL = {...cleanSettings({...j.letters, lab: 0}), lab: new Uint8Array(await (await unb64(j.letters.lab)).arrayBuffer())};
     if (j.font && /^user-[\w-]{1,40}$/.test(j.font.id) && !FONTS.some(f => f[0] === j.font.id)) {
       const buf = await (await unb64(j.font.data)).arrayBuffer(), ff = new FontFace(fam(j.font.id), buf), label = String(j.font.label).slice(0, 18); await ff.load(); document.fonts.add(ff);
       FONTS.push([j.font.id, label, 'Yours', null]); FONT_LOADED[j.font.id] = Promise.resolve();
       const saved = (await IDB.get('fonts')) || []; saved.push({id: j.font.id, label, buf}); await IDB.set('fonts', saved);
     }
     if (j.bg) await setBgImage(await unb64(j.bg.data, j.bg.name));
+    if (j.skin) { const f = await unb64(j.skin.data, j.skin.name); await setSkin(f); await IDB.set('skin', {blob: f, name: String(j.skin.name)}); }
+    if (Array.isArray(j.texture) && j.texture.length) { const fs = await Promise.all(j.texture.slice(0, 8).map(async f => { const q = await unb64(f.data, f.name); return q.name ? q : new File([q], String(f.name)); })); S.tex.mirror = set.tex ? set.tex.mirror ?? null : null; await setOwnTexture(fs); await IDB.set('texture', fs.map(f => ({name: f.name, blob: f}))); }
     if (img) { await useImage(img, lf.name); await IDB.set('logo', {blob: lf, name: lf.name}); }
     MSEL = ''; SEG.sel = -1; syncGizmo();
     for (const u of MSEGS.splice(0)) u.base.removeFromParent();
     MODEL_RECS.length = 0; await IDB.set('models', recs);
-    S = healLed(merge(deep(DEF), set), set); SEG.user = user; await IDB.set('parts', user);
-    await applyAll({...deep(DEF), text: {}}); await restoreModels();
+    OLD_PARTS = false; S = healLed(merge(deep(DEF), set), set); if (user && OLD_PARTS) S.parts.cut = 1;
+    SEG.user = user; await IDB.set('parts', user); SEG.userL = userL; await IDB.set('letters', userL);
+    await applyAll({...deep(DEF), text: {}, parts: {}}); await restoreModels();
     HIST.length = REDO.length = 0; clearTimeout(histT); snap(); updHist(); saveLater(); hideTips(); toast(T('Project opened'));
   } catch (e) { console.error(e); toast(T('Could not open this project. The file may be damaged.'), 5000); }
   busy('');
@@ -4150,12 +4434,37 @@ function blenderClone() {
   let inLed = false;
   const matName = m => { if (!m.name) m.name = m === FACE_MAT ? 'Logo face' : m === SIDE_MAT ? 'Logo sides' : m === BEVEL_MAT ? 'Logo bevel' : m === CARVE_MAT ? 'Logo carved' : inLed ? 'LED prop' : 'Logo material'; return m; };
   const ok = o => o.visible && !skip.has(o) && !o.isLight && !o.isLine && !o.isPoints && !o.isSprite && !o.isCamera &&
-    !(o.isMesh && [].concat(o.material).some(m => !m || (m.isShaderMaterial && !isWall(m)) || m.blending === THREE.AdditiveBlending));
+    !(o.isMesh && !o.userData.lamps && [].concat(o.material).some(m => !m || (m.isShaderMaterial && !isWall(m)) || m.blending === THREE.AdditiveBlending));
   const m4 = new THREE.Matrix4();
-  const bakeInstances = im => {
+  /* The web shaders paint the second colour, the iris and the light inside a thing. Blender gets the same as a colour per point, and as real emission. */
+  const painted = new Map(), smooth = (a, b, x) => { x = Math.min(1, Math.max(0, (x - a) / (b - a))); return x * x * (3 - 2 * x); };
+  const mixOf = (k, x, y) => k === 'knaga' ? smooth(.30, .62, y) : k === 'krind' ? .78 * x : k === 'fleaf' ? .55 * x : k === 'fsilk' || k === 'fpetal' ? x : k === 'khorn' ? smooth(.15, .95, x) : smooth(.32, .68, x);
+  const GLOWS = {ffire: ['#ffa63c', 5], kfire: [0, 3], fsilk: [1, .35], fpaper: [1, .45], fpetal: [1, .12], fwax: ['#ffb45a', .35]};
+  const paint = (g, m) => {
+    if (!m || Array.isArray(m) || !m.customProgramCacheKey) return null;
+    const k = (/^det-([a-z]+)/.exec(m.customProgramCacheKey()) || [])[1], U = m.userData.two, two = U && U.uTwo && U.uTwo.value, D = g.attributes.aDuo, eye = k === 'keye' && U.uEye, duo = !eye && two && D && paintsTwo(k), L = GLOWS[k];
+    if (!eye && !duo && !L) return null;
+    if (!painted.has(m)) { const q = m.clone(); q.name = matName(m).name; if (eye || duo) { q.color.set('#ffffff'); q.vertexColors = true; } if (L) { q.emissive = L[0] === 1 ? m.color.clone() : new THREE.Color(L[0] || two); q.emissiveIntensity = L[1]; } painted.set(m, q); temp.push(q); }
+    let o = g;
+    if (eye) {
+      /* a finer ball, so the edge of the iris and the pupil are sharp */
+      g.computeBoundingSphere(); const e = U.uEye.value, rad = new THREE.Vector3().fromBufferAttribute(g.attributes.position, 0).length(); o = new THREE.SphereGeometry(rad, 72, 120).rotateX(Math.PI / 2); temp.push(o); const P = o.attributes.position, C = new Float32Array(P.count * 3), c0 = new THREE.Color();
+      for (let i = 0; i < P.count; i++) { const x = P.getX(i) / rad, y = P.getY(i) / rad, a = Math.acos(Math.max(-1, Math.min(1, P.getZ(i) / rad))), ir = 1 - smooth(e.x - .03, e.x + .03, a), s = Math.sin(e.y), pu = 1 - smooth(s - .03, s + .03, Math.hypot(x * (e.z > 0 ? e.z : 1), y * (e.z < 0 ? -e.z : 1)));
+        c0.copy(m.color).multiplyScalar(1 - .45 * smooth(.75, 1.35, a)).lerp(two.clone().multiplyScalar(.9 * (1.35 - .8 * smooth(e.x * .45, e.x, a))), ir).multiplyScalar(1 - .75 * smooth(e.x * .84, e.x * .98, a) * ir).multiplyScalar(1 - pu * ir).toArray(C, i * 3); }
+      o.setAttribute('color', new THREE.BufferAttribute(C, 3));
+    } else if (duo) {
+      const A = g.attributes.color, N = D.count, C = new Float32Array(N * 3), c0 = new THREE.Color(); o = new THREE.BufferGeometry(); for (const n in g.attributes) if (n !== 'color' && n[0] !== 'a') o.setAttribute(n, g.attributes[n]); o.setIndex(g.index); temp.push(o);
+      for (let i = 0; i < N; i++) { c0.copy(m.color).lerp(two, mixOf(k, D.getX(i), D.getY(i))); const s = A ? A.getX(i) : 1; C[i * 3] = c0.r * s; C[i * 3 + 1] = c0.g * s; C[i * 3 + 2] = c0.b * s; }
+      o.setAttribute('color', new THREE.BufferAttribute(C, 3));
+    }
+    return [o, painted.get(m)];
+  };
+  const bakeInstances = (im, only) => {
     /* chain links, beads and coil spikes become one ordinary mesh (Blender's importer and every other app read that) */
     const gs = [];
-    for (let i = 0; i < im.count; i++) { im.getMatrixAt(i, m4); if (Math.abs(m4.determinant()) < 1e-12) continue; const g = im.geometry.clone(); g.applyMatrix4(m4); gs.push(g); }
+    for (let i = 0; i < im.count; i++) { if (only && !only(i)) continue; im.getMatrixAt(i, m4); if (Math.abs(m4.determinant()) < 1e-12) continue; const g = im.geometry.clone(); g.applyMatrix4(m4); if (only) g.deleteAttribute('aI');
+      if (im.instanceColor && !only) { const q = new THREE.Color(), A = g.attributes.color, n = g.attributes.position.count, C = new Float32Array(n * 3); im.getColorAt(i, q); for (let j = 0; j < n; j++) { C[j * 3] = q.r * (A ? A.getX(j) : 1); C[j * 3 + 1] = q.g * (A ? A.getY(j) : 1); C[j * 3 + 2] = q.b * (A ? A.getZ(j) : 1); } g.setAttribute('color', new THREE.BufferAttribute(C, 3)); }   /* every copy keeps its own colour */
+      gs.push(g); }
     if (!gs.length) return null;
     const g = mergeGeometries(gs); gs.forEach(x => x.dispose()); if (g) temp.push(g); return g;
   };
@@ -4163,10 +4472,11 @@ function blenderClone() {
     if (!ok(o)) return null;
     let c;
     if (o.name === 'fur') return null;   /* fur is a web shader: in Blender it is the bare skin, ready for real hair */
-    if (o.isInstancedMesh) { const g = bakeInstances(o); if (!g) return null; c = new THREE.Mesh(g, matName(o.material)); }
+    if (o.userData.lamps) { c = new THREE.Group(); const H = o.userData.lamps, inv = []; H.forEach((h, j) => { const g = bakeInstances(o, i => i % H.length === j); if (!g) return; const m = new THREE.MeshStandardMaterial({name: `${name} ${j + 1}`, color: h, roughness: .2, emissive: h, emissiveIntensity: 3}); temp.push(m); const q = new THREE.Mesh(g, m); q.name = uname('Lamps'); inv.push(q); }); if (!inv.length) return null; c.add(...inv); }   /* little lamps with a light of their own, one mesh per colour */
+    else if (o.isInstancedMesh) { const g = bakeInstances(o); if (!g) return null; c = new THREE.Mesh(g, matName(o.material)); }
     else if (o.isMesh && isWall(o.material)) c = new THREE.Mesh(o.geometry, wallMat(o.material));
     else if (o.isSkinnedMesh) { const g = bakeSkinned(o); temp.push(g); c = new THREE.Mesh(g, Array.isArray(o.material) ? o.material.map(matName) : matName(o.material)); }
-    else if (o.isMesh) c = new THREE.Mesh(o.geometry, Array.isArray(o.material) ? o.material.map(matName) : matName(o.material));
+    else if (o.isMesh) { const q = paint(o.geometry, o.material); c = q ? new THREE.Mesh(q[0], q[1]) : new THREE.Mesh(o.geometry, Array.isArray(o.material) ? o.material.map(matName) : matName(o.material)); }
     else c = new THREE.Group();
     c.name = uname(names.get(o) || name);
     c.position.copy(o.position); c.quaternion.copy(o.quaternion); c.scale.copy(o.scale);
@@ -4390,7 +4700,11 @@ function bind() {
     if (d.fold) { FOLD[d.fold] = FOLD[d.fold] ? 0 : 1; lsSet('l3d.fold', JSON.stringify(FOLD)); renderPane(); const f = UI.pane.querySelector(`[data-fold="${d.fold}"]`); if (f) { f.focus({preventScroll: true}); if (FOLD[d.fold]) { const y = f.getBoundingClientRect().top - UI.scroll.getBoundingClientRect().top; if (y > UI.scroll.clientHeight * .45) UI.scroll.scrollBy({top: y - 8, behavior: 'smooth'}); } } return; }
     if (d.coil) { CSEL = CSEL === d.coil ? '' : d.coil; renderPane(); DIRTY = true; return; }
     if (d.tog) { setP(S, d.tog, getP(S, d.tog) > 0 ? 0 : .6); if (d.tog.startsWith('fx.coils.')) CSEL = getP(S, d.tog) > 0 ? d.tog.slice(9) : ''; onChange(d.tog); snapLater(); renderPane(); return; }
-    if (d.mat) { const m = matDef(d.mat); S.mat.id = m.id; Object.assign(S.mat, m.p); const wasExact = S.mat.exact; S.mat.exact = false; if (m.side && S.obj.colorMode === 'solid') S.obj.color = m.base; onChange('mat.id'); if (wasExact) renderSrc(); snapLater(); renderPane(); return; }
+    if (d.tex) { pickTexture(d.tex); return; }
+    if (d.grad) { const g = GRADS.find(q => q[0] === d.grad); Object.assign(S.paint, {stops: gradStops(g), type: g[3], angle: g[4], flip: false}); onChange('paint.stops'); snapLater(); renderPane(); return; }
+    if (d.finish) { applyFinish(FINISHES.find(q => q.id === d.finish)); return; }
+    if (d.mine) { if (MINE[+d.mine]) applyMine(MINE[+d.mine]); return; }
+    if (d.mat) { const m = matDef(d.mat); S.mat.id = m.id; Object.assign(S.mat, m.p, {film: 0, glow: 0}); const wasExact = S.mat.exact; S.mat.exact = false; if (m.side && S.obj.colorMode === 'solid') S.obj.color = m.base; onChange('mat.id'); if (wasExact) renderSrc(); snapLater(); renderPane(); return; }
     if (d.preset) { applyPreset(d.preset); return; }
     if (d.ktr) { KSEL = {tr: d.ktr, i: null}; renderPane(); return; }
     if (b.id === 'l3Go') { doExport(); return; }
@@ -4418,6 +4732,14 @@ function bind() {
     else if (a === 'holdMove') { MSEL = d.id; SEG.sel = -1; TAB = 'models'; renderPane(); DIRTY = true; }
     else if (a === 'modelDup') duplicateModel(MSEL);
     else if (a === 'modelDel') removeModel(MSEL);
+    else if (a === 'stopAdd') { const P = S.paint.stops.sort((p, q) => p.p - q.p); let k = 0; for (let i = 1; i < P.length - 1; i++) if (P[i + 1].p - P[i].p > P[k + 1].p - P[k].p) k = i; const A = new THREE.Color(P[k].c).lerp(new THREE.Color(P[k + 1].c), .5); P.splice(k + 1, 0, {c: '#' + A.getHexString(), p: +((P[k].p + P[k + 1].p) / 2).toFixed(2)}); onChange('paint.stops'); snapLater(); renderPane(); }
+    else if (a === 'stopDel') { S.paint.stops.splice(+b.dataset.i, 1); onChange('paint.stops'); snapLater(); renderPane(); }
+    else if (a === 'stopFlip') { S.paint.flip = !S.paint.flip; onChange('paint.flip'); snapLater(); renderPane(); }
+    else if (a === 'mineSave') saveMine();
+    else if (a === 'mineDel') { const q = MINE.splice(+b.dataset.i, 1)[0]; lsSet('l3d.myMats', JSON.stringify(MINE)); renderPane(); if (q) toast(T('Deleted') + ': ' + q.n); }
+    else if (a === 'fixLetters') lettersByHand();
+    else if (a === 'autoLetters') { SEG.userL = null; IDB.set('letters', null); schedule('geo', 0); renderPane(); toast(T('Letters found automatically again')); }
+    else if (a === 'newLetters') { snap(); S.parts.cut = 2; SEG.user = null; IDB.set('parts', null); schedule('cut', 0); renderPane(); saveLater(); }
     else if (a === 'paintParts') { playing = false; updPlay(); openPaint(); }
     else if (a === 'autoParts') { SEG.user = null; IDB.set('parts', null); schedule('detect', 0); toast(T('Parts found automatically again')); }
     else if (a === 'png') savePNG();
@@ -4438,7 +4760,7 @@ function bind() {
     else if (a === 'airShuffle' || a === 'airStd') { const k = d.id + 'Set'; snap(); if (a === 'airShuffle') S.fx[k].seed = newSeed(); else { S.fx[k] = {...(d.id === 'part' ? PART_SET : FLY_SET)}; if (d.id === 'fly') S.fx.flySize = 1; } onChange('fx.' + k); renderPane(); }
     else if (a === 'auraShuffle') shuffleAura(d.id); else if (a === 'auraStd') { snap(); Object.assign(S.fx.auraVar, {seed: {}, move: {}, places: 1}); onChange('fx.auraVar'); renderPane(); }
     else if (a === 'exactOn' || a === 'exactOff') setExact(a === 'exactOn');
-    else if (a === 'matReset') { Object.assign(S.mat, matDef(S.mat.id).p); onChange('mat.rough'); renderPane(); }
+    else if (a === 'matReset') { Object.assign(S.mat, matDef(S.mat.id).p, {film: 0, glow: 0}); onChange('mat.rough'); renderPane(); }
     else if (a === 'kAdd') {
       const tr = (KSEL && KSEL.tr) || 'rotY', d2 = TRACKS.find(x => x[0] === tr), p = +(tNow / S.ex.dur).toFixed(3), ks = S.anim.custom.tracks[tr];
       const cur = evalTrack(tr, p); let i = ks.findIndex(k => Math.abs(k.t - p) < .01);
@@ -4461,6 +4783,7 @@ function bind() {
     onChange(p);
   });
   ROOT.addEventListener('change', e => {
+    if (e.target.dataset.mirror) { S.tex.mirror = e.target.checked; setOwnTexture(OWN.files).then(() => { onChange('tex.id'); snapLater(); renderPane(); }); return; }
     if (e.target.dataset.vmove) { const V = S.fx.auraVar, k = e.target.dataset.vmove; snap(); if (e.target.value === 'auto') delete V.move[k]; else V.move[k] = e.target.value; onChange('fx.auraVar'); snapLater(); return; }
     const el = e.target;
     if (el.id === 'l3KE' && KSEL && KSEL.i != null) { S.anim.custom.tracks[KSEL.tr][KSEL.i].e = el.value; DIRTY = true; saveLater(); snapLater(); return; }
@@ -4475,6 +4798,14 @@ function bind() {
     const f = e.target.files[0]; e.target.value = ''; if (!f) return;
     try { await setBgImage(f); S.bg.type = 'image'; updateBackground(); renderPane(); }
     catch (err) { toast(T('Could not read that image.')); }
+  });
+  ROOT.querySelector('#l3PicFile').addEventListener('change', async e => {
+    const f = e.target.files[0]; e.target.value = ''; if (!f) return;
+    try { await setSkin(f); S.obj.colorMode = 'image'; IDB.set('skin', {blob: f, name: f.name}); onChange('obj.colorMode'); snapLater(); renderPane(); } catch (q) { toast(T('Could not read this picture. Try a JPG or PNG.'), 4500); }
+  });
+  ROOT.querySelector('#l3TexFile').addEventListener('change', async e => {
+    const fs = [...e.target.files]; e.target.value = ''; if (!fs.length) return; if (fs.reduce((s, f) => s + f.size, 0) > 90 * 1048576) { toast(T('These files are very large. Please choose the 1K or 2K version of the texture.'), 5000); return; }
+    busy(T('Reading the texture…')); try { S.tex.mirror = null; await setOwnTexture(fs); IDB.set('texture', fs.map(f => ({name: f.name, blob: f}))); if (S.tex.id === 'own') { onChange('tex.id'); renderPane(); } else pickTexture('own'); if (OWN.tile.metal) { S.mat.metal = 1; renderPane(); } } catch (q) { console.warn(q); toast(T('Could not read this picture. Try a JPG or PNG.'), 4500); } busy('');
   });
   UI.style.addEventListener('change', async e => {
     const f = e.target.files[0]; e.target.value = ''; if (!f) return;
@@ -4568,7 +4899,11 @@ export async function mount(root) {
   const saved = await IDB.get('logo');
   if (saved && saved.blob) { try { LOGO.src = await decodeLogo(saved.blob, saved.name); LOGO.name = saved.name; } catch (e) { LOGO.src = null; } }
   if (!LOGO.src) { LOGO.src = demoLogo(); LOGO.name = T('Sample logo'); }
-  const savedParts = await IDB.get('parts'); if (savedParts && savedParts.lab) SEG.user = savedParts;
+  const savedParts = await IDB.get('parts'); if (savedParts && savedParts.lab) { SEG.user = savedParts; if (OLD_PARTS) S.parts.cut = 1; }
+  try { const k = await IDB.get('skin'); if (k && k.blob && S.obj.colorMode === 'image') await setSkin(Object.assign(k.blob, {})); } catch (e) { S.obj.colorMode = 'original'; }
+  try { const t = await IDB.get('texture'); if (Array.isArray(t) && t.length && (S.tex.id === 'own' || !PHONE)) await setOwnTexture(t.map(f => f.blob instanceof File ? f.blob : new File([f.blob], f.name))); } catch (e) { console.warn(e); }
+  if (S.tex.id === 'own' && !OWN.tile) S.tex.id = 'none'; if (S.obj.colorMode === 'image' && !SKIN.img) S.obj.colorMode = 'original';
+  const savedL = await IDB.get('letters'); if (savedL && savedL.lab) SEG.userL = savedL;
   LOGO.imageSrc = LOGO.src; LOGO.imageName = LOGO.name;
   try {
     if (S.text.on) { LOGO.src = await renderTextLogo(); LOGO.name = S.text.value.split('\n')[0]; }
@@ -4584,7 +4919,7 @@ export async function mount(root) {
   if (crash) { playing = false; updPlay(); setTimeout(() => toast(T('The phone closed the page because it ran out of memory. Your work is saved and safe mode is on.'), 9000), 900); }
   if (window.ResizeObserver) new ResizeObserver(() => layout()).observe(UI.stage);
   requestAnimationFrame(loop);
-  window.__l3d = {ready: async () => { for (let i = 0; i < 200 && (COIL_WAIT || JOBS.size || JOB_ON); i++) await new Promise(f => setTimeout(f, 50)); }, S: () => S, setS: s => { const b = deep(S); S = merge(deep(DEF), s); applyAll(b); }, renderFrame, applyTime, loopCheck, doExport, savePNG, exportBlender, makeZip, pose: t => { applyTime(t); PIVOT.updateMatrixWorld(true); return {pivot: PIVOT.matrixWorld.toArray().map(v => +v.toFixed(4)), cam: CAM.matrixWorld.toArray().map(v => +v.toFixed(4)), fov: CAM.fov, aspect: CAM.aspect, segs: SEGS.map(x => [x.it.anim, x.group.matrixWorld.toArray().map(v => +v.toFixed(3))])}; }, info: () => TRACE && {outers: TRACE.outers, holes: TRACE.holes, points: TRACE.points, wd: TRACE.wd, hd: TRACE.hd, halfStroke: TRACE.halfStroke, shapes: TRACE.shapes.length, parts: SEG.parts.map(p => ({name: p.name, kind: p.kind, n: p.n, letters: p.letters.length})), segs: SEGS.length}, pickSeg, SEG, dbg: () => ({cam: CAM.position.toArray(), dim: LOGO_DIM, floor: FLOOR.y, segs: SEGS.map(x => [x.style, x.box.min.toArray(), x.box.max.toArray()]), led: !!LED.sc, ledN: LED.sc && LED.sc.group.children.length}), openPaint, closePaint, PAINT, dbgPart: (k, budget = 3000) => { const fd = partField(k); const r = traceField(TRACE.F, fd.v, fd.gw, fd.gh, fd.ox, fd.oy, budget); return {gw: fd.gw, gh: fd.gh, ox: fd.ox, oy: fd.oy, outers: r.outers, holes: r.holes, shapes: r.shapes.map(sh => ({n: sh.getPoints().length, holes: sh.holes.length, bb: (() => { const p = sh.getPoints(); return [Math.min(...p.map(q => q.x)), Math.min(...p.map(q => q.y)), Math.max(...p.map(q => q.x)), Math.max(...p.map(q => q.y))].map(v => +v.toFixed(2)); })()}))}; }, setTime: t => { tNow = t; playing = false; updPlay(); DIRTY = true; }, EXP, caps, loadCanvas, applyPreset,
+  window.__l3d = {segs: () => SEGS, ready: async () => { for (let i = 0; i < 200 && (COIL_WAIT || JOBS.size || JOB_ON); i++) await new Promise(f => setTimeout(f, 50)); }, S: () => S, setS: s => { const b = deep(S); S = merge(deep(DEF), s); applyAll(b); }, renderFrame, applyTime, loopCheck, doExport, savePNG, exportBlender, makeZip, pose: t => { applyTime(t); PIVOT.updateMatrixWorld(true); return {pivot: PIVOT.matrixWorld.toArray().map(v => +v.toFixed(4)), cam: CAM.matrixWorld.toArray().map(v => +v.toFixed(4)), fov: CAM.fov, aspect: CAM.aspect, segs: SEGS.map(x => [x.it.anim, x.group.matrixWorld.toArray().map(v => +v.toFixed(3))])}; }, info: () => TRACE && {outers: TRACE.outers, holes: TRACE.holes, points: TRACE.points, wd: TRACE.wd, hd: TRACE.hd, halfStroke: TRACE.halfStroke, shapes: TRACE.shapes.length, parts: SEG.parts.map(p => ({name: p.name, kind: p.kind, n: p.n, letters: p.letters.length})), segs: SEGS.length}, pickSeg, SEG, dbg: () => ({cam: CAM.position.toArray(), dim: LOGO_DIM, floor: FLOOR.y, segs: SEGS.map(x => [x.style, x.box.min.toArray(), x.box.max.toArray()]), led: !!LED.sc, ledN: LED.sc && LED.sc.group.children.length}), openPaint, closePaint, PAINT, dbgPart: (k, budget = 3000) => { const fd = partField(k); const r = traceField(TRACE.F, fd.v, fd.gw, fd.gh, fd.ox, fd.oy, budget); return {gw: fd.gw, gh: fd.gh, ox: fd.ox, oy: fd.oy, outers: r.outers, holes: r.holes, shapes: r.shapes.map(sh => ({n: sh.getPoints().length, holes: sh.holes.length, bb: (() => { const p = sh.getPoints(); return [Math.min(...p.map(q => q.x)), Math.min(...p.map(q => q.y)), Math.max(...p.map(q => q.x)), Math.max(...p.map(q => q.y))].map(v => +v.toFixed(2)); })()}))}; }, setTime: t => { tNow = t; playing = false; updPlay(); DIRTY = true; }, EXP, caps, loadCanvas, applyPreset,
     models: () => MSEGS.map(u => ({id: u.id, name: S.models[u.id] && S.models[u.id].name, tris: Math.round(u.tris), clips: u.clips.length, on: !!S.models[u.id], thumb: u.thumb.length, parent: u.base.parent && u.base.parent.name, mats: (() => { const n = []; u.base.traverse(o => { if (o.isMesh) n.push([].concat(o.material).map(m => m.type + ':' + m.name).join('|')); }); return n.slice(0, 3); })()})),
     gizmo: () => ({attached: !!(GIZ.tc && GIZ.tc.object), mode: GIZ.tc && GIZ.tc.mode, axis: GIZ.tc && GIZ.tc.axis, bar: !ROOT.querySelector('#l3Giz').hidden}),
     screenOf: (id, k = -1) => { const u = id ? MSEGS.find(m => m.id === id) : SEGS.find(s => s.u.k === k); if (!u) return null; SCENE.updateMatrixWorld(true); const v = new THREE.Vector3().setFromMatrixPosition(u.base.matrixWorld).project(CAM), r = UI.cv.getBoundingClientRect(); return {x: r.left + (v.x + 1) / 2 * r.width, y: r.top + (1 - v.y) / 2 * r.height}; },

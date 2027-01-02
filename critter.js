@@ -1,4 +1,4 @@
-/* More living creatures for Logo 3D: a silver dragon, a fox mask, a demon, a tiger, a gorilla DJ, a shiba with pixel shades, a capybara, a frog, a fuzzy monster, an astronaut and an alien.
+/* More living creatures for Logo 3D: a dancing lion, a lucky goat, a naga, a pumpkin king, a silver dragon, a fox mask, a demon, a tiger, a gorilla DJ, a shiba with pixel shades, a capybara, a frog, a fuzzy monster, an astronaut and an alien.
    They hold the name, look round, blink and breathe, and each one has a trick of its own. All of them were made for this tool.
    models3d.js adds them to its library. The shapes are the m-….glb files next to this one. */
 import * as THREE from 'three';
@@ -9,7 +9,7 @@ const WHITE = new THREE.Color('#ffffff'), V3 = (x = 0, y = 0, z = 0) => new THRE
 const SHELLS = /iPhone|iPad|iPod|Android|Mobi/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1) ? 13 : 20;
 
 /* ---------------------------------------------------------------- surfaces. aDuo.x: how much of the second colour, aDuo.y: how long the hair is */
-const DUO = {VD: 'attribute vec2 aDuo;varying vec2 vDuo;', V: 'vDuo=aDuo;', fn: 'uniform vec3 uTwo;varying vec2 vDuo;'}, TWO = 'CO=mix(CO,uTwo*vColor.rgb,smoothstep(.32,.68,vDuo.x));';
+export const DUO = {VD: 'attribute vec2 aDuo;varying vec2 vDuo;', V: 'vDuo=aDuo;', fn: 'uniform vec3 uTwo;varying vec2 vDuo;'}, TWO = 'CO=mix(CO,uTwo*vColor.rgb,smoothstep(.32,.68,vDuo.x));';
 /* soft light from the upper left and the right, so that nothing goes black on a stage */
 const WRAP = (a, b, c) => `{vec3 V0=normalize(vViewPosition),N=normalize(normal);float f=pow(1.-clamp(dot(N,V0),0.,1.),2.4),w=pow(.5+.5*dot(N,normalize(vec3(-.45,.75,.50))),2.),q=pow(.5+.5*dot(N,normalize(vec3(.85,.30,.30))),3.);totalEmissiveRadiance+=diffuseColor.rgb*(${a}+${b}*w+${b}*.45*q+${c}*f)*(1.-.45*clamp(dot(diffuseColor.rgb,vec3(.34)),0.,1.));}`;
 const SPARK = 'float sp(vec3 n,vec3 v,vec3 l,float e){return pow(max(0.,dot(n,normalize(normalize(l)+v))),e);}';
@@ -31,6 +31,14 @@ export const CRIT_DETAIL = {
     E: '{vec3 V0=normalize(vViewPosition),N=normalize(normal),n=normalize(vDet);float a=acos(clamp(n.z,-1.,1.)),ir=1.-smoothstep(uEye.x-.03,uEye.x+.03,a);totalEmissiveRadiance+=diffuseColor.rgb*(.30+ir*uEye.w)+vec3(1.)*(smoothstep(.45,.62,sp(N,V0,vec3(-.45,.85,.75),150.))*1.5+.5*smoothstep(.4,.6,sp(N,V0,vec3(.55,-.35,.8),320.)));}'},
   /* polished dragon scales: bright on top, dark in the grooves */
   kscale: {...DUO, H: '(dn(d*95.)*.0008)', L: '.0030,.016', C: 'CO*=mix(.78,1.05,vDuo.x);', R: 'RG=clamp(RG+(1.-vDuo.x)*.10,.10,1.);', E: WRAP('.02', '.10', '.30')},
+  /* the naga: rows of round scales, and gold plates down the throat (aDuo.y) */
+  knaga: {...DUO, fn: DUO.fn + 'float nsc(vec2 p){float j=floor(p.y);for(int k=1;k>=0;k--){float r=j+float(k);vec2 f=vec2(fract(p.x+.5*mod(r,2.))-.5,p.y-r-.45);float l=length(f);if(l<.66)return smoothstep(.66,.30,l)*(.72+.28*clamp(.5-f.y,0.,1.));}return 0.;}', H: 'nsc(vec2(d.x,(d.y+d.z*.7)*.9)*34.)*.0044*(1.-vDuo.y)', L: '.0050,.022',
+    C: 'float b=smoothstep(.30,.62,vDuo.y),h=nsc(vec2(d.x,(d.y+d.z*.7)*.9)*34.);CO=mix(CO*mix(.42,1.25,h),uTwo*vColor.rgb,b);', R: 'RG=clamp(RG+(1.-vColor.r)*.20,.10,1.);', E: WRAP('.05', '.26', '.42')},
+  /* temple stone: grains, dark stains, a little moss */
+  kstone: {...DUO, H: '(dn(d*90.)*.0030+df(d*22.)*.0100)', L: '.0040,.022', C: 'float q=df(d*6.),m=smoothstep(.56,.74,df(d*9.+4.));CO*=(.62+.75*q)*mix(.45,1.1,smoothstep(.25,.85,vColor.r));CO=mix(CO,vec3(.10,.13,.07),.45*m);', R: 'RG=.92;', E: WRAP('.08', '.34', '.22')},
+  /* pumpkin: dark grooves, small pores. aDuo.y: the cut flesh inside, lit by the fire */
+  krind: {...DUO, fn: 'uniform vec3 uTwo,uFire;uniform float uLit;varying vec2 vDuo;', H: '(dn(d*70.)*.0014+df(d*16.)*.0050)', L: '.0040,.022', C: 'CO=mix(CO*(.80+.42*df(d*8.)),uTwo,clamp(vDuo.x,0.,1.)*.78);CO=mix(CO,CO*.5+uFire*.35,vDuo.y);', R: 'RG=clamp(RG+(df(d*12.)-.45)*.30+vDuo.y*.3,.12,1.);', E: WRAP('.10', '.44', '.34') + 'totalEmissiveRadiance+=uFire*vec3(1.,.60,.22)*vDuo.y*vDuo.y*(.35+.65*vColor.r)*uLit;'},
+  kfire: {fn: 'uniform vec3 uTwo;uniform float uLit;', E: '{vec3 V0=normalize(vViewPosition),N=normalize(normal);float f=clamp(dot(N,V0),0.,1.);vec3 c=uTwo*vec3(1.,.72,.35);totalEmissiveRadiance+=mix(c*.75,mix(c,vec3(1.,.78,.25),.5)*1.9,f*f)*uLit;}'},
   /* a cut star: every side is either in the light or in the dark, and the middle shines */
   kstar: {E: '{vec3 V0=normalize(vViewPosition),N=normalize(normal);float a=smoothstep(-.15,.75,dot(N,normalize(vec3(-.62,.62,.48)))),b=smoothstep(.55,.95,dot(N,normalize(vec3(.70,.10,.70)))),g=exp(-dot(vDet.xy,vDet.xy)*26.);totalEmissiveRadiance+=diffuseColor.rgb*(.24+1.05*a*a+.35*b+.9*g);}'},
   /* horn that changes colour towards its tip */
@@ -44,7 +52,7 @@ export const CRIT_DETAIL = {
   /* the visor: a mirror that runs from gold to violet, with stars and a planet of light in it */
   kvisor: {fn: SPARK + 'uniform vec3 uTwo;', E: '{vec3 V0=normalize(vViewPosition),N=normalize(normal),r=reflect(-V0,N);float h=r.y*.5+.5,f=pow(1.-clamp(dot(N,V0),0.,1.),2.);vec3 a=mix(uTwo*.10,uTwo*.85,smoothstep(.42,.60,h)*(1.-smoothstep(.60,.95,h)));a+=mix(vec3(.9,.35,1.),vec3(.25,.75,1.),h)*.55*f;vec3 s=floor(r*26.);float st=step(.972,dh(s))*smoothstep(.45,.0,length(fract(r*26.)-.5));a+=vec3(1.)*st*.9;float pl=smoothstep(.93,.945,dot(r,normalize(vec3(.62,.50,.60))));a+=uTwo*pl*.55;a+=vec3(1.)*(smoothstep(.30,.60,sp(N,V0,vec3(-.60,.80,.60),70.))*1.0);totalEmissiveRadiance+=a;}'},
 };
-const TWO_U = (m, c, x) => { m.userData.two = {uTwo: {value: new THREE.Color(c)}, ...x}; const old = m.onBeforeCompile; m.onBeforeCompile = function (q, g) { old.call(this, q, g); Object.assign(q.uniforms, m.userData.two); }; return m; };
+export const TWO_U = (m, c, x) => { m.userData.two = {uTwo: {value: new THREE.Color(c)}, ...x}; const old = m.onBeforeCompile; m.onBeforeCompile = function (q, g) { old.call(this, q, g); Object.assign(q.uniforms, m.userData.two); }; return m; };
 /* the colours: [first, second] for every creature and look. '' = as it comes */
 const PAL = {
   wyrm: {'': ['#dfe1e8', '#8f949f'], black: ['#24262e', '#2b2d35'], ice: ['#b4cdf0', '#2c7fc4'], gold: ['#e0a032', '#8a4f0c'], red: ['#a8141b', '#3a0407']},
@@ -57,10 +65,14 @@ const PAL = {
   gorilla: {'': ['#26272d', '#15151a'], silver: ['#747a85', '#1b1c20'], gold: ['#b9781c', '#3a2205'], chrome: ['#d5d9e2', '#8d93a0']},
   fuzz: {'': ['#ff4f9e', '#ffe9c9'], violet: ['#8440ff', '#ffeede'], lime: ['#8be000', '#fff6d6'], blue: ['#1fa4ff', '#fff0dc'], black: ['#1d1c24', '#f3e8dc'], chrome: ['#d5d9e2', '#8d93a0']},
   astro: {'': ['#eef0f4', '#9aa0ab'], black: ['#15161b', '#3b3e48'], orange: ['#ff6a1a', '#e9ebf0'], chrome: ['#dfe3ea', '#7d8390']},
+  lion: {'': ['#c60f14', '#fff3df'], gold: ['#e39a17', '#fff6e0'], black: ['#15151b', '#f4efe6'], green: ['#0c7a3f', '#fff6df'], pink: ['#ff4f93', '#fff1f5'], blue: ['#1746c8', '#f2f6ff'], chrome: ['#d5d9e2', '#8d93a0']},
+  goat: {'': ['#ece3d6', '#fff8ec'], gold: ['#dd9b3a', '#ffe2a8'], black: ['#1d1b20', '#4a4650'], red: ['#b5261c', '#f08a3c'], chrome: ['#d5d9e2', '#8d93a0']},
+  naga: {'': ['#0e8a5c', '#f0a834'], gold: ['#d98f22', '#ffe3a0'], stone: ['#8f8676', '#a79d8b'], blue: ['#1a55cf', '#f0b04a'], black: ['#1b1d25', '#e6a532'], silver: ['#cdd2dd', '#f4f6fb']},
+  jack: {'': ['#ee6a0c', '#6b2504'], white: ['#e9e2d4', '#8d7f6a'], black: ['#1a171d', '#050407'], green: ['#5f9a1e', '#1d3a08'], violet: ['#7a35d6', '#220a4a'], chrome: ['#d5d9e2', '#3a3f4a']},
   alien: {'': ['#9fb0a6', '#64776c'], green: ['#63d42a', '#2f7d12'], violet: ['#8f6bff', '#3f2aa0'], black: ['#16181d', '#2e323b'], chrome: ['#d5d9e2', '#8d93a0']},
 };
 const pal = c => { const p = PAL[c.cid] || {}; return p[c.kind] || p[''] || ['#cccccc', '#888888']; };
-const IRIS = {tiger: [.62, .20, 1, 1.6], gorilla: [.66, .26, 1, .55], fuzz: [.74, .36, 1, .5], frog: [.92, .50, -1.8, .22], oni: [.50, .15, 1, 2.2]};
+const IRIS = {tiger: [.62, .20, 1, 1.6], gorilla: [.66, .26, 1, .55], fuzz: [.74, .36, 1, .5], frog: [.92, .50, -1.8, .22], oni: [.50, .15, 1, 2.2], lion: [.86, .50, 1, .75], goat: [.95, .40, -2.3, .55]};
 export const critSurf = mk => ({
   KFur: c => TWO_U(mk({color: pal(c)[0], metalness: 0, roughness: .95, envMapIntensity: .4}, 'kbase'), pal(c)[1]),
   KFurS: c => { const m = TWO_U(mk({color: pal(c)[0], metalness: 0, roughness: 1, envMapIntensity: .45}, 'kfur'), pal(c)[1], {uNum: {value: SHELLS}, uDen: {value: 175}}); m.alphaToCoverage = true; return m; },
@@ -76,6 +88,8 @@ export const critSurf = mk => ({
   KStar: () => { const m = mk({color: '#e6e9f0', metalness: 1, roughness: .10, envMapIntensity: 1.3}, 'kstar'); m.flatShading = true; return m; },
   KStarG: () => { const m = mk({color: '#e8ac3e', metalness: 1, roughness: .12, envMapIntensity: 1.3}, 'kstar'); m.flatShading = true; return m; },
   KGold: () => mk({color: '#e6a532', metalness: 1, roughness: .13, envMapIntensity: 1.5, emissive: '#5a3204', emissiveIntensity: .35}, 'chrome'),
+  /* a brighter gold for the festival creatures: stripes of light on it, so it never turns brown on a dark stage */
+  KGoldB: () => TWO_U(mk({color: '#f0aa30', metalness: 1, roughness: .15, envMapIntensity: 1.7}, 'kchr'), '#f0aa30'),
   KChr2: c => mk({color: c.kind === 'gold' ? '#d9a13a' : '#c9ccd6', metalness: 1, roughness: .12, envMapIntensity: 1.45}, 'chrome'),
   KPad: () => mk({color: '#131418', metalness: 0, roughness: .55, clearcoat: .3, clearcoatRoughness: .5, envMapIntensity: .9}, 'leather'),
   KNail: () => mk({color: '#2a2625', metalness: 0, roughness: .22, clearcoat: 1, clearcoatRoughness: .1, envMapIntensity: 1.2}, 'leather'),
@@ -85,13 +99,24 @@ export const critSurf = mk => ({
   KBead: c => TWO_U(mk({color: '#0a0706', metalness: 0, roughness: .06, clearcoat: 1, clearcoatRoughness: .02, envMapIntensity: 1.1}, 'kbead'), c.cid === 'alien' ? c.c2 : '#4a2410'),
   KGlow: c => { const m = mk({color: '#000000', metalness: 0, roughness: .3}, 'chrome'); m.emissive = new THREE.Color(c.c2); m.emissiveIntensity = 3; return m; },
   KPix: () => mk({color: '#060607', metalness: 0, roughness: .22, clearcoat: 1, clearcoatRoughness: .05, envMapIntensity: 1.1}, 'kpix'),
+  KNaga: c => TWO_U(mk({color: pal(c)[0], metalness: .62, roughness: .24, clearcoat: .8, clearcoatRoughness: .12, envMapIntensity: 1.1}, 'knaga'), pal(c)[1]),
+  KStone: c => TWO_U(mk({color: pal(c)[0], metalness: 0, roughness: .92, envMapIntensity: .6}, 'kstone'), pal(c)[1]),
+  KStoneL: c => TWO_U(mk({color: pal(c)[1], metalness: 0, roughness: .9, envMapIntensity: .6}, 'kstone'), pal(c)[1]),
+  KGem: () => mk({color: '#e0102a', metalness: .2, roughness: .05, clearcoat: 1, clearcoatRoughness: .02, emissive: '#c00418', emissiveIntensity: .55}, 'chrome'),
+  KRed: () => mk({color: '#d3121c', metalness: 0, roughness: .48, sheen: 1, sheenColor: '#ff8d7a', sheenRoughness: .35, emissive: '#5c0408', emissiveIntensity: .6}, 'leather'),
+  KRind: c => TWO_U(mk({color: pal(c)[0], metalness: c.kind === 'chrome' ? 1 : 0, roughness: c.kind === 'chrome' ? .12 : .34, clearcoat: .45, clearcoatRoughness: .25, envMapIntensity: 1}, 'krind'), pal(c)[1], {uFire: {value: new THREE.Color(c.c2)}, uLit: {value: 1}}),
+  KFire: c => TWO_U(mk({color: '#000000', metalness: 0, roughness: 1}, 'kfire'), c.c2, {uLit: {value: 1}}),
+  KStalk: () => mk({color: '#6f7a2c', metalness: 0, roughness: .6, emissive: '#1d2308', emissiveIntensity: .6}, 'bone'),
+  KHat: () => mk({color: '#241a34', metalness: 0, roughness: .86, sheen: 1, sheenColor: '#7d62b8', sheenRoughness: .45, emissive: '#1c1230', emissiveIntensity: .55}, 'cloth'),
+  KBand: c => mk({color: c.kind === 'violet' ? '#ff7a12' : '#7f28e6', metalness: .1, roughness: .28, clearcoat: .8, clearcoatRoughness: .15, emissive: c.kind === 'violet' ? '#7a2c00' : '#3a0a80', emissiveIntensity: .6}, 'leather'),
+  KBone: () => mk({color: '#efe3c6', metalness: 0, roughness: .42, clearcoat: .35, clearcoatRoughness: .3, emissive: '#5c5340', emissiveIntensity: .5}, 'bone'),
   KPink: () => mk({color: '#ff7f9a', metalness: 0, roughness: .34, clearcoat: .8, clearcoatRoughness: .15, emissive: '#7a1c30', emissiveIntensity: .35}, 'lips'),
   KDark: () => mk({color: '#16090b', metalness: 0, roughness: .5}, 'leather'),
   KOrange: () => mk({color: '#ff8a12', metalness: 0, roughness: .42, clearcoat: .6, clearcoatRoughness: .25, emissive: '#a63c00', emissiveIntensity: .38}, 'leather'),
   KLeaf: () => mk({color: '#3f9a24', metalness: 0, roughness: .4, clearcoat: .5, clearcoatRoughness: .2, emissive: '#153f08', emissiveIntensity: .5}, 'leather'),
   KVisor: c => TWO_U(mk({color: '#0b0910', metalness: .9, roughness: .04, clearcoat: 1, clearcoatRoughness: .01, envMapIntensity: 1.3}, 'kvisor'), c.c2),
 });
-const MET = {KFur: 'KChr', KFurS: 'KNone', KSkin: 'KChr', KHide: 'KChr', KLack: 'KChr'};
+const MET = {KRind: 'KRind', KFur: 'KChr', KFurS: 'KNone', KSkin: 'KChr', KHide: 'KChr', KLack: 'KChr'};
 export const CRIT_KINDS = Object.fromEntries(Object.keys(PAL).map(k => [k, {chrome: MET}]));
 
 /* ---------------------------------------------------------------- who they are.
@@ -107,16 +132,20 @@ const CFG = {
   tiger: {top: .062, z: -.15, tall: .68, hs: 1, R: -.52, L: .52, fur: .050, nose: [0, .17, .14], lid: [.40, .80, .26, .34], mood: 'proud', jaw: .46, jaw0: .03, neck: [0, .02, -.02]},
   gorilla: {top: .040, z: -.16, tall: .72, hs: 1, R: -.56, L: .56, fur: .042, nose: [0, .16, .14], lid: [.34, .80, .18, .10], mood: 'cool', jaw: .11, jaw0: .035, neck: [0, .02, -.03]},
   fuzz: {top: .020, z: -.16, tall: .74, hs: 1, R: -.52, L: .52, fur: .085, nose: [0, .24, .10], lid: [.74, .82, .16], mood: 'curious', jaw: .12, jaw0: 0, neck: [0, .02, 0]},
+  lion: {top: .135, z: -.17, tall: .92, hs: 1, R: -.56, L: .56, fur: .070, nose: [0, .20, .12], lid: [.62, .74, .10], mood: 'curious', jaw: .30, jaw0: .02, neck: [0, .02, -.03]},
+  goat: {top: .060, z: -.16, tall: .74, hs: 1, R: -.50, L: .50, fur: .046, nose: [0, .20, .14], lid: [.52, .80, .55], mood: 'cool', jaw: .09, jaw0: 0, neck: [0, .02, -.02]},
+  naga: {top: .005, z: -.27, nod: .3, tall: .78, hs: 1, R: -.5, L: .5, mood: 'spirit', jaw: .16, jaw0: -.02, neck: [0, .0, 0], push: .34},
+  jack: {top: .030, z: -.15, tall: .92, hs: 1, R: -.56, L: .56, mood: 'proud', jaw: .20, jaw0: 0, neck: [0, .02, -.03]},
   astro: {top: .050, z: -.20, tall: .66, hs: 1, R: -.54, L: .54, mood: 'chill', jaw: 0, jaw0: 0, neck: [0, .02, 0]},
   alien: {top: .040, z: -.16, tall: .76, hs: 1, R: -.54, L: .54, mood: 'spirit', jaw: 0, jaw0: 0, neck: [0, .02, 0], blinkY: 1},
 };
-const KL = {black: 'Black', white: 'White', silver: 'Silver', ice: 'Ice blue', gold: 'Gold', red: 'Red', blue: 'Blue', pink: 'Pink', grey: 'Grey', sand: 'Sand', neon: 'Neon', lime: 'Lime', orange: 'Orange', green: 'Green', violet: 'Violet', chrome: 'Chrome'};
+const KL = {black: 'Black', white: 'White', silver: 'Silver', ice: 'Ice blue', gold: 'Gold', red: 'Red', blue: 'Blue', pink: 'Pink', grey: 'Grey', sand: 'Sand', neon: 'Neon', lime: 'Lime', orange: 'Orange', green: 'Green', violet: 'Violet', stone: 'Temple stone', chrome: 'Chrome'};
 /* how big it stands behind the name */
-const SIZE = {wyrm: 1.30, astro: 1.34, alien: 1.28, frog: 1.30};
+const SIZE = {naga: 1.72, lion: 1.24, jack: 1.26, wyrm: 1.30, astro: 1.34, alien: 1.28, frog: 1.30};
 const make = (id, n, c2, first, d, x = {}) => ({exact: 1, free: 1, n, d, c1: '', c2, o: ['spin', 'glow'], hits: 1, touch: 1, sp: 'Motion', x: 1,
-  opts: [['kind', 'Colour', [['', first], ...Object.keys(PAL[id]).filter(k => k).map(k => [k, KL[k]])]], ...(x.opts || []), ['claws', 'Hands', [['', 'Rest on the letters'], ['none', 'No hands']]]],
+  opts: [['kind', 'Colour', [['', first], ...Object.keys(PAL[id]).filter(k => k).map(k => [k, KL[k]])]], ...(x.opts || []), ...(x.nohands ? [] : [['claws', 'Hands', [['', 'Rest on the letters'], ['none', 'No hands']]]])],
   togs: [['turn', 'The name spins once'], ['drift', 'Slow drift of the whole scene'], ...(x.togs || [])], def: {turn: true, drift: true, follow: false, ...(x.def || {})},
-  spot: L => ({x: 0, y: 0, z: 0, s: clamp(Math.min(L.w * (SIZE[id] || 1.32), L.h * 4.3), .6, 3.4)})});
+  spot: L => ({x: 0, y: 0, z: 0, s: clamp(Math.min(L.w * (SIZE[id] || 1.32), L.h * (x.tall || 4.3)), .6, x.tall ? 4.4 : 3.4)})});
 export const CRIT_LIB = {
   wyrm: make('wyrm', 'Silver Dragon', '#3fb4ff', 'Silver', 'A big silver dragon with a crown of horns. Its claws hold the letters, it looks round and opens its jaws. Silver and ice blue stay bright on LED walls.'),
   tiger: make('tiger', 'Tiger', '#ffd23f', 'Orange', 'A tiger with real fur, long fangs and bright eyes. It stares, then shows its teeth.'),
@@ -129,10 +158,16 @@ export const CRIT_LIB = {
   fuzz: make('fuzz', 'Fuzzy Monster', '#35e0ff', 'Pink', 'A fluffy little monster with a wide grin, crooked teeth and small horns. Cartoon toy style.'),
   astro: make('astro', 'Astronaut', '#ffb43a', 'White', 'An astronaut with a mirror visor that holds your name. Stars run over the glass.', {togs: [['floaty', 'Floats more']]}),
   alien: make('alien', 'Y2K Alien', '#7dff5a', 'Grey', 'A little alien with big black eyes and long fingers, like the stickers from the year 2000.'),
+  lion: make('lion', 'Lion Dance', '#ffb01e', 'Red and white', 'A dancing lion for Chinese New Year. It blinks, snaps its mouth, and its ears and pompoms bounce.'),
+  goat: make('goat', 'Lucky Goat', '#ffb01e', 'White and gold', 'The animal of the year 2027, with curled gold horns, red tassels and a lucky coin. For Chinese and Khmer New Year.', {togs: [['tassel', 'Red tassels']], def: {tassel: true}}),
+  naga: make('naga', 'Naga', '#ffb52e', 'Green and gold', 'The seven-headed guardian from the old bridges and temples. It spreads its hood behind the name, and the heads sway one after the other. For Khmer New Year and the Water Festival.', {nohands: 1, tall: 5.4}),
+  jack: make('jack', 'Pumpkin King', '#ff9a1a', 'Orange', 'A carved pumpkin with fire inside, a witch hat and hands of bone. Its grin opens and the light flickers. For Halloween.', {togs: [['hat', 'Witch hat']], def: {hat: true}}),
   ystars: {exact: 1, free: 1, n: 'Y2K Stars', d: 'Five sharp chrome stars round the name. They swing and flash slowly. They go well with the living creatures.', c1: '', c2: '#ffffff', o: ['spin'], sp: 'Motion', x: 1, opts: [['many', 'How many', [['', 'Five'], ['3', 'Three'], ['2', 'Two']]], ['kind', 'Colour', [['', 'Chrome'], ['gold', 'Gold'], ['glow', 'Glowing']]]], togs: [], def: {follow: false}, spot: L => ({x: 0, y: 0, z: 0, s: L.w})},
 };
 Object.assign(CRIT_KINDS, {ystars: {gold: {KStar: 'KStarG'}, glow: {KStar: 'KGlow'}}});
-CRIT_KINDS.kitsune = {...CRIT_KINDS.kitsune}; CRIT_KINDS.wyrm = {};
+CRIT_KINDS.kitsune = {...CRIT_KINDS.kitsune}; CRIT_KINDS.wyrm = {}; CRIT_KINDS.naga = {stone: {KNaga: 'KStone', KGoldB: 'KStoneL', KTooth: 'KStoneL', KPink: 'KStone', KGem: 'KGlow'}, silver: {KGoldB: 'KChr2'}};
+/* the creatures of the festivals. fest.js lists them with the rest of its set */
+export const CRIT_FEST = ['lion', 'goat', 'naga', 'jack'];
 export const CRIT_BEASTS = ['wyrm', 'tiger', 'gorilla'], CRIT_GROUP = ['Anime, meme and cartoon', ['kitsune', 'oni', 'shiba', 'capy', 'frog', 'fuzz', 'astro', 'alien']];
 
 /* ---------------------------------------------------------------- building them */
@@ -205,6 +240,13 @@ const GAG = {
   shiba({N, S, it, t}) { const g = N.shades; if (!g) return; const mode = it.shades || '', H = S.home.shades, q = mode === 'on' ? 1 : sstep(2.2, 5.0, t) * (1 - sstep(19.2, 20.6, t)), land = mode === 'on' ? 0 : bump(t, 4.9, 5.02, 5.06, 5.4); g.visible = mode !== 'none' && q > .001; const up = t > 12 ? 1 - Math.pow(q, .8) : 1 - q; g.position.set(H.x, H.y + .62 * up + .012 * land, H.z + .05 * up); g.rotation.set(-.35 * up, 0, t > 12 ? -.5 * up : .10 * Math.sin(t * 1.6) * up); g.scale.setScalar(Math.max(.002, sstep(0, .22, q))); },
   /* it chews, and the orange on its head leans the other way */
   capy({N, S, it, w, lz}) { if (N.orange) { N.orange.visible = it.orange !== false; N.orange.rotation.set(.03 * Math.sin(2 * w), 0, -.55 * lz + .03 * Math.sin(3 * w)); } },
+  /* it snaps its mouth twice, the pompoms bounce on their springs */
+  lion({N, t, w}) { const q = Math.max(...[[3.1, 1], [3.55, .8], [7.2, .7], [12.9, 1], [13.35, .9], [13.8, .7], [18.1, .8]].map(([a, k]) => k * bump(t, a - .22, a - .06, a, a + .07))); if (N.jaw) N.jaw.rotation.x = .03 + .10 * (.5 + .5 * Math.sin(4 * w)) + .34 * q; for (const [k, h] of [['pomL', 0], ['pomR', 2.1], ['pomc', 4]]) if (N[k]) N[k].rotation.set(.16 * Math.sin(9 * w + h) + .30 * q * Math.sin(40 * w + h), 0, .14 * Math.sin(8 * w + h * 1.7)); for (const [a, sg] of [['L', 1], ['R', -1]]) if (N['ear' + a]) N['ear' + a].rotation.z += sg * (.10 * Math.sin(6 * w) - .30 * q); },
+  goat({N, it, w, lz}) { for (const [a, sg] of [['L', 1], ['R', -1]]) { const q = N['tas' + a]; if (q) { q.visible = it.tassel !== false; q.rotation.set(.10 * Math.sin(5 * w + sg), 0, -lz + .10 * Math.sin(6 * w + sg * 1.3)); } } if (N.jaw) N.jaw.rotation.y = .05 * Math.sin(12 * w); },
+  /* a slow wave runs through the heads, from the middle outwards */
+  naga({N, w, t}) { for (let k = 1; k < 4; k++) for (const [a, sg] of [['L', 1], ['R', -1]]) { const q = N['sn' + k + a]; if (!q) continue; const h = k * .9 + (sg > 0 ? 0 : 1.1); q.rotation.set(.07 * Math.sin(5 * w - h), .15 * Math.sin(3 * w - h) + sg * .04, .05 * Math.sin(4 * w - h), 'YXZ'); q.scale.setScalar(1 + .02 * Math.sin(5 * w - h)); } },
+  /* fire never burns evenly */
+  jack({m, N, S, it, w, G, wide, br}) { const f = .86 + .10 * Math.sin(23 * w) * Math.sin(7 * w) + .07 * Math.sin(41 * w + 1) + .05 * Math.sin(67 * w), L = f * G * (1 + .35 * wide); for (const k of ['KRind', 'KFire']) if (m.mats[k] && m.mats[k].userData.two) m.mats[k].userData.two.uLit.value = (k === 'KFire' ? 1.25 : .95) * L; if (N.hat) { N.hat.visible = it.hat !== false; N.hat.rotation.set(-.05 * wide + .012 * br, 0, .03 * Math.sin(3 * w)); } },
   frog({N, br, w}) { if (N.throat) { const a = .5 + .5 * Math.sin(10 * w); N.throat.scale.set(1 + .10 * a, 1 + .12 * a, 1 + .16 * a); } },
   gorilla({N, it}) { if (N.phones) N.phones.visible = it.phones !== false; },
   kitsune({N, w}) { for (const [a, sg] of [['L', 1], ['R', -1]]) if (N['cord' + a]) N['cord' + a].rotation.set(.05 * Math.sin(3 * w + sg), 0, sg * .05 * Math.sin(4 * w + sg)); },
