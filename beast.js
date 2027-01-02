@@ -120,7 +120,7 @@ const CFG = {
   drake: {top: .37, z: -.27, tall: 1.18, roar: 'fire', jaw: .62, lid: .30, eye: .26, blow: 1.5, hw: 1},
 };
 /* the top of the letters near x (the model's own size) */
-function topOf(e, x, w) { const s = e.k || 1, M = e.M && e.M.elements, X = (M ? M[12] : 0) + x * s, solid = e.solid && e.it.touch !== false ? e.solid : null; return ((solid ? solid.edge(X - w * s, X + w * s, true) : e.dim.h / 2) - (M ? M[13] : 0)) / s; }
+export function topOf(e, x, w) { const s = e.k || 1, M = e.M && e.M.elements, X = (M ? M[12] : 0) + x * s, solid = e.solid && e.it.touch !== false ? e.solid : null; return ((solid ? solid.edge(X - w * s, X + w * s, true) : e.dim.h / 2) - (M ? M[13] : 0)) / s; }
 /* a good place for a hand: near the wanted one, where the letters are high and even */
 function holdAt(m, e, side) {
   const s = e.k || 1, M = e.M ? e.M.elements : null, key = [s, M && M[12], M && M[13], e.dim.w, e.dim.h, !!e.solid].map(v => typeof v === 'number' ? v.toFixed(3) : v).join(), c = m.special.at || (m.special.at = {}); if (c[side] && c[side].key === key) return c[side];
@@ -172,9 +172,9 @@ function live(m, p, e) {
 function glance(e, a) { const g = a.look(a.u) * a.calm / .44, gl = Math.abs(g) * sstep(0, .5, Math.abs(g)); if (gl > .02) for (let i = 0; i < 2; i++) { vc.set(a.ox + a.W * g * (.42 + .40 * i) + .05 * Math.sin(3 * a.w), a.oy + a.H * .05, a.oz + a.d2 + .16); e.hit.light(vc, C0.set(a.C || '#ffffff').clone(), .40, 1.2 * gl * (1 + .4 * a.k) * a.G); } }
 
 /* ---------------------------------------------------------------- the cat, the star and the loops: one slow drift that they all share. [seconds of a 21.67 s round, value] */
-const RND = 21.67;
+export const RND = 21.67;
 /* a soft curve through the keys that runs on without a seam */
-function keyed(K, u) {
+export function keyed(K, u) {
   const n = K.length, t = fract(u) * RND, at = i => { const q = K[((i % n) + n) % n]; return [q[0] + Math.floor(i / n) * RND, q]; }; let i = 0; while (i < n - 1 && K[i + 1][0] <= t) i++; if (t < K[0][0]) i = -1;
   const [ta, a] = at(i - 1), [tb, b] = at(i), [tc, c] = at(i + 1), [td, d] = at(i + 2), h = tc - tb, x = (t - tb) / h, x2 = x * x, x3 = x2 * x, o = [];
   for (let k = 1; k < b.length; k++) { const m0 = (c[k] - a[k]) / (tc - ta) * h, m1 = (d[k] - b[k]) / (td - tb) * h; o.push((2 * x3 - 3 * x2 + 1) * b[k] + (x3 - 2 * x2 + x) * m0 + (3 * x2 - 2 * x3) * c[k] + (x3 - x2) * m1); } return o;
@@ -183,11 +183,11 @@ function keyed(K, u) {
 const DRIFT = [[0, 0, 2, 0], [2.2, -9, -6, 2], [4.1, -14, -6, 3], [5.4, 6, 4, 1], [7.2, 25, 9, 0], [8.5, 28, 3, -1], [9.9, 21, -9, 3], [10.9, 9, -14, 5], [12.1, 1, -3, 1], [13.9, -8, 3, -1], [15.7, -16, -6, 2], [17.4, -20, -11, 4], [19.2, -8, -4, 2], [20.6, 0, 1, 0]];
 /* the name: it winds up, goes round once and swings out */
 const TURN = [[0, 0], [8.4, 0], [9.0, -24], [9.3, -14], [9.5, 48], [9.7, 135], [9.9, 236], [10.1, 335], [10.35, 379], [10.9, 372], [11.7, 361], [12.4, 360], [16, 360], [20, 360]];
-const turned = u => { const t = fract(u) * RND; if (t < 8.4 || t > 12.4) return 0; let i = 1; while (TURN[i + 1][0] <= t) i++; const a = TURN[i - 1], b = TURN[i], c = TURN[i + 1], d = TURN[i + 2], h = c[0] - b[0], x = (t - b[0]) / h, x2 = x * x, x3 = x2 * x, m0 = i === 1 ? 0 : (c[1] - a[1]) / (c[0] - a[0]) * h, m1 = c[0] >= 12.4 ? 0 : (d[1] - b[1]) / (d[0] - b[0]) * h; return (2 * x3 - 3 * x2 + 1) * b[1] + (x3 - 2 * x2 + x) * m0 + (3 * x2 - 2 * x3) * c[1] + (x3 - x2) * m1; };
+export const turned = u => { const t = fract(u) * RND; if (t < 8.4 || t > 12.4) return 0; let i = 1; while (TURN[i + 1][0] <= t) i++; const a = TURN[i - 1], b = TURN[i], c = TURN[i + 1], d = TURN[i + 2], h = c[0] - b[0], x = (t - b[0]) / h, x2 = x * x, x3 = x2 * x, m0 = i === 1 ? 0 : (c[1] - a[1]) / (c[0] - a[0]) * h, m1 = c[0] >= 12.4 ? 0 : (d[1] - b[1]) / (d[0] - b[0]) * h; return (2 * x3 - 3 * x2 + 1) * b[1] + (x3 - 2 * x2 + x) * m0 + (3 * x2 - 2 * x3) * c[1] + (x3 - x2) * m1; };
 /* the way of the twin star, in half widths of the name: x, y, z */
 const FLY = [[0, .79, -.21, .30], [.9, .87, -.16, .28], [1.4, .89, -.08, .2], [1.8, .87, .02, .05], [2.3, .81, .10, -.35], [3.3, .45, .28, -.85], [4.2, -.10, .50, -.95], [5.0, -.50, .69, -.75], [5.9, -.57, .74, -.6], [6.3, -.24, .72, -.45], [6.8, .16, .80, -.35], [7.2, .51, .93, -.3], [7.7, .67, .97, -.3], [8.1, .68, .86, -.4], [8.6, .51, .60, -.6], [9.2, -.02, .20, -.85], [9.7, -.50, -.12, -.35], [10.2, -.78, -.25, .1], [10.8, -.75, -.35, .3], [11.2, -.43, -.44, .4], [11.7, .04, -.55, .45], [12.1, .39, -.55, .42], [12.6, .55, -.43, .4], [13.5, .50, -.38, .4], [14.4, .30, -.43, .42], [15.3, .08, -.40, .42], [16.2, -.31, -.36, .4], [16.7, -.43, -.39, .4], [17.1, -.30, -.44, .42], [17.6, .04, -.42, .42], [18.4, .25, -.20, .4], [18.9, .39, -.18, .38], [19.3, .65, -.24, .36], [19.8, .83, -.23, .33], [20.7, .88, -.20, .31]];
 const DEG = Math.PI / 180, vD = new THREE.Vector3();
-const once = e => Math.max(1, Math.round(e.cyc(.5 * (e.it.speed2 ?? 1))));
+export const once = e => Math.max(1, Math.round(e.cyc(.5 * (e.it.speed2 ?? 1))));
 function catAct(m, p, e) {
   const S = m.special, N = m.nodes, it = e.it, G = it.glow ?? 1, u = fract(once(e) * p), t = u * RND, w = TAU * u, s = e.k || 1, M = e.M ? e.M.elements : null, d2 = (e.dim.d || .16) / 2 / s, ox = M ? -M[12] / s : 0, oy = M ? -M[13] / s : 0, oz = M ? -M[14] / s : 0, br = Math.sin(6 * w), [Y, X, R] = it.drift === false ? [0, 0, 0] : keyed(DRIFT, u).map(v => v * DEG), sp = it.turn === false ? 0 : -turned(u) * DEG, go = it.turn === false ? 0 : bump(t, 8.95, 9.45, 10.05, 10.7);
   /* the name drifts with the scene and turns round once. While it turns it comes forward, so that it clears the head */
@@ -211,7 +211,7 @@ function catAct(m, p, e) {
   C0.set(it.c2 || '#ffffff'); vc.copy(S.head.position).add(va.set(0, -.02, .34)); e.hit.light(vc, C0.clone(), .24, .30 * G * (1 - bl));
 }
 /* the flattest, highest place for a paw near the wanted one */
-function pawAt(m, e, sg, x0, W) {
+export function pawAt(m, e, sg, x0, W) {
   const key = [e.k, x0, W, e.dim.h, !!e.solid].map(v => typeof v === 'number' ? v.toFixed(3) : v).join(), c = m.special.at || (m.special.at = {}); if (c[sg] && c[sg].key === key) return c[sg]; let best = null;
   for (let i = -14; i <= 14; i++) { const x = x0 + i * W * .012, a = topOf(e, x - .05, .025), b = topOf(e, x, .025), d = topOf(e, x + .05, .025), sl = clamp((d - a) / .10, -.8, .8), hi = Math.max(b, (a + d) / 2), cost = Math.abs(a + d - 2 * b) * 1.4 + Math.abs(sl) * .05 + Math.abs(i) * .0035 - hi * .12; if (!best || cost < best.cost) best = {cost, x, y: lerp(hi, Math.max(a, b, d), .4), sl}; } best.key = key; return c[sg] = best;
 }

@@ -4,6 +4,7 @@
 import * as THREE from 'three';
 import { CUTE_LIB, CUTE_GROUP, CUTE_DETAIL, CUTE_SETUP, CUTE_ACT, CUTE_KINDS, cuteSurf } from './cute.js';
 import { BEAST_LIB, BEAST_GROUP, BEAST_DETAIL, BEAST_ACT, BEAST_KINDS, beastSetup, beastSurf } from './beast.js';
+import { CRIT_LIB, CRIT_GROUP, CRIT_BEASTS, CRIT_DETAIL, CRIT_SETUP, CRIT_ACT, CRIT_KINDS, critSurf } from './critter.js';
 import { fireBook } from './aura.js';   /* used only while drawing, so the two files may load each other */
 
 const TAU = Math.PI * 2, clamp = (v, a, b) => Math.min(b, Math.max(a, v)), lerp = (a, b, t) => a + (b - a) * t, fract = x => x - Math.floor(x), sstep = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
@@ -66,7 +67,7 @@ vec3 g=sum*.42;g=g*g*.9+g*.55;float hot=dh(cell+11.)*.5+.5;totalEmissiveRadiance
   sparkle: {H: 'GH(d).x*.012', R: 'RG=.05;', C: 'CO*=.75+.6*GH(d).y;',
     fn: 'vec2 GH(vec3 d){vec3 q=d*34.;vec3 i=floor(q),f=fract(q)-.5;float e=dh(i),g=dh(i+7.);return vec2(dot(f,normalize(vec3(e-.5,g-.5,dh(i+3.)-.5)))*2.,e);}'},
 };
-Object.assign(DETAIL, CUTE_DETAIL, BEAST_DETAIL);
+Object.assign(DETAIL, CUTE_DETAIL, BEAST_DETAIL, CRIT_DETAIL);
 export function detail(m, kind, scale = 1) {
   const D = DETAIL[kind] || {};
   m.onBeforeCompile = s => {
@@ -139,7 +140,7 @@ const SURF = {
   Metal: c => P({color: c.c1, metalness: 1, roughness: .055, envMapIntensity: 1.35}, 'chrome'),
   Glow: c => new THREE.MeshStandardMaterial({color: '#000000', emissive: c.c2, emissiveIntensity: 3.2}),
 };
-Object.assign(SURF, cuteSurf(P), beastSurf(P));
+Object.assign(SURF, cuteSurf(P), beastSurf(P), critSurf(P));
 export const surface = (name, c = {c1: '#c4123a', c2: '#2b7bff'}) => (SURF[name] || SURF.Chrome)(c);
 
 /* ---------------------------------------------------------------- the models */
@@ -179,7 +180,7 @@ export const LIB = {
   phone: {n: 'Flip Phone', d: 'A Y2K flip phone. Your logo plays on its screen.', c1: '#ff5fb4', c2: '#66e0ff', o: ['spin', 'glow'], hits: 1, sp: 'Swing', spot: L => { const s = clamp(L.h * 2.7, 1.2, 2.1); return {x: L.w / 2 + s * .28, y: .05, z: .05, s, ry: -18}; }},
   boombox: {n: 'Boombox', d: 'A chrome tape player. The speakers punch and the display follows the beat.', c1: '#dfe3ec', c2: '#ff2f6d', o: ['spin', 'glow'], hits: 1, sp: 'Punch', spot: L => { const s = clamp(L.w * 1.15, 1.5, 2.8); return {y: L.h / 2 + s * .19, z: -s * .16 - L.d / 2, s}; }},
 };
-Object.assign(LIB, CUTE_LIB, BEAST_LIB);
+Object.assign(LIB, CUTE_LIB, BEAST_LIB, CRIT_LIB);
 for (const k in LIB) { const m = LIB[k]; m.opts = [...(m.opts || []), ['gel', 'Coloured light', () => GEL_OPTS]]; }
 /* ready hands: pose, skin, light, jewellery and motion that go together */
 const HS = (n, o) => [n, {pose: '', kind: '', set: 'none', wrist: 'none', extra: 'none', nails: 'none', move: 'flip', tat: true, tilt: 10, rz: -10, gel: '', c1: '#eec4ad', c2: '#ffb070', ...o}];
@@ -194,7 +195,7 @@ export const HAND_STYLES = {
   attitude: HS('Attitude', {pose: 'mid', set: 'horn', wrist: 'watch', extra: 'cash', gel: 'purple', c2: '#c05bff'}),
   call: HS('Call Me', {pose: 'shaka', set: 'bold', wrist: 'watch', extra: 'phones', gel: 'sunset', c2: '#ff8a3a'}),
 };
-export const LIB_GROUPS = [BEAST_GROUP, CUTE_GROUP, ['DJ and music', ['headphones', 'turntable', 'speaker', 'mic', 'disco', 'helmet', 'boombox']], ['Y2K chrome', ['starset', 'star', 'butterfly', 'dragon', 'liquid', 'heart', 'cross', 'cherry', 'phone', 'pet', 'cd', 'tribal']], ['Street', ['wheel', 'lips', 'hand', 'pendant', 'skull']], ['Sci-fi and season', ['portal', 'mech', 'santa']]];
+export const LIB_GROUPS = [[BEAST_GROUP[0], [...BEAST_GROUP[1], ...CRIT_BEASTS]], CRIT_GROUP, CUTE_GROUP, ['DJ and music', ['headphones', 'turntable', 'speaker', 'mic', 'disco', 'helmet', 'boombox']], ['Y2K chrome', ['starset', 'ystars', 'star', 'butterfly', 'dragon', 'liquid', 'heart', 'cross', 'cherry', 'phone', 'pet', 'cd', 'tribal']], ['Street', ['wheel', 'lips', 'hand', 'pendant', 'skull']], ['Sci-fi and season', ['portal', 'mech', 'santa']]];
 
 /* ---------------------------------------------------------------- loading */
 const CACHE = new Map();
@@ -207,7 +208,7 @@ async function rawModel(id) {
   return CACHE.get(id);
 }
 /* plain float copies of the compressed numbers, in the space of the group the part belongs to */
-function plain(g, m) {
+function plain(g, m, duo) {
   const o = new THREE.BufferGeometry(), v = new THREE.Vector3(), n3 = new THREE.Matrix3().getNormalMatrix(m), p = g.attributes.position, n = g.attributes.normal, N = p.count, P3 = new Float32Array(N * 3), N3 = new Float32Array(N * 3);
   for (let i = 0; i < N; i++) { v.fromBufferAttribute(p, i).applyMatrix4(m).toArray(P3, i * 3); v.fromBufferAttribute(n, i).applyMatrix3(n3).normalize().toArray(N3, i * 3); }
   o.setAttribute('position', new THREE.BufferAttribute(P3, 3)); o.setAttribute('normal', new THREE.BufferAttribute(N3, 3));
@@ -215,6 +216,8 @@ function plain(g, m) {
     /* every picture area is laid out over the full 0..1 square; compressing the file may have scaled it */
     for (let i = 0; i < N; i++) { u[i * 2] = (A.getX(i) - q[0]) / (q[2] - q[0] || 1); u[i * 2 + 1] = 1 - (A.getY(i) - q[1]) / (q[3] - q[1] || 1); } o.setAttribute('uv', new THREE.BufferAttribute(u, 2)); }
   const c = g.attributes.color, C = new Float32Array(N * 3); for (let i = 0; i < N; i++) { const a = c ? c.getX(i) : 1; C[i * 3] = C[i * 3 + 1] = C[i * 3 + 2] = Math.pow(a, 1.5); } o.setAttribute('color', new THREE.BufferAttribute(C, 3));
+  /* two more numbers of the living creatures: how much of the second colour, how long the hair */
+  if (duo && c) { const D = new Float32Array(N * 2); for (let i = 0; i < N; i++) { D[i * 2] = c.getY(i); D[i * 2 + 1] = c.getZ(i); } o.setAttribute('aDuo', new THREE.BufferAttribute(D, 2)); }
   if (g.index) o.setIndex(new THREE.BufferAttribute(N > 65535 ? Uint32Array.from(g.index.array) : Uint16Array.from(g.index.array), 1)); return o;
 }
 /* the sculpted pieces of a model file as plain shapes: {group: {home, list: [[surface, shape], ...]}} */
@@ -238,7 +241,7 @@ function skinOf(o, bones) {
 export const GELS = {purple: ['#8a2bff', '#ff4fd0'], duo: ['#ff1f14', '#1f4dff'], ice: ['#35d6ff', '#2f49ff'], gold: ['#ffa412', '#ff6a08'], red: ['#ff1408', '#ff3a1c'], acid: ['#43ff2a', '#16d6a0'], sunset: ['#ff7a1a', '#c02bff'], rose: ['#27c7c9', '#ff6fd2'], violet: ['#5a2bff', '#b04bff'], coral: ['#ff5a48', '#ff8f7a']};
 const GEL_OPTS = [['', 'Off'], ['purple', 'Purple'], ['duo', 'Red and blue'], ['ice', 'Ice blue'], ['gold', 'Gold'], ['red', 'Red'], ['acid', 'Acid green'], ['sunset', 'Sunset'], ['rose', 'Pink and teal'], ['violet', 'Violet'], ['coral', 'Coral']];
 const KINDS = {hand: {steel: {Skin: 'Satin', Nail: 'DarkChrome'}, gloss: {Skin: 'Gloss'}, chrome: {Skin: 'Chrome', Nail: 'DarkChrome'}, black: {Skin: 'BlackChrome'}, marble: {Skin: 'Marble', Nail: 'Gold'}, gold: {Skin: 'GoldSkin'}}, skull: {bone: {Metal: 'Bone', Gold: 'Tooth'}, gold: {Metal: 'GoldSkin', Tooth: 'Chrome', Gold: 'Chrome'}, black: {Metal: 'BlackChrome', Tooth: 'Chrome'}, marble: {Metal: 'Marble'}}};
-Object.assign(KINDS, CUTE_KINDS, BEAST_KINDS);
+Object.assign(KINDS, CUTE_KINDS, BEAST_KINDS, CRIT_KINDS);
 /* a ready model: {root, nodes, mats, set(settings, info), update(p, e), dispose()} */
 export async function loadLib(id) {
   const src = (await rawModel(id)).scene, root = new THREE.Group(), nodes = {}, mats = {}, bones = {}; src.updateMatrixWorld(true); const own = [];
@@ -246,14 +249,14 @@ export async function loadLib(id) {
     if (!o.isMesh) return; let top = o; while (top.parent && top.parent !== src) top = top.parent; let nm = ''; for (let q = o; q && q !== src; q = q.parent) if (/^[a-z][A-Za-z0-9]*$/.test(q.name || '')) nm = q.name;
     const grp = nm || 'root'; if (!nodes[grp]) { const g = nodes[grp] = new THREE.Group(); g.name = grp; let q = o; while (q && q.name !== nm) q = q.parent; if (nm && q) { g.position.setFromMatrixPosition(q.matrixWorld); } g.userData.home = g.position.clone(); root.add(g); }
     if (o.isSkinnedMesh) { const m = skinOf(o, bones); own.push(m.geometry); m.userData.surf = o.material.name; m.name = 'skin'; nodes[grp].position.set(0, 0, 0); nodes[grp].add(m); return; }
-    const inv = new THREE.Matrix4().makeTranslation(...nodes[grp].position.clone().negate().toArray()).multiply(o.matrixWorld), name = o.material.name, m = new THREE.Mesh(plain(o.geometry, inv)); own.push(m.geometry);
+    const inv = new THREE.Matrix4().makeTranslation(...nodes[grp].position.clone().negate().toArray()).multiply(o.matrixWorld), name = o.material.name, m = new THREE.Mesh(plain(o.geometry, inv, LIB[id] && LIB[id].x)); own.push(m.geometry);
     m.userData.surf = name; m.name = grp + ' ' + name; nodes[grp].add(m);
   });
   const lib = {id, root, nodes, mats, bones, own, special: {}, kids: [], dispose() { lib.kids.forEach(q => q.dispose()); own.forEach(g => g.dispose()); for (const k in mats) { const q = mats[k]; for (const t of ['map', 'emissiveMap', 'alphaMap']) if (q[t] && q[t].userData.own) q[t].dispose(); q.dispose(); } }};
   if (SETUP[id]) await SETUP[id](lib);
   if (!nodes.body) nodes.body = nodes.root || root;
   lib.set = (it, info) => {
-    const c = {c1: it.c1 || LIB[id].c1, c2: it.c2 || LIB[id].c2, ...it, ...info}, key = JSON.stringify([c.c1, c.c2, c.kind, c.tat, c.text, c.wrist === 'silver', info && info.key, c.hair, c.tone, c.mood, c.lens]); lib.kids.forEach(q => q.set({kind: it.skin || '', c1: it.hc || '', c2: c.c2, tat: 0}, info)); if (lib.key === key) return; lib.key = key; lib.c2 = c.c2; lib.logo = c.logo; lib.c1b = new THREE.Color(c.c2).offsetHSL(.12, 0, .12).getStyle();
+    const c = {c1: it.c1 || LIB[id].c1, c2: it.c2 || LIB[id].c2, ...it, ...info, cid: id}, key = JSON.stringify([c.c1, c.c2, c.kind, c.tat, c.text, c.wrist === 'silver', info && info.key, c.hair, c.tone, c.mood, c.lens]); lib.kids.forEach(q => q.set({kind: it.skin || '', c1: it.hc || '', c2: c.c2, tat: 0}, info)); if (lib.key === key) return; lib.key = key; lib.c2 = c.c2; lib.logo = c.logo; lib.c1b = new THREE.Color(c.c2).offsetHSL(.12, 0, .12).getStyle();
     for (const k in mats) { const q = mats[k]; for (const t of ['map', 'emissiveMap', 'alphaMap']) if (q[t] && q[t].userData.own) q[t].dispose(); q.dispose(); delete mats[k]; }
     const swap = (KINDS[id] || {})[c.kind] || {}; root.traverse(o => { if (!o.isMesh || !o.userData.surf || (o.userData.kid && !lib.kid)) return; let s = swap[o.userData.surf] || o.userData.surf; if (c.wrist === 'silver' && o.parent === nodes.watch && /^Gold/.test(s)) s = 'Chrome'; if (!mats[s]) { mats[s] = (SPECIAL[s] || SURF[s] || SURF.Chrome)(c, lib); if (id === 'hand' && /^(Gold|Gold2|Chrome|Diamond)$/.test(s)) { mats[s].envMapIntensity = 2.3; mats[s].roughness = Math.max(.12, mats[s].roughness); mats[s].emissive.copy(mats[s].color).multiplyScalar(.10); } mats[s].name = LIB[id].n + ' ' + s; } o.material = o.userData.orig = mats[s]; });
   };
@@ -485,7 +488,7 @@ const SETUP = {
 };
 /* ---------------------------------------------------------------- how they move by themselves */
 /* e: {D seconds, cyc(n) whole turns per loop, beat(p) 0..1 kick on every beat, it settings} */
-Object.assign(SETUP, CUTE_SETUP, beastSetup({Serpent, fireJet}));
+Object.assign(SETUP, CUTE_SETUP, beastSetup({Serpent, fireJet}), CRIT_SETUP);
 const ACT = {
   none() {},
   wheel(m, p, e) { m.nodes.spin.rotation.z = -TAU * e.cyc(1.5 * e.it.speed2) * p; glow(m, e, 3.2); const wr = TAU * p; e.hit.push(0, .006 * Math.sin(wr * e.cyc(9)), 0); e.hit.turn(0, 0, .006 * Math.sin(wr * e.cyc(7) + 1)); },
@@ -622,7 +625,7 @@ const ACT = {
   disco(m, p, e) { m.nodes.ball.rotation.y = TAU * e.cyc(1 * e.it.speed2) * p; for (let i = 0; i < 4; i++) { const a = TAU * (e.cyc(1 * e.it.speed2) * p + i / 4); e.hit.light(W1.set(1.5 * Math.sin(a), -.95 + .25 * Math.cos(2 * a + i), .75), i % 2 ? W_RED.set(e.it.c2 || '#ff4fd8').clone() : WHITE, .20, 1.5 * Math.max(0, .25 + Math.cos(a) * .0 + .75 * (i % 2 ? 1 : .7)) * e.it.glow); } },
 };
 /* the logo in its own colours on a small colour display, with a clock line and a moving glow behind it */
-Object.assign(ACT, CUTE_ACT, BEAST_ACT);
+Object.assign(ACT, CUTE_ACT, BEAST_ACT, CRIT_ACT);
 function screenLogo(m, p, e, W, H, k) {
   const sc = m.special.scr || (m.special.scr = {c: canvasOf(W * 5, H * 5, () => { }), n: -1}), M = m.mats.Screen, tk = Math.floor(p * e.D * 15 + 1e-4); if (!M) return; M.emissiveIntensity = k * e.it.glow * .62;
   if (sc.n !== tk || sc.key !== m.key) { sc.n = tk; sc.key = m.key; const x = sc.c.getContext('2d'), w = W * 5, h = H * 5, a = TAU * p, g = x.createLinearGradient(0, 0, w, h); x.globalAlpha = 1; const h2 = new THREE.Color(m.c2); g.addColorStop(0, '#05060d'); g.addColorStop(.5, h2.clone().multiplyScalar(.35).getStyle()); g.addColorStop(1, '#0a0512'); x.fillStyle = g; x.fillRect(0, 0, w, h);

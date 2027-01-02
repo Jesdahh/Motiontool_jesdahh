@@ -11,7 +11,7 @@ Two browser tools in one page. Switch between them with **PSD Poster / Logo 3D**
 2. Choose **Auto-animate for me** (the tool guesses layer roles, picks a style and starts playing) or **I'll choose myself** (start from the still poster and follow a 5-step checklist). The **Auto / Manual** switch in the header works at any time.
 3. Preview live, then **Export** to get a 10-second loop as MP4 (H.264), or WebM where MP4 encoding isn't available.
 
-It is a static site: `index.html`, `logo3d.js`, `shade.js`, `ledscene.js`, `aura.js`, `weather.js`, `models3d.js`, `cute.js`, `cuteaura.js`, `beast.js`, `reveal.js`, `carve.js`, `webm-alpha.js`, `yuv709.js`, `looks.jpg`, `models.jpg`, `pv-*.jpg`, the 3D models (`m-*.glb`), `setup_blender.py` and pinned libraries, all side by side in one folder (no subfolders, so you can upload everything to GitHub in one drag). It needs no backend, no build step and no environment variables.
+It is a static site: `index.html`, `logo3d.js`, `shade.js`, `ledscene.js`, `aura.js`, `weather.js`, `models3d.js`, `cute.js`, `cuteaura.js`, `beast.js`, `critter.js`, `reveal.js`, `carve.js`, `webm-alpha.js`, `yuv709.js`, `looks.jpg`, `models.jpg`, `pv-*.jpg`, the 3D models (`m-*.glb`), `setup_blender.py` and pinned libraries, all side by side in one folder (no subfolders, so you can upload everything to GitHub in one drag). It needs no backend, no build step and no environment variables.
 
 ## Features
 
@@ -134,9 +134,10 @@ No special headers are needed. The tool does not use `SharedArrayBuffer`, so it 
 | `logo3d.js` | Logo 3D (loaded when you open it) |
 | `ledscene.js` | The LED Visual sets for Logo 3D |
 | `aura.js` | Coils and aura for Logo 3D: chains, snake, thorns, wings, crown and more |
-| `models3d.js`, `m-*.glb`, `models.jpg` | The 3D model library: the code, the 37 models and their small pictures |
+| `models3d.js`, `m-*.glb`, `models.jpg` | The 3D model library: the code, the 49 models and their small pictures |
 | `cute.js`, `cuteaura.js`, `m-cutebits.glb` | The Cute Y2K pack for Logo 3D: DJ girl, Cyber Kitty and friends, and the girly coils (beads with your word, heart chain, ribbon, boa, kitty ears, neon hearts, pixie dust, fairy wings) |
 | `beast.js`, `m-cat.glb`, `m-drake.glb`, `m-starset.glb` | The living creatures for Logo 3D: the Black Cat (real fur, glowing eyes, paws on the letters, the name spins once) and the Black Dragon, and Star and Loops (long chrome star, two loops, flying twin star) |
+| `critter.js`, `m-wyrm.glb`, `m-tiger.glb`, `m-gorilla.glb`, `m-kitsune.glb`, `m-oni.glb`, `m-shiba.glb`, `m-capy.glb`, `m-frog.glb`, `m-fuzz.glb`, `m-astro.glb`, `m-alien.glb`, `m-ystars.glb` | Eleven more living creatures for Logo 3D (silver dragon, tiger, gorilla DJ, fox mask, oni, shiba with pixel shades, capybara with an orange, frog, fuzzy monster, astronaut, alien) and a set of Y2K stars. They hold the letters, look round and blink, and the name spins once. Every one comes in several colours, most of them in chrome too |
 | `shade.js` | Shadows, reflections, light and hits between the logo and everything around it |
 | `pv-motion.jpg`, `pv-letters.jpg`, `pv-camera.jpg`, `pv-reveal.jpg`, `pv-effects.jpg`, `pv-objects.jpg`, `pv-hands.jpg` | The small preview pictures on the buttons. If one is missing, its buttons show their names only |
 | `reveal.js` | The logo reveals |
